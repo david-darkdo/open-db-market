@@ -1,78 +1,9 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import { Menu, Search, ShoppingBag, Store, LogOut, LogIn, User as UserIcon } from "lucide-react";
-import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { useAuth } from "@/lib/auth";
-import { supabase } from "@/integrations/supabase/client";
-
+import { Link } from '@tanstack/react-router';
+import { ArrowUpRight, Search, Store, UserRound, Menu } from 'lucide-react';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 export function SiteHeader() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  const qc = useQueryClient();
-  const [q, setQ] = useState("");
-  const [open, setOpen] = useState(false);
-
-  async function signOut() {
-    await qc.cancelQueries();
-    qc.clear();
-    await supabase.auth.signOut();
-    setOpen(false);
-    navigate({ to: "/auth", replace: true });
-  }
-
-  return (
-    <header className="sticky top-0 z-40 border-b border-ink-border bg-ink text-ink-foreground">
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
-        <Link to="/" className="shrink-0 font-display text-lg font-extrabold tracking-tight">
-          DB <span className="text-brand">MARKET</span>
-        </Link>
-        <form
-          className="relative hidden flex-1 md:block"
-          onSubmit={(e) => {
-            e.preventDefault();
-            navigate({ to: "/search", search: { q } });
-          }}
-        >
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search tiles, doors, sellers, Lagos…"
-            className="h-9 w-full rounded-full border border-ink-border bg-ink-border/40 pl-9 pr-4 text-sm text-ink-foreground placeholder:text-ink-muted focus:outline-none focus:ring-1 focus:ring-primary"
-          />
-        </form>
-        <div className="ml-auto flex items-center gap-1">
-          <Button asChild variant="inkGhost" size="icon" className="md:hidden" aria-label="Search">
-            <Link to="/search"><Search /></Link>
-          </Button>
-          <Button asChild variant="inkGhost" size="icon" aria-label="Cart">
-            <Link to="/cart"><ShoppingBag /></Link>
-          </Button>
-          <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger asChild>
-              <Button variant="inkGhost" size="icon" aria-label="Menu"><Menu /></Button>
-            </SheetTrigger>
-            <SheetContent className="w-72">
-              <SheetHeader><SheetTitle className="font-display">Menu</SheetTitle></SheetHeader>
-              <nav className="mt-4 flex flex-col gap-1 px-2 text-sm">
-                {user ? (
-                  <>
-                    <p className="flex items-center gap-2 px-3 py-2 text-muted-foreground"><UserIcon className="h-4 w-4" />{user.email}</p>
-                    <Link to="/sell" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-muted"><Store className="h-4 w-4" />Seller centre</Link>
-                    <Link to="/cart" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-muted"><ShoppingBag className="h-4 w-4" />My cart</Link>
-                    <button onClick={signOut} className="flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-muted"><LogOut className="h-4 w-4" />Sign out</button>
-                  </>
-                ) : (
-                  <Link to="/auth" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-muted"><LogIn className="h-4 w-4" />Sign in / Join</Link>
-                )}
-                <Link to="/search" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-muted"><Search className="h-4 w-4" />Browse marketplace</Link>
-              </nav>
-            </SheetContent>
-          </Sheet>
-        </div>
-      </div>
-    </header>
-  );
+ const [open, setOpen] = useState(false);
+ return <><header className="border-b border-ink-border bg-ink text-ink-foreground"><div className="mx-auto flex h-20 max-w-6xl items-center justify-between gap-4 px-5"><Link to="/" aria-label="DB MARKET home" className="flex items-center gap-2 font-display text-xl font-extrabold"><span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground">DB</span>MARKET<span className="ml-1 hidden border-l border-ink-border pl-3 text-[10px] font-medium text-ink-muted sm:inline">NIGERIA</span></Link><div className="hidden items-center gap-6 text-sm md:flex"><Link to="/search" search={{ q: '', category: '' }} className="flex items-center gap-2"><Search className="size-4" />Explore</Link><Link to="/auth" className="flex items-center gap-2"><UserRound className="size-4" />Sign in</Link><Button asChild><Link to="/sell">Seller centre<ArrowUpRight /></Link></Button></div><div className="flex items-center gap-1 md:hidden"><Button asChild variant="inkGhost" size="icon" aria-label="Search"><Link to="/search" search={{ q: '', category: '' }}><Search /></Link></Button><Sheet open={open} onOpenChange={setOpen}><SheetTrigger asChild><Button variant="inkGhost" size="icon" aria-label="Menu"><Menu /></Button></SheetTrigger><SheetContent className="w-72"><SheetHeader><SheetTitle>DB MARKET</SheetTitle></SheetHeader><nav className="mt-6 flex flex-col gap-5"><Link to="/search" search={{ q: '', category: '' }} onClick={() => setOpen(false)}>Explore products</Link><Link to="/auth" onClick={() => setOpen(false)} className="flex items-center gap-2"><UserRound className="size-4" />Sign in</Link><Link to="/sell" onClick={() => setOpen(false)} className="flex items-center gap-2"><Store className="size-4" />Seller centre</Link></nav></SheetContent></Sheet></div></div></header><nav aria-label="Marketplace" className="border-b bg-card"><div className="mx-auto flex h-12 max-w-6xl items-center gap-7 px-5 text-xs font-semibold"><Link to="/search" search={{ q: '', category: '' }} className="flex h-full items-center border-b-2 border-primary">Products</Link><Link to="/services" className="flex items-center gap-2 text-muted-foreground">Services<span className="text-[9px] font-medium">COMING NEXT</span></Link><span className="ml-auto hidden text-xs font-normal text-muted-foreground sm:block">Find your next project essential.</span></div></nav></>;
 }
