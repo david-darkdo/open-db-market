@@ -1,0 +1,158 @@
+import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
+
+async function db() {
+  const { publicDb } = await import("./public-db.server");
+  return publicDb();
+}
+
+export type SearchInput = {
+  q?: string;
+  niche?: string;
+  category?: string;
+  subcategory?: string;
+  state?: string;
+  city?: string;
+  min?: number;
+  max?: number;
+  page?: number;
+};
+
+export const searchListingsFn = createServerFn({ method: "GET" })
+  .inputValidator((i: SearchInput) => i)
+  .handler(async ({ data }) => {
+    const sb = await db();
+    const limit = 24;
+    const { data: rows, error } = await sb.rpc("search_listings", {
+      q: data.q?.slice(0, 120) || undefined,
+      p_niche: data.niche || undefined,
+      p_category: data.category || undefined,
+      p_subcategory: data.subcategory || undefined,
+      p_state: data.state || undefined,
+      p_city: data.city || undefined,
+      p_min: data.min ?? undefined,
+      p_max: data.max ?? undefined,
+      p_kind: "product",
+      p_limit: limit,
+      p_offset: ((data.page ?? 1) - 1) * limit,
+    });
+    if (error) throw new Error(error.message);
+    return { rows: rows ?? [], total: Number(rows?.[0]?.total_count ?? 0) };
+  });
+
+export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () => {
+  const sb = await db();
+  const [n, c, s] = await Promise.all([
+    sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
+    sb.from("categories").select("id,name,slug,niche_id").eq("is_active", true).order("sort_order"),
+    sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
+  ]);
+  return { niches: n.data ?? [], categories: c.data ?? [], subcategories: s.data ?? [] };
+});
+
+export const getListingFn = createServerFn({ method: "GET" })
+  .inputValidator((i: { slug: string }) => i)
+  .handler(async ({ data }) => {
+    const sb = await db();
+    const { data: l } = await sb
+      .from("listings")
+      .select(
+        "id,slug,title,description,price_ngn,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,seller_id,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug)",
+      )
+      .eq("slug", data.slug)
+      .eq("status", "published")
+      .maybeSingle();
+    if (!l) return null;
+    const [attrs, media, seller, store, related] = await Promise.all([
+      sb
+        .from("listing_attribute_values")
+        .select("value_text,value_number,value_bool,attr:attribute_definitions(label,unit,data_type,sort_order)")
+        .eq("listing_id", l.id),
+      sb
+        .from("listing_media")
+        .select("role,position,caption,media:media_assets(storage_path,kind)")
+        .eq("listing_id", l.id)
+        .order("position"),
+      sb.from("sellers").select("id,whatsapp_e164,is_verified,mode").eq("id", l.seller_id).maybeSingle(),
+      sb.from("storefronts").select("display_name,slug,city,state,tagline,logo_path").eq("seller_id", l.seller_id).maybeSingle(),
+      l.family_id
+        ? sb
+            .from("listings")
+            .select("id,slug,title,price_ngn,price_unit,is_starting_price,city,listing_media(role,media:media_assets(storage_path))")
+            .eq("seller_id", l.seller_id)
+            .eq("family_id", l.family_id)
+            .eq("status", "published")
+            .neq("id", l.id)
+            .limit(8)
+        : Promise.resolve({ data: [] as never[] }),
+    ]);
+    const specs = (attrs.data ?? [])
+      .map((a) => {
+        const def = a.attr as { label: string; unit: string | null; data_type: string; sort_order: number } | null;
+        const v =
+          a.value_text ?? (a.value_number !== null ? `${a.value_number}${def?.unit ? " " + def.unit : ""}` : a.value_bool ? "Yes" : "No");
+        return { label: def?.label ?? "", value: v, order: def?.sort_order ?? 0 };
+      })
+      .sort((a, b) => a.order - b.order);
+    const m = (media.data ?? []).map((x) => ({
+      role: x.role,
+      position: x.position,
+      caption: x.caption,
+      path: (x.media as { storage_path: string } | null)?.storage_path ?? "",
+      kind: (x.media as { kind: string } | null)?.kind ?? "image",
+    }));
+    const rel = (related.data ?? []).map((r: any) => ({
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      price_ngn: r.price_ngn,
+      price_unit: r.price_unit,
+      is_starting_price: r.is_starting_price,
+      city: r.city,
+      primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
+    }));
+    return { listing: l, specs, media: m, seller: seller.data, store: store.data, related: rel };
+  });
+
+export const getShowroomFn = createServerFn({ method: "GET" })
+  .inputValidator((i: { slug: string }) => i)
+  .handler(async ({ data }) => {
+    const sb = await db();
+    const { data: store } = await sb
+      .from("storefronts")
+      .select("display_name,slug,tagline,bio,city,state,logo_path,seller_id,created_at")
+      .eq("slug", data.slug)
+      .maybeSingle();
+    if (!store) return null;
+    const [{ data: seller }, { data: listings }] = await Promise.all([
+      sb.from("sellers").select("id,mode,whatsapp_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
+      sb
+        .from("listings")
+        .select(
+          "id,slug,title,price_ngn,price_unit,is_starting_price,city,published_at,category:categories(name,slug),listing_media(role,media:media_assets(storage_path))",
+        )
+        .eq("seller_id", store.seller_id)
+        .eq("status", "published")
+        .order("published_at", { ascending: false }),
+    ]);
+    if (!seller) return null;
+    const items = (listings ?? []).map((r: any) => ({
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      price_ngn: r.price_ngn,
+      price_unit: r.price_unit,
+      is_starting_price: r.is_starting_price,
+      city: r.city,
+      category: r.category as { name: string; slug: string } | null,
+      primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
+    }));
+    return { store, seller, items };
+  });
+
+export const getRequestOrigin = createServerFn({ method: "GET" }).handler(() => {
+  const req = getRequest();
+  const url = new URL(req.url);
+  const sandboxHost = url.hostname === "localhost" ? req.headers.get("x-forwarded-host") : null;
+  return sandboxHost ? `https://${sandboxHost}` : url.origin;
+});

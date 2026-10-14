@@ -1,0 +1,983 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.18"
+  }
+  public: {
+    Tables: {
+      attribute_definitions: {
+        Row: {
+          category_id: string
+          created_at: string
+          data_type: Database["public"]["Enums"]["attr_type"]
+          help_text: string | null
+          id: string
+          is_filterable: boolean
+          is_required: boolean
+          key: string
+          label: string
+          max_value: number | null
+          min_value: number | null
+          options: string[] | null
+          sort_order: number
+          subcategory_id: string | null
+          unit: string | null
+          updated_at: string
+        }
+        Insert: {
+          category_id: string
+          created_at?: string
+          data_type: Database["public"]["Enums"]["attr_type"]
+          help_text?: string | null
+          id?: string
+          is_filterable?: boolean
+          is_required?: boolean
+          key: string
+          label: string
+          max_value?: number | null
+          min_value?: number | null
+          options?: string[] | null
+          sort_order?: number
+          subcategory_id?: string | null
+          unit?: string | null
+          updated_at?: string
+        }
+        Update: {
+          category_id?: string
+          created_at?: string
+          data_type?: Database["public"]["Enums"]["attr_type"]
+          help_text?: string | null
+          id?: string
+          is_filterable?: boolean
+          is_required?: boolean
+          key?: string
+          label?: string
+          max_value?: number | null
+          min_value?: number | null
+          options?: string[] | null
+          sort_order?: number
+          subcategory_id?: string | null
+          unit?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attribute_definitions_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attribute_definitions_subcategory_id_fkey"
+            columns: ["subcategory_id"]
+            isOneToOne: false
+            referencedRelation: "subcategories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      audit_log: {
+        Row: {
+          action: string
+          actor_id: string | null
+          created_at: string
+          details: Json
+          entity_id: string | null
+          entity_type: string
+          id: string
+        }
+        Insert: {
+          action: string
+          actor_id?: string | null
+          created_at?: string
+          details?: Json
+          entity_id?: string | null
+          entity_type: string
+          id?: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          created_at?: string
+          details?: Json
+          entity_id?: string | null
+          entity_type?: string
+          id?: string
+        }
+        Relationships: []
+      }
+      cart_items: {
+        Row: {
+          created_at: string
+          id: string
+          listing_id: string
+          quantity: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          listing_id: string
+          quantity?: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          listing_id?: string
+          quantity?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cart_items_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "listings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      categories: {
+        Row: {
+          created_at: string
+          id: string
+          is_active: boolean
+          name: string
+          niche_id: string
+          slug: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name: string
+          niche_id: string
+          slug: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          niche_id?: string
+          slug?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "categories_niche_id_fkey"
+            columns: ["niche_id"]
+            isOneToOne: false
+            referencedRelation: "niches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      listing_attribute_values: {
+        Row: {
+          attribute_id: string
+          id: string
+          listing_id: string
+          value_bool: boolean | null
+          value_number: number | null
+          value_text: string | null
+        }
+        Insert: {
+          attribute_id: string
+          id?: string
+          listing_id: string
+          value_bool?: boolean | null
+          value_number?: number | null
+          value_text?: string | null
+        }
+        Update: {
+          attribute_id?: string
+          id?: string
+          listing_id?: string
+          value_bool?: boolean | null
+          value_number?: number | null
+          value_text?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "listing_attribute_values_attribute_id_fkey"
+            columns: ["attribute_id"]
+            isOneToOne: false
+            referencedRelation: "attribute_definitions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listing_attribute_values_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "listings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      listing_media: {
+        Row: {
+          caption: string | null
+          id: string
+          listing_id: string
+          media_id: string
+          position: number
+          role: Database["public"]["Enums"]["media_role"]
+        }
+        Insert: {
+          caption?: string | null
+          id?: string
+          listing_id: string
+          media_id: string
+          position?: number
+          role: Database["public"]["Enums"]["media_role"]
+        }
+        Update: {
+          caption?: string | null
+          id?: string
+          listing_id?: string
+          media_id?: string
+          position?: number
+          role?: Database["public"]["Enums"]["media_role"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "listing_media_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "listings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listing_media_media_id_fkey"
+            columns: ["media_id"]
+            isOneToOne: false
+            referencedRelation: "media_assets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      listings: {
+        Row: {
+          category_id: string
+          city: string | null
+          created_at: string
+          description: string
+          family_id: string | null
+          id: string
+          is_starting_price: boolean
+          kind: Database["public"]["Enums"]["seller_mode"]
+          moderation_note: string | null
+          price_ngn: number | null
+          price_unit: string | null
+          published_at: string | null
+          quality_score: number
+          search_text: string
+          search_tsv: unknown
+          seller_id: string
+          slug: string
+          state: string | null
+          status: Database["public"]["Enums"]["listing_status"]
+          subcategory_id: string | null
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          category_id: string
+          city?: string | null
+          created_at?: string
+          description?: string
+          family_id?: string | null
+          id?: string
+          is_starting_price?: boolean
+          kind?: Database["public"]["Enums"]["seller_mode"]
+          moderation_note?: string | null
+          price_ngn?: number | null
+          price_unit?: string | null
+          published_at?: string | null
+          quality_score?: number
+          search_text?: string
+          search_tsv?: unknown
+          seller_id: string
+          slug: string
+          state?: string | null
+          status?: Database["public"]["Enums"]["listing_status"]
+          subcategory_id?: string | null
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          category_id?: string
+          city?: string | null
+          created_at?: string
+          description?: string
+          family_id?: string | null
+          id?: string
+          is_starting_price?: boolean
+          kind?: Database["public"]["Enums"]["seller_mode"]
+          moderation_note?: string | null
+          price_ngn?: number | null
+          price_unit?: string | null
+          published_at?: string | null
+          quality_score?: number
+          search_text?: string
+          search_tsv?: unknown
+          seller_id?: string
+          slug?: string
+          state?: string | null
+          status?: Database["public"]["Enums"]["listing_status"]
+          subcategory_id?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "listings_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listings_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "product_families"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listings_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "sellers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listings_subcategory_id_fkey"
+            columns: ["subcategory_id"]
+            isOneToOne: false
+            referencedRelation: "subcategories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      media_assets: {
+        Row: {
+          created_at: string
+          id: string
+          kind: Database["public"]["Enums"]["media_kind"]
+          mime_type: string
+          seller_id: string
+          size_bytes: number | null
+          storage_path: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          kind: Database["public"]["Enums"]["media_kind"]
+          mime_type: string
+          seller_id: string
+          size_bytes?: number | null
+          storage_path: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["media_kind"]
+          mime_type?: string
+          seller_id?: string
+          size_bytes?: number | null
+          storage_path?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "media_assets_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "sellers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      niches: {
+        Row: {
+          created_at: string
+          description: string | null
+          id: string
+          is_active: boolean
+          mode: Database["public"]["Enums"]["seller_mode"]
+          name: string
+          slug: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          mode: Database["public"]["Enums"]["seller_mode"]
+          name: string
+          slug: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          mode?: Database["public"]["Enums"]["seller_mode"]
+          name?: string
+          slug?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      plan_entitlements: {
+        Row: {
+          id: string
+          int_value: number
+          key: string
+          plan_id: string
+        }
+        Insert: {
+          id?: string
+          int_value: number
+          key: string
+          plan_id: string
+        }
+        Update: {
+          id?: string
+          int_value?: number
+          key?: string
+          plan_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "plan_entitlements_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      plans: {
+        Row: {
+          code: string
+          created_at: string
+          description: string | null
+          id: string
+          is_active: boolean
+          is_default: boolean
+          name: string
+          price_ngn_monthly: number
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          is_default?: boolean
+          name: string
+          price_ngn_monthly?: number
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          is_default?: boolean
+          name?: string
+          price_ngn_monthly?: number
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      product_families: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          seller_id: string
+          slug: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          seller_id: string
+          slug: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          seller_id?: string
+          slug?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_families_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "sellers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          display_name: string | null
+          id: string
+          phone: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          display_name?: string | null
+          id: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          display_name?: string | null
+          id?: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      search_synonyms: {
+        Row: {
+          created_at: string
+          expansions: string[]
+          id: string
+          term: string
+        }
+        Insert: {
+          created_at?: string
+          expansions: string[]
+          id?: string
+          term: string
+        }
+        Update: {
+          created_at?: string
+          expansions?: string[]
+          id?: string
+          term?: string
+        }
+        Relationships: []
+      }
+      sellers: {
+        Row: {
+          created_at: string
+          id: string
+          is_verified: boolean
+          mode: Database["public"]["Enums"]["seller_mode"]
+          niche_id: string
+          owner_id: string
+          plan_id: string | null
+          status: Database["public"]["Enums"]["seller_status"]
+          updated_at: string
+          whatsapp_e164: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_verified?: boolean
+          mode: Database["public"]["Enums"]["seller_mode"]
+          niche_id: string
+          owner_id: string
+          plan_id?: string | null
+          status?: Database["public"]["Enums"]["seller_status"]
+          updated_at?: string
+          whatsapp_e164: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_verified?: boolean
+          mode?: Database["public"]["Enums"]["seller_mode"]
+          niche_id?: string
+          owner_id?: string
+          plan_id?: string | null
+          status?: Database["public"]["Enums"]["seller_status"]
+          updated_at?: string
+          whatsapp_e164?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sellers_niche_id_fkey"
+            columns: ["niche_id"]
+            isOneToOne: false
+            referencedRelation: "niches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sellers_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      storefronts: {
+        Row: {
+          bio: string | null
+          city: string | null
+          created_at: string
+          display_name: string
+          id: string
+          logo_path: string | null
+          seller_id: string
+          slug: string
+          state: string | null
+          tagline: string | null
+          updated_at: string
+        }
+        Insert: {
+          bio?: string | null
+          city?: string | null
+          created_at?: string
+          display_name: string
+          id?: string
+          logo_path?: string | null
+          seller_id: string
+          slug: string
+          state?: string | null
+          tagline?: string | null
+          updated_at?: string
+        }
+        Update: {
+          bio?: string | null
+          city?: string | null
+          created_at?: string
+          display_name?: string
+          id?: string
+          logo_path?: string | null
+          seller_id?: string
+          slug?: string
+          state?: string | null
+          tagline?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "storefronts_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: true
+            referencedRelation: "sellers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subcategories: {
+        Row: {
+          category_id: string
+          created_at: string
+          id: string
+          is_active: boolean
+          name: string
+          slug: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          category_id: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name: string
+          slug: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          category_id?: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          slug?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subcategories_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
+      is_admin: { Args: never; Returns: boolean }
+      listing_is_public: { Args: { _listing: string }; Returns: boolean }
+      media_is_public: { Args: { _path: string }; Returns: boolean }
+      onboard_seller: {
+        Args: {
+          p_city: string
+          p_display_name: string
+          p_mode: Database["public"]["Enums"]["seller_mode"]
+          p_niche_id: string
+          p_state: string
+          p_tagline?: string
+          p_whatsapp: string
+        }
+        Returns: string
+      }
+      owns_listing: { Args: { _listing: string }; Returns: boolean }
+      owns_seller: { Args: { _seller: string }; Returns: boolean }
+      search_listings: {
+        Args: {
+          p_category?: string
+          p_city?: string
+          p_kind?: Database["public"]["Enums"]["seller_mode"]
+          p_limit?: number
+          p_max?: number
+          p_min?: number
+          p_niche?: string
+          p_offset?: number
+          p_state?: string
+          p_subcategory?: string
+          q?: string
+        }
+        Returns: {
+          category_name: string
+          city: string
+          is_starting_price: boolean
+          listing_id: string
+          match_reason: string
+          price_ngn: number
+          price_unit: string
+          primary_path: string
+          score: number
+          seller_name: string
+          seller_slug: string
+          seller_verified: boolean
+          slug: string
+          state: string
+          subcategory_name: string
+          title: string
+          total_count: number
+        }[]
+      }
+      seller_entitlement: {
+        Args: { _key: string; _seller: string }
+        Returns: number
+      }
+      seller_is_public: { Args: { _seller: string }; Returns: boolean }
+      slugify: { Args: { t: string }; Returns: string }
+      write_audit: {
+        Args: { _action: string; _details: Json; _entity: string; _id: string }
+        Returns: undefined
+      }
+    }
+    Enums: {
+      app_role: "admin" | "moderator"
+      attr_type: "text" | "number" | "select" | "boolean"
+      listing_status: "draft" | "published" | "archived" | "rejected"
+      media_kind: "image" | "video"
+      media_role: "primary" | "gallery" | "installation" | "portfolio"
+      seller_mode: "product" | "service"
+      seller_status: "active" | "suspended"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  public: {
+    Enums: {
+      app_role: ["admin", "moderator"],
+      attr_type: ["text", "number", "select", "boolean"],
+      listing_status: ["draft", "published", "archived", "rejected"],
+      media_kind: ["image", "video"],
+      media_role: ["primary", "gallery", "installation", "portfolio"],
+      seller_mode: ["product", "service"],
+      seller_status: ["active", "suspended"],
+    },
+  },
+} as const
