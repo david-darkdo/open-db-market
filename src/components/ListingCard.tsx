@@ -53,7 +53,7 @@ export function ListingCard({ l, href }: { l: CardListing; href?: { to: string; 
       </div>
     </>
   );
-  const cls = "group block overflow-hidden rounded-xl border bg-card shadow-card transition hover:-translate-y-0.5";
+  const cls = "group block overflow-hidden rounded-lg border bg-card shadow-card transition hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-ring";
   if (href) return <Link to={href.to as never} params={href.params as never} className={cls}>{inner}</Link>;
   return <Link to="/p/$slug" params={{ slug: l.slug }} className={cls}>{inner}</Link>;
 }

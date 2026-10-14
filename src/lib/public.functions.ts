@@ -1,41 +1,18 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
+import { searchRpcArgs, type SearchInput } from "./search-input";
+export type { SearchInput } from "./search-input";
 
 async function db() {
   const { publicDb } = await import("./public-db.server");
   return publicDb();
 }
 
-export type SearchInput = {
-  q?: string;
-  niche?: string;
-  category?: string;
-  subcategory?: string;
-  state?: string;
-  city?: string;
-  min?: number;
-  max?: number;
-  page?: number;
-};
-
 export const searchListingsFn = createServerFn({ method: "GET" })
   .inputValidator((i: SearchInput) => i)
   .handler(async ({ data }) => {
     const sb = await db();
-    const limit = 24;
-    const { data: rows, error } = await sb.rpc("search_listings", {
-      q: data.q?.slice(0, 120) || undefined,
-      p_niche: data.niche || undefined,
-      p_category: data.category || undefined,
-      p_subcategory: data.subcategory || undefined,
-      p_state: data.state || undefined,
-      p_city: data.city || undefined,
-      p_min: data.min ?? undefined,
-      p_max: data.max ?? undefined,
-      p_kind: "product",
-      p_limit: limit,
-      p_offset: ((data.page ?? 1) - 1) * limit,
-    });
+    const { data: rows, error } = await sb.rpc("search_listings", searchRpcArgs(data));
     if (error) throw new Error(error.message);
     return { rows: rows ?? [], total: Number(rows?.[0]?.total_count ?? 0) };
   });

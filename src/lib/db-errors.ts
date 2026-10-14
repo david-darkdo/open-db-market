@@ -3,7 +3,7 @@ export type FriendlyError = { message: string; fields: Record<string, string> };
 
 export function parseDbError(err: unknown, attrLabels: Record<string, string> = {}): FriendlyError {
   const raw = (err as { message?: string })?.message ?? String(err);
-  const [code, ...rest] = raw.split(":");
+  const [code = "", ...rest] = raw.split(":");
   const detail = rest.join(":").trim();
   switch (code.trim()) {
     case "MISSING_ATTRIBUTES": {
@@ -24,7 +24,7 @@ export function parseDbError(err: unknown, attrLabels: Record<string, string> = 
       return { message: "Subcategory doesn't belong to the category.", fields: { subcategory: "Invalid subcategory" } };
     case "INVALID_ATTRIBUTE":
     case "ATTRIBUTE_NOT_APPLICABLE": {
-      const key = detail.split(" ")[0];
+      const key = detail.split(" ")[0] ?? "attribute";
       return { message: `Invalid value for ${attrLabels[key] ?? key}.`, fields: { [`attr:${key}`]: detail } };
     }
     case "SELLER_SUSPENDED":
