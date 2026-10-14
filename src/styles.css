@@ -51,7 +51,7 @@
 }
 
 :root {
-  --radius: 0.75rem;
+  --radius: 0.5rem;
   --background: oklch(0.985 0.004 80);
   --foreground: oklch(0.17 0.01 60);
   --card: oklch(1 0 0);
@@ -102,8 +102,12 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
-  h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0.02em; }
+  h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: 0; }
 }
+
+.market-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--ink), color-mix(in oklab, var(--ink) 75%, transparent) 40%, color-mix(in oklab, var(--ink) 8%, transparent)); }
+@media (max-width: 640px) { .market-hero::after { background: color-mix(in oklab, var(--ink) 72%, transparent); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; } }
 
 @utility bg-brand { background-image: var(--gradient-brand); }
 @utility bg-ink-glow { background-image: var(--gradient-ink); }
