@@ -8,6 +8,13 @@
       "when": 1791975201754,
       "tag": "0000_dbm_001_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792088250535,
+      "tag": "0001_dbm_002_seller_onboarding",
+      "breakpoints": true
     }
   ]
 }
