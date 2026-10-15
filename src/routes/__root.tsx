@@ -12,7 +12,9 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { SiteHeader } from "@/components/SiteHeader";
+import { SiteHeader, BottomNav } from "@/components/SiteHeader";
+import { AuthProvider } from "@/lib/auth";
+import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
   return (
@@ -117,13 +119,15 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const router = useRouter();
 
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={queryClient}><AuthProvider onChange={(ev) => { router.invalidate(); if (ev !== "SIGNED_OUT") queryClient.invalidateQueries(); }}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground">Skip to content</a>
       <SiteHeader />
-      <div id="main-content" tabIndex={-1}><Outlet /></div>
-      <footer className="bg-ink text-ink-foreground"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8"><Link to="/" className="font-display text-lg font-bold">DB <span className="text-gold">MARKET</span></Link><p className="text-xs text-ink-muted">Nigeria · Independent marketplace preview</p><p className="text-xs text-ink-muted">Demo catalogue. No purchases or seller accounts yet.</p></div></footer>
-    </QueryClientProvider>
+      <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0"><Outlet /></div>
+      <footer className="bg-ink text-ink-foreground"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8"><Link to="/" className="font-display text-lg font-bold">DB <span className="text-gold">MARKET</span></Link><p className="text-xs text-ink-muted">Nigeria · Independent marketplace preview</p><p className="text-xs text-ink-muted">Independent sellers · Contact sellers directly on WhatsApp</p></div></footer>
+      <BottomNav /><Toaster />
+    </AuthProvider></QueryClientProvider>
   );
 }
