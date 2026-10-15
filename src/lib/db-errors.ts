@@ -31,6 +31,15 @@ export function parseDbError(err: unknown, attrLabels: Record<string, string> = 
       return { message: "Your seller account is suspended. Contact support.", fields: {} };
     case "ALREADY_SELLER":
       return { message: "This account already has a seller identity.", fields: {} };
+    case "SLUG_TAKEN":
+      return { message: "That showroom link is already taken. Try another.", fields: { slug: "Already taken" } };
+    case "INVALID_FIELD": {
+      const f = detail || "field";
+      const msg: Record<string, string> = { slug: "Use 3–60 letters, numbers or dashes.", whatsapp: "Enter a valid WhatsApp number.", display_name: "Name must be 2–80 characters.", location: "City and state are required.", identity: "Choose personal or business." };
+      return { message: msg[f] ?? `Check ${f}.`, fields: { [f]: msg[f] ?? "Invalid" } };
+    }
+    case "PUBLISH_REQUIRES_DRAFT":
+      return { message: "Save as a draft first, then publish.", fields: {} };
     case "LOCKED":
     case "FORBIDDEN":
     case "REJECTED":

@@ -657,6 +657,7 @@ export type Database = {
           created_at: string
           display_name: string
           id: string
+          identity_type: string
           logo_path: string | null
           seller_id: string
           slug: string
@@ -670,6 +671,7 @@ export type Database = {
           created_at?: string
           display_name: string
           id?: string
+          identity_type?: string
           logo_path?: string | null
           seller_id: string
           slug: string
@@ -683,6 +685,7 @@ export type Database = {
           created_at?: string
           display_name?: string
           id?: string
+          identity_type?: string
           logo_path?: string | null
           seller_id?: string
           slug?: string
@@ -767,6 +770,21 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      create_seller_identity: {
+        Args: {
+          p_bio?: string
+          p_city: string
+          p_display_name: string
+          p_identity: string
+          p_mode: Database["public"]["Enums"]["seller_mode"]
+          p_niche_id: string
+          p_slug: string
+          p_state: string
+          p_tagline?: string
+          p_whatsapp: string
+        }
+        Returns: string
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
