@@ -12,7 +12,7 @@ import type { Database } from '@/integrations/supabase/types';
 
 type Listing = Database['public']['Tables']['listings']['Row'];
 const selectClass = 'h-10 w-full rounded-md border bg-card px-3 text-sm';
-function Field({ name, label, value, required = false, type = 'text' }: { name: string; label: string; value?: string; required?: boolean; type?: string }) { return <div><Label htmlFor={name}>{label}</Label><Input id={name} name={name} defaultValue={value} required={required} type={type} /></div>; }
+function Field({ name, label, value, required = false, type = 'text' }: { name: string; label: string; value?: string | undefined; required?: boolean; type?: string }) { return <div><Label htmlFor={name}>{label}</Label><Input id={name} name={name} defaultValue={value} required={required} type={type} /></div>; }
 function StateField({ value }: { value?: string }) { return <div><Label htmlFor="state">State</Label><select id="state" name="state" required defaultValue={value ?? ''} className={selectClass}><option value="">Select state</option>{NG_STATES.map(s => <option key={s}>{s}</option>)}</select></div>; }
 
 export function ProductOnboarding({ onDone }: { onDone: () => void }) {
