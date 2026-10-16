@@ -10,5 +10,6 @@
 <!-- LOVABLE:END -->
 
 - Keep preview sample inventory in a client-safe demo module, separate from persisted listing reads, so demo content is never mistaken for seller data.
-- Keep sign-in and seller entry routes public intentional availability states until their real workflows are implemented; create a protected layout only alongside a real protected child to avoid duplicate root routes.
+- Keep seller tools under the managed authenticated layout and use the browser database client with owner RLS for writes; public showroom reads use anonymous server functions to keep drafts private.
+- ProductSeller owns onboarding and the draft/media/publication workflow, using existing database guards as authoritative validation.
 - Build RPC filters through the typed search-input helper, omitting absent filters to use database defaults rather than sending undefined.
