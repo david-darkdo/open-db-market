@@ -1,0 +1,8 @@
+import { createFileRoute, notFound } from '@tanstack/react-router';
+import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
+import { getShowroomFn } from '@/lib/public.functions';
+import { pageHead } from '@/lib/seo';
+import { ListingCard } from '@/components/ListingCard';
+const showroomQuery = (slug:string) => queryOptions({queryKey:['showroom',slug],queryFn:async()=>{const r=await getShowroomFn({data:{slug}});if(!r)throw notFound();return r;}});
+export const Route=createFileRoute('/s/$slug')({loader:({context,params})=>context.queryClient.ensureQueryData(showroomQuery(params.slug)),head:({loaderData})=>pageHead(loaderData?.store.display_name ?? 'Showroom unavailable',loaderData?.store.bio ?? 'Explore this DB MARKET seller showroom.'),errorComponent:()=> <p role="alert" className="p-10">Showroom could not load.</p>,notFoundComponent:()=> <p className="p-10">Showroom not found.</p>,component:Showroom});
+function Showroom(){const {slug}=Route.useParams();const {data}=useSuspenseQuery(showroomQuery(slug));return <main className="mx-auto min-h-[65vh] max-w-6xl px-5 py-12"><h1 className="text-3xl font-bold">{data.store.display_name}</h1><p className="mt-3 text-muted-foreground">{data.store.city} · {data.store.state}</p><p className="my-5">{data.store.bio}</p><div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-4">{data.items.map(l=><ListingCard key={l.id} l={l}/>)}</div>{!data.items.length && <p>No published products yet.</p>}</main>;}

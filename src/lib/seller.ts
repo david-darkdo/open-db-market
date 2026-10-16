@@ -32,7 +32,7 @@ export function useMySeller(userId: string | undefined) {
       const { data, error } = await supabase
         .from('sellers')
         .select('id,mode,niche_id,whatsapp_e164,status,is_verified,plan_id,niche:niches(name,slug),storefronts(display_name,slug,city,state,tagline,identity_type)')
-        .eq('owner_id', userId!)
+        .eq('owner_id', userId ?? '')
         .maybeSingle();
       if (error) throw error;
       if (!data) return null;
