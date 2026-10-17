@@ -52,6 +52,50 @@
 
 :root {
   --radius: 0.5rem;
+  /* Light theme (default surfaces); the brand header/bottom nav stay dark via --ink. */
+  --background: oklch(0.985 0.003 80);
+  --foreground: oklch(0.22 0.01 60);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.01 60);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.01 60);
+  --primary: oklch(0.66 0.18 52);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.95 0.006 70);
+  --secondary-foreground: oklch(0.25 0.01 60);
+  --muted: oklch(0.96 0.005 70);
+  --muted-foreground: oklch(0.48 0.015 65);
+  --accent: oklch(0.95 0.03 70);
+  --accent-foreground: oklch(0.4 0.08 55);
+  --destructive: oklch(0.55 0.2 27);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(0.9 0.006 70);
+  --input: oklch(0.88 0.006 70);
+  --ring: oklch(0.66 0.18 52);
+  --ink: oklch(0.13 0.008 60);
+  --ink-foreground: oklch(0.97 0.005 80);
+  --ink-muted: oklch(0.68 0.015 70);
+  --ink-border: oklch(0.28 0.01 60);
+  --gold: oklch(0.78 0.14 80);
+  --whatsapp: oklch(0.63 0.16 150);
+  --whatsapp-foreground: oklch(0.99 0 0);
+  --success: oklch(0.55 0.14 150);
+  --warning: oklch(0.7 0.14 75);
+  --gradient-brand: linear-gradient(120deg, var(--primary), var(--gold));
+  --gradient-ink: radial-gradient(120% 120% at 100% 0%, oklch(0.28 0.06 55) 0%, var(--ink) 55%);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.05), 0 8px 24px -12px oklch(0 0 0 / 0.12);
+  --shadow-glow: 0 10px 30px -10px color-mix(in oklab, var(--primary) 55%, transparent);
+  --sidebar: var(--ink);
+  --sidebar-foreground: var(--ink-foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--ink-border);
+  --sidebar-accent-foreground: var(--ink-foreground);
+  --sidebar-border: var(--ink-border);
+  --sidebar-ring: var(--primary);
+}
+
+.dark {
   --background: oklch(0.16 0.008 60);
   --foreground: oklch(0.96 0.005 80);
   --card: oklch(0.21 0.01 60);
@@ -71,27 +115,10 @@
   --border: oklch(0.3 0.012 60);
   --input: oklch(0.32 0.012 60);
   --ring: oklch(0.72 0.17 55);
-  --ink: oklch(0.13 0.008 60);
-  --ink-foreground: oklch(0.97 0.005 80);
-  --ink-muted: oklch(0.68 0.015 70);
-  --ink-border: oklch(0.28 0.01 60);
   --gold: oklch(0.8 0.14 80);
-  --whatsapp: oklch(0.63 0.16 150);
-  --whatsapp-foreground: oklch(0.99 0 0);
   --success: oklch(0.6 0.15 150);
   --warning: oklch(0.75 0.15 75);
-  --gradient-brand: linear-gradient(120deg, var(--primary), var(--gold));
-  --gradient-ink: radial-gradient(120% 120% at 100% 0%, oklch(0.28 0.06 55) 0%, var(--ink) 55%);
   --shadow-card: 0 1px 2px oklch(0 0 0 / 0.04), 0 8px 24px -12px oklch(0 0 0 / 0.12);
-  --shadow-glow: 0 10px 30px -10px color-mix(in oklab, var(--primary) 55%, transparent);
-  --sidebar: var(--ink);
-  --sidebar-foreground: var(--ink-foreground);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--ink-border);
-  --sidebar-accent-foreground: var(--ink-foreground);
-  --sidebar-border: var(--ink-border);
-  --sidebar-ring: var(--primary);
 }
 
 @layer base {

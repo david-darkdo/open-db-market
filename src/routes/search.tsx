@@ -15,9 +15,9 @@ const SCOPES: { id: Scope; label: string }[] = [
   { id: 'sellers', label: 'Sellers' },
 ];
 
-const searchQuery = (q: string, category: string, scope: Scope) => queryOptions({
-  queryKey: ['public-search', q, category, scope],
-  queryFn: () => searchListingsFn({ data: { q, category, ...(scope === 'services' ? { kind: 'service' as const } : scope === 'products' ? { kind: 'product' as const } : {}) } }),
+const searchQuery = (q: string, category: string, scope: Scope, niche: string, city: string) => queryOptions({
+  queryKey: ['public-search', q, category, scope, niche, city],
+  queryFn: () => searchListingsFn({ data: { q, category, niche, city, ...(scope === 'services' ? { kind: 'service' as const } : scope === 'products' ? { kind: 'product' as const } : {}) } }),
 });
 const sellersQuery = (q: string) => queryOptions({ queryKey: ['public-sellers', q], queryFn: () => searchSellersFn({ data: { q } }) });
 const taxonomyQuery = queryOptions({ queryKey: ['taxonomy'], queryFn: () => getTaxonomyFn(), staleTime: 5 * 60_000 });
@@ -26,11 +26,13 @@ export const Route = createFileRoute('/search')({
   validateSearch: (s: Record<string, unknown>) => ({
     q: typeof s['q'] === 'string' ? s['q'] : '',
     category: typeof s['category'] === 'string' ? s['category'] : '',
+    niche: typeof s['niche'] === 'string' ? s['niche'] : '',
+    city: typeof s['city'] === 'string' ? s['city'] : '',
     scope: (['all', 'products', 'services', 'sellers'] as const).includes(s['scope'] as Scope) ? (s['scope'] as Scope) : 'all',
   }),
   loaderDeps: ({ search }) => search,
   loader: ({ context, deps }) => Promise.all([
-    context.queryClient.ensureQueryData(searchQuery(deps.q, deps.category, deps.scope)),
+    context.queryClient.ensureQueryData(searchQuery(deps.q, deps.category, deps.scope, deps.niche, deps.city)),
     context.queryClient.ensureQueryData(taxonomyQuery),
     deps.scope === 'sellers' || deps.scope === 'all' ? context.queryClient.ensureQueryData(sellersQuery(deps.q)) : Promise.resolve(),
   ]),
@@ -41,14 +43,15 @@ export const Route = createFileRoute('/search')({
 });
 
 function SearchPage() {
-  const { q, category, scope } = Route.useSearch();
+  const { q, category, scope, niche, city } = Route.useSearch();
   const navigate = useNavigate({ from: '/search' });
   const [draft, setDraft] = useState(q);
-  const { data } = useSuspenseQuery(searchQuery(q, category, scope));
+  const { data } = useSuspenseQuery(searchQuery(q, category, scope, niche, city));
   const { data: tax } = useSuspenseQuery(taxonomyQuery);
   const showSellers = scope === 'sellers' || (scope === 'all' && q);
   const productCats = tax.categories.filter(c => tax.niches.some(n => n.id === c.niche_id && n.mode === 'product')).map(c => ({ name: c.name, slug: c.slug }));
-  const set = (patch: Partial<{ q: string; category: string; scope: Scope }>) => navigate({ search: (prev) => ({ ...prev, ...patch }) });
+  const set = (patch: Partial<{ q: string; category: string; scope: Scope; niche: string; city: string }>) => navigate({ search: (prev) => ({ ...prev, ...patch }) });
+  const activeNiche = tax.niches.find(n => n.slug === niche);
 
   return (
     <main className="mx-auto min-h-[70vh] max-w-6xl px-4 pb-10">
@@ -88,6 +91,12 @@ function SearchPage() {
         makeLink={(slug) => ({ to: '/search', search: { q, category: slug === category ? '' : slug, scope } })}
         label="Product categories"
       />
+      {(activeNiche || city) && (
+        <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+          {activeNiche && <button type="button" onClick={() => set({ niche: '' })} className="rounded-full bg-accent px-3 py-1 font-semibold text-accent-foreground">Niche: {activeNiche.name} ✕</button>}
+          {city && <button type="button" onClick={() => set({ city: '' })} className="rounded-full bg-accent px-3 py-1 font-semibold text-accent-foreground">Location: {city} ✕</button>}
+        </div>
+      )}
       <p className="my-3 text-xs text-muted-foreground" aria-live="polite">{data.total} result{data.total === 1 ? '' : 's'}</p>
       {scope !== 'sellers' && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

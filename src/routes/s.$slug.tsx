@@ -1,13 +1,18 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
-import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
+import { queryOptions, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
+import { useState } from 'react';
 import { getShowroomFn } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
 import { ListingCard } from '@/components/ListingCard';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { publicMediaUrl, whatsappLink } from '@/lib/format';
+import { supabase } from '@/integrations/supabase/client';
+import { parseDbError } from '@/lib/db-errors';
 
 const showroomQuery = (slug: string) => queryOptions({
   queryKey: ['showroom', slug],
@@ -28,11 +33,13 @@ function Showroom() {
   const { user } = useAuth();
   const { data: mySeller } = useMySeller(user?.id);
   const isOwner = !!mySeller && mySeller.id === data.seller.id;
+  const [editing, setEditing] = useState(false);
   const store = data.store;
   const seller = data.seller;
-  const niche = (seller as { niche?: { name: string } | null }).niche;
+  const niche = (seller as { niche?: { name: string; slug: string } | null }).niche;
   const cover = data.items.find(i => i.primary_path)?.primary_path;
   const avatar = store.logo_path ? publicMediaUrl(store.logo_path) : null;
+  const location = [store.city, store.state].filter(Boolean).join(', ');
 
   return (
     <main className="mx-auto max-w-4xl pb-24">
@@ -56,25 +63,24 @@ function Showroom() {
           {seller.is_verified && <BadgeCheck className="size-5 text-primary" aria-label="Verified seller" />}
         </h1>
         <p className="text-sm text-muted-foreground">@{store.slug}</p>
-        {(store.city || store.state) && (
-          <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><MapPin className="size-3.5" />{[store.city, store.state].filter(Boolean).join(', ')}</p>
-        )}
-        <p className="mt-1 text-xs text-muted-foreground">{data.items.length} published product{data.items.length === 1 ? '' : 's'}</p>
         {store.bio && <p className="mt-3 max-w-xl text-sm leading-relaxed">{store.bio}</p>}
-
-        {/* Fixed seller attributes */}
-        <dl className="mt-4 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-          {niche && <div className="rounded-lg border bg-card p-3"><dt className="text-muted-foreground">Niche</dt><dd className="mt-0.5 font-semibold">{niche.name}</dd></div>}
-          <div className="rounded-lg border bg-card p-3"><dt className="text-muted-foreground">Vertical</dt><dd className="mt-0.5 font-semibold">{seller.mode === 'product' ? 'Products' : 'Services'}</dd></div>
-          {(store.city || store.state) && <div className="rounded-lg border bg-card p-3"><dt className="text-muted-foreground">Location</dt><dd className="mt-0.5 font-semibold">{[store.city, store.state].filter(Boolean).join(', ')}</dd></div>}
-          <div className="rounded-lg border bg-card p-3"><dt className="text-muted-foreground">Status</dt><dd className="mt-0.5 font-semibold">{seller.is_verified ? 'Verified seller' : 'Open Markets seller'}</dd></div>
-        </dl>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {location && (
+            <Link to="/search" search={{ q: '', category: '', niche: '', city: store.city ?? '', scope: 'all' }} className="flex items-center gap-1 font-semibold text-primary hover:underline">
+              <MapPin className="size-3.5" />{location}
+            </Link>
+          )}
+          {niche && (
+            <Link to="/search" search={{ q: '', category: '', niche: niche.slug, city: '', scope: 'all' }} className="font-semibold text-primary hover:underline">{niche.name}</Link>
+          )}
+          <span className="text-xs text-muted-foreground">{data.items.length} published product{data.items.length === 1 ? '' : 's'}</span>
+        </div>
 
         {/* Actions: owner vs visitor */}
         <div className="mt-4 flex flex-wrap gap-2">
           {isOwner ? (
             <>
-              <Button asChild><Link to="/sell"><Pencil className="size-4" />Edit Profile</Link></Button>
+              <Button onClick={() => setEditing(e => !e)}><Pencil className="size-4" />{editing ? 'Close editor' : 'Edit Profile'}</Button>
               <Button asChild variant="outline"><Link to="/sell"><Plus className="size-4" />Add Product</Link></Button>
             </>
           ) : (
@@ -85,6 +91,8 @@ function Showroom() {
             </Button>
           )}
         </div>
+
+        {isOwner && editing && <EditProfileForm sellerId={seller.id} store={store} slug={slug} onDone={() => setEditing(false)} />}
 
         <hr className="my-6 border-border" />
 
@@ -98,5 +106,48 @@ function Showroom() {
         </section>
       </div>
     </main>
+  );
+}
+
+function EditProfileForm({ sellerId, store, slug, onDone }: { sellerId: string; store: { display_name: string; tagline: string | null; bio: string | null; city: string | null; state: string | null }; slug: string; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  return (
+    <form
+      className="mt-5 max-w-xl space-y-4 rounded-xl border bg-card p-5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        const get = (k: string) => String(f.get(k) ?? '').trim();
+        setBusy(true); setError(''); setMessage('');
+        try {
+          const r = await supabase.from('storefronts').update({
+            display_name: get('display_name'),
+            tagline: get('tagline') || null,
+            bio: get('bio') || null,
+            city: get('city') || null,
+            state: get('state') || null,
+          }).eq('seller_id', sellerId);
+          if (r.error) throw r.error;
+          await qc.invalidateQueries({ queryKey: ['showroom', slug] });
+          setMessage('Profile saved');
+          onDone();
+        } catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); }
+      }}
+    >
+      <h2 className="text-base font-bold">Edit showroom profile</h2>
+      <div><Label htmlFor="display_name">Showroom name</Label><Input id="display_name" name="display_name" defaultValue={store.display_name} required /></div>
+      <div><Label htmlFor="tagline">Tagline</Label><Input id="tagline" name="tagline" defaultValue={store.tagline ?? ''} /></div>
+      <div><Label htmlFor="bio">Description</Label><textarea id="bio" name="bio" defaultValue={store.bio ?? ''} maxLength={1000} className="min-h-24 w-full rounded-md border bg-card p-3 text-sm" /></div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div><Label htmlFor="city">City</Label><Input id="city" name="city" defaultValue={store.city ?? ''} /></div>
+        <div><Label htmlFor="state">State / region</Label><Input id="state" name="state" defaultValue={store.state ?? ''} /></div>
+      </div>
+      <Button disabled={busy} type="submit">{busy ? 'Saving…' : 'Save profile'}</Button>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {message && <p role="status" className="text-sm text-primary">{message}</p>}
+    </form>
   );
 }

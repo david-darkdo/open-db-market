@@ -15,6 +15,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SiteHeader, BottomNav } from "@/components/SiteHeader";
 import { AuthProvider } from "@/lib/auth";
 import { Toaster } from "@/components/ui/sonner";
+import { initTheme } from "@/lib/theme";
 
 function NotFoundComponent() {
   return (
@@ -106,6 +107,11 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en">
       <head>
         <HeadContent />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{document.documentElement.classList.toggle('dark',localStorage.getItem('om-theme')!=='light')}catch(e){document.documentElement.classList.add('dark')}`,
+          }}
+        />
       </head>
       <body>
         {children}
@@ -118,6 +124,7 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+  useEffect(() => { initTheme(); }, []);
 
   return (
     <QueryClientProvider client={queryClient}><AuthProvider onChange={(ev) => { router.invalidate(); if (ev !== "SIGNED_OUT") queryClient.invalidateQueries(); }}>

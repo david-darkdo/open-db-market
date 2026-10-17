@@ -12,5 +12,5 @@ function SellerCentre() {
   const { data: seller, isLoading } = useMySeller(user?.id);
   return <main className="mx-auto min-h-[65vh] max-w-6xl px-5 py-16"><Store className="mb-6 size-10 text-primary" /><p className="mb-3 text-xs font-bold uppercase text-muted-foreground">Seller centre</p>
     {isLoading ? <p>Loading…</p> : seller ? <><h1 className="text-3xl font-bold">{seller.store?.display_name}</h1>{seller.mode === 'product' ? <ProductStudio seller={seller} /> : <p>Service provider studio is not available yet.</p>}</> : <><h1 className="text-3xl font-bold">Seller centre</h1><ProductOnboarding onDone={() => { qc.invalidateQueries({ queryKey: ['my-seller'] }); }} /></>}
-    <Button asChild variant="outline" className="mt-8"><Link to="/search" search={{ q: '', category: '', scope: 'all' }}>Explore products</Link></Button></main>;
+    <Button asChild variant="outline" className="mt-8"><Link to="/search" search={{ q: '', category: '', niche: '', city: '', scope: 'all' }}>Explore products</Link></Button></main>;
 }
