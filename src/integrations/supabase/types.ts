@@ -518,6 +518,7 @@ export type Database = {
           is_starting_price: boolean
           kind: Database["public"]["Enums"]["seller_mode"]
           location_city_id: string | null
+          location_country: string | null
           moderation_note: string | null
           origin_country: string | null
           price_ngn: number | null
@@ -549,6 +550,7 @@ export type Database = {
           is_starting_price?: boolean
           kind?: Database["public"]["Enums"]["seller_mode"]
           location_city_id?: string | null
+          location_country?: string | null
           moderation_note?: string | null
           origin_country?: string | null
           price_ngn?: number | null
@@ -580,6 +582,7 @@ export type Database = {
           is_starting_price?: boolean
           kind?: Database["public"]["Enums"]["seller_mode"]
           location_city_id?: string | null
+          location_country?: string | null
           moderation_note?: string | null
           origin_country?: string | null
           price_ngn?: number | null
@@ -632,6 +635,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "cities"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listings_location_country_fkey"
+            columns: ["location_country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
           },
           {
             foreignKeyName: "listings_origin_country_fkey"
