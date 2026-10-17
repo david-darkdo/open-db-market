@@ -28,6 +28,7 @@ function NotFoundComponent() {
         <div className="mt-6">
           <Link
             to="/"
+            search={{ category: '' }}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Go home
@@ -123,7 +124,7 @@ function RootComponent() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground">Skip to content</a>
       <SiteHeader />
       <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0"><Outlet /></div>
-      <footer className="bg-ink text-ink-foreground"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8"><Link to="/" className="font-display text-lg font-bold">Open Markets</Link><p className="text-xs text-ink-muted">Global marketplace</p><p className="text-xs text-ink-muted">Independent sellers · Contact sellers directly on WhatsApp</p></div></footer>
+      <footer className="bg-ink text-ink-foreground"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8"><Link to="/" search={{ category: '' }} className="font-display text-lg font-bold">Open Markets</Link><p className="text-xs text-ink-muted">Global marketplace</p><p className="text-xs text-ink-muted">Independent sellers · Contact sellers directly on WhatsApp</p></div></footer>
       <BottomNav /><Toaster />
     </AuthProvider></QueryClientProvider>
   );
