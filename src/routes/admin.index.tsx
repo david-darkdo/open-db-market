@@ -10,7 +10,7 @@ export const Route = createFileRoute('/admin/')({
   component: Overview,
 });
 
-export function useOverview(days = 14) {
+function useOverview(days = 14) {
   return useQuery({ queryKey: ['admin-overview', days], queryFn: async () => { const r = await supabase.rpc('admin_overview', { p_days: days }); if (r.error) throw r.error; return r.data as any; } });
 }
 
