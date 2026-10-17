@@ -64,6 +64,13 @@
       "when": 1792253700806,
       "tag": "0008_catalogue_discovery_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1792253747171,
+      "tag": "0009_protect_catalogue_family_references",
+      "breakpoints": true
     }
   ]
 }
