@@ -41,7 +41,7 @@ export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, o
     catch (x) { setErr((x as Error).message); }
   };
   return (
-    <div role="dialog" aria-modal="true" aria-label="Edit image" className="fixed inset-0 z-[60] flex flex-col bg-background/95 p-4">
+    <div role="dialog" aria-modal="true" aria-label="Edit image" className="fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-background p-4">
       <div className="relative mx-auto h-[45vh] w-full max-w-2xl overflow-hidden rounded-lg bg-ink">
         {src && <Cropper image={src} crop={crop} zoom={zoom} rotation={rotation} aspect={aspect} cropShape={round ? 'round' : 'rect'} showGrid={!round}
           transform={`translate(${crop.x}px, ${crop.y}px) rotate(${rotation}deg) scale(${zoom * (flipH ? -1 : 1)}, ${zoom * (flipV ? -1 : 1)})`}
