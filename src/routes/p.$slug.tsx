@@ -79,6 +79,12 @@ function Product() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{data.related.map(l => <ListingCard key={l.id} l={l} />)}</div>
         </section>
       )}
+      {data.recommended.length > 0 && (
+        <section className="mt-12" aria-label="Recommended products">
+          <h2 className="mb-5 font-display text-xl font-bold">Recommended for you</h2>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{data.recommended.map(l => <ListingCard key={l.id} l={l} />)}</div>
+        </section>
+      )}
     </main>
   );
 }

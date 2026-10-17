@@ -67,11 +67,16 @@ export const getListingFn = createServerFn({ method: "GET" })
             .limit(8)
         : Promise.resolve({ data: [] as never[] }),
     ]);
+    // Recommendations are a separate discovery signal (category/family/location/likes/freshness), never the related set.
+    const recIds = ((await sb.rpc("recommend_listings", { p_listing: l.id, p_limit: 8 })).data ?? []).map((r: { listing_id: string }) => r.listing_id);
+    const recRows = recIds.length
+      ? (await sb.from("listings").select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,listing_media(role,media:media_assets(storage_path))").in("id", recIds).eq("status", "published")).data ?? []
+      : [];
     const specs = (attrs.data ?? [])
       .map((a) => {
         const def = a.attr as { label: string; unit: string | null; data_type: string; sort_order: number } | null;
         const v =
-          a.value_text ?? (a.value_number !== null ? `${a.value_number}${def?.unit ? " " + def.unit : ""}` : a.value_bool ? "Yes" : "No");
+          (a.value_text ? a.value_text.split("|").join(", ") : null) ?? (a.value_number !== null ? `${a.value_number}${def?.unit ? " " + def.unit : ""}` : a.value_bool ? "Yes" : "No");
         return { label: def?.label ?? "", value: v, order: def?.sort_order ?? 0 };
       })
       .sort((a, b) => a.order - b.order);
@@ -82,7 +87,7 @@ export const getListingFn = createServerFn({ method: "GET" })
       path: (x.media as { storage_path: string } | null)?.storage_path ?? "",
       kind: (x.media as { kind: string } | null)?.kind ?? "image",
     }));
-    const rel = (related.data ?? []).map((r: any) => ({
+    const toCard = (r: any) => ({
       id: r.id,
       slug: r.slug,
       title: r.title,
@@ -92,8 +97,10 @@ export const getListingFn = createServerFn({ method: "GET" })
       is_starting_price: r.is_starting_price,
       city: r.city,
       primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
-    }));
-    return { listing: l, specs, media: m, seller: seller.data, store: store.data, related: rel };
+    });
+    const rel = (related.data ?? []).map(toCard);
+    const recommended = recIds.map((id: string) => recRows.find((r: any) => r.id === id)).filter(Boolean).map(toCard);
+    return { listing: l, specs, media: m, seller: seller.data, store: store.data, related: rel, recommended };
   });
 
 export const getShowroomFn = createServerFn({ method: "GET" })

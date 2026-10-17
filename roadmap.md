@@ -11,9 +11,13 @@
 - Cloudinary: real product/avatar/cover uploads and signed public/owner delivery verified; acceptance product published, typo-searched, then archived
 - Discovery/social: fuzzy seller/service directory RPC, separate service search and portfolio display, follow/like relationships and private identity reads
 
+- Command Center: 11 admin pages; product/service architecture with family-scoped attributes and 8 field types; plan builder with DB-enforced limits (products, services, images, videos); listing moderation; accounts/plan assignment; verification review; analytics; activity trail; settings
+- Recommendations (separate from same-seller/family related products) on product detail
+
 ## Open
 - Structured region/city selection — blocked by absent region/city reference records; no invented locations
 - Second-account follow/like uniqueness and isolation certification — requires a separate approved test identity
 - Service creation/booking UI and real service upload verification — no service seller fixture currently available
-- Admin verification review + plans UI (RPCs live)
+- Signed-in non-admin denial of admin pages — needs a second approved test identity (anonymous denial verified)
+- Service creation form does not yet capture service attributes (table + validation live)
 - Legacy listing image placeholder (pre-Cloudinary media)

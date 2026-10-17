@@ -59,17 +59,44 @@ export type Database = {
           },
         ]
       }
+      app_settings: {
+        Row: {
+          description: string | null
+          key: string
+          updated_at: string
+          updated_by: string | null
+          value: Json
+        }
+        Insert: {
+          description?: string | null
+          key: string
+          updated_at?: string
+          updated_by?: string | null
+          value?: Json
+        }
+        Update: {
+          description?: string | null
+          key?: string
+          updated_at?: string
+          updated_by?: string | null
+          value?: Json
+        }
+        Relationships: []
+      }
       attribute_definitions: {
         Row: {
           category_id: string
           created_at: string
           data_type: Database["public"]["Enums"]["attr_type"]
+          description: string | null
+          family_id: string | null
           help_text: string | null
           id: string
           image_media_id: string | null
           is_active: boolean
           is_filterable: boolean
           is_required: boolean
+          is_searchable: boolean
           key: string
           label: string
           max_value: number | null
@@ -79,17 +106,21 @@ export type Database = {
           subcategory_id: string | null
           unit: string | null
           updated_at: string
+          validation: Json
         }
         Insert: {
           category_id: string
           created_at?: string
           data_type: Database["public"]["Enums"]["attr_type"]
+          description?: string | null
+          family_id?: string | null
           help_text?: string | null
           id?: string
           image_media_id?: string | null
           is_active?: boolean
           is_filterable?: boolean
           is_required?: boolean
+          is_searchable?: boolean
           key: string
           label: string
           max_value?: number | null
@@ -99,17 +130,21 @@ export type Database = {
           subcategory_id?: string | null
           unit?: string | null
           updated_at?: string
+          validation?: Json
         }
         Update: {
           category_id?: string
           created_at?: string
           data_type?: Database["public"]["Enums"]["attr_type"]
+          description?: string | null
+          family_id?: string | null
           help_text?: string | null
           id?: string
           image_media_id?: string | null
           is_active?: boolean
           is_filterable?: boolean
           is_required?: boolean
+          is_searchable?: boolean
           key?: string
           label?: string
           max_value?: number | null
@@ -119,6 +154,7 @@ export type Database = {
           subcategory_id?: string | null
           unit?: string | null
           updated_at?: string
+          validation?: Json
         }
         Relationships: [
           {
@@ -126,6 +162,13 @@ export type Database = {
             columns: ["category_id"]
             isOneToOne: false
             referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attribute_definitions_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "catalogue_families"
             referencedColumns: ["id"]
           },
           {
@@ -838,10 +881,12 @@ export type Database = {
       plans: {
         Row: {
           amount_monthly: number | null
+          benefits: string[]
           code: string
           created_at: string
           currency_code: string
           description: string | null
+          features: Json
           id: string
           is_active: boolean
           is_default: boolean
@@ -852,10 +897,12 @@ export type Database = {
         }
         Insert: {
           amount_monthly?: number | null
+          benefits?: string[]
           code: string
           created_at?: string
           currency_code?: string
           description?: string | null
+          features?: Json
           id?: string
           is_active?: boolean
           is_default?: boolean
@@ -866,10 +913,12 @@ export type Database = {
         }
         Update: {
           amount_monthly?: number | null
+          benefits?: string[]
           code?: string
           created_at?: string
           currency_code?: string
           description?: string | null
+          features?: Json
           id?: string
           is_active?: boolean
           is_default?: boolean
@@ -1177,6 +1226,48 @@ export type Database = {
           },
         ]
       }
+      service_attribute_values: {
+        Row: {
+          attribute_id: string
+          id: string
+          service_id: string
+          value_bool: boolean | null
+          value_number: number | null
+          value_text: string | null
+        }
+        Insert: {
+          attribute_id: string
+          id?: string
+          service_id: string
+          value_bool?: boolean | null
+          value_number?: number | null
+          value_text?: string | null
+        }
+        Update: {
+          attribute_id?: string
+          id?: string
+          service_id?: string
+          value_bool?: boolean | null
+          value_number?: number | null
+          value_text?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "service_attribute_values_attribute_id_fkey"
+            columns: ["attribute_id"]
+            isOneToOne: false
+            referencedRelation: "attribute_definitions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_attribute_values_service_id_fkey"
+            columns: ["service_id"]
+            isOneToOne: false
+            referencedRelation: "services"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       service_media: {
         Row: {
           caption: string | null
@@ -1268,6 +1359,7 @@ export type Database = {
           description: string
           id: string
           is_starting_price: boolean
+          moderation_note: string | null
           price: number | null
           price_unit: string | null
           published_at: string | null
@@ -1289,6 +1381,7 @@ export type Database = {
           description?: string
           id?: string
           is_starting_price?: boolean
+          moderation_note?: string | null
           price?: number | null
           price_unit?: string | null
           published_at?: string | null
@@ -1310,6 +1403,7 @@ export type Database = {
           description?: string
           id?: string
           is_starting_price?: boolean
+          moderation_note?: string | null
           price?: number | null
           price_unit?: string | null
           published_at?: string | null
@@ -1663,6 +1757,36 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_list_accounts: {
+        Args: { p_limit?: number; p_offset?: number; p_q?: string }
+        Returns: {
+          created_at: string
+          display_name: string
+          email: string
+          is_admin: boolean
+          mode: Database["public"]["Enums"]["seller_mode"]
+          plan_name: string
+          seller_id: string
+          seller_status: Database["public"]["Enums"]["seller_status"]
+          store_name: string
+          store_slug: string
+          total_count: number
+          user_id: string
+        }[]
+      }
+      admin_moderate: {
+        Args: { p_action: string; p_id: string; p_kind: string; p_note: string }
+        Returns: string
+      }
+      admin_overview: { Args: { p_days?: number }; Returns: Json }
+      admin_set_seller_status: {
+        Args: {
+          p_reason: string
+          p_seller: string
+          p_status: Database["public"]["Enums"]["seller_status"]
+        }
+        Returns: undefined
+      }
       admin_subscription_change: {
         Args: {
           p_cancel?: string
@@ -1672,6 +1796,14 @@ export type Database = {
           p_seller: string
         }
         Returns: string
+      }
+      admin_taxonomy_usage: {
+        Args: never
+        Returns: {
+          entity_id: string
+          listings: number
+          services: number
+        }[]
       }
       create_global_seller_identity: {
         Args: {
@@ -1730,6 +1862,13 @@ export type Database = {
       owns_listing: { Args: { _listing: string }; Returns: boolean }
       owns_seller: { Args: { _seller: string }; Returns: boolean }
       product_like_count: { Args: { p_listing: string }; Returns: number }
+      recommend_listings: {
+        Args: { p_city?: string; p_limit?: number; p_listing?: string }
+        Returns: {
+          listing_id: string
+          score: number
+        }[]
+      }
       review_verification: {
         Args: { p_decision: string; p_reason: string; p_request: string }
         Returns: undefined
@@ -1811,6 +1950,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      validate_attribute_value: {
+        Args: {
+          a: Database["public"]["Tables"]["attribute_definitions"]["Row"]
+          v_bool: boolean
+          v_number: number
+          v_text: string
+        }
+        Returns: undefined
+      }
       write_audit: {
         Args: { _action: string; _details: Json; _entity: string; _id: string }
         Returns: undefined
@@ -1818,7 +1966,15 @@ export type Database = {
     }
     Enums: {
       app_role: "admin" | "moderator"
-      attr_type: "text" | "number" | "select" | "boolean"
+      attr_type:
+        | "text"
+        | "number"
+        | "select"
+        | "boolean"
+        | "decimal"
+        | "multiselect"
+        | "measurement"
+        | "date"
       listing_status: "draft" | "published" | "archived" | "rejected"
       media_kind: "image" | "video"
       media_role: "primary" | "gallery" | "installation" | "portfolio"
@@ -1960,7 +2116,16 @@ export const Constants = {
   public: {
     Enums: {
       app_role: ["admin", "moderator"],
-      attr_type: ["text", "number", "select", "boolean"],
+      attr_type: [
+        "text",
+        "number",
+        "select",
+        "boolean",
+        "decimal",
+        "multiselect",
+        "measurement",
+        "date",
+      ],
       listing_status: ["draft", "published", "archived", "rejected"],
       media_kind: ["image", "video"],
       media_role: ["primary", "gallery", "installation", "portfolio"],

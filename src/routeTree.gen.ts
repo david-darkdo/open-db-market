@@ -20,6 +20,17 @@ import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as AdminIndexRouteImport } from './routes/admin.index'
+import { Route as AdminAnalyticsRouteImport } from './routes/admin.analytics'
+import { Route as AdminAuditRouteImport } from './routes/admin.audit'
+import { Route as AdminPlansRouteImport } from './routes/admin.plans'
+import { Route as AdminProductArchitectureRouteImport } from './routes/admin.product-architecture'
+import { Route as AdminProductListingsRouteImport } from './routes/admin.product-listings'
+import { Route as AdminServiceArchitectureRouteImport } from './routes/admin.service-architecture'
+import { Route as AdminServiceListingsRouteImport } from './routes/admin.service-listings'
+import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
+import { Route as AdminUsersRouteImport } from './routes/admin.users'
+import { Route as AdminVerificationRouteImport } from './routes/admin.verification'
 import { Route as MediaSplatRouteImport } from './routes/media.$'
 import { Route as PSlugRouteImport } from './routes/p.$slug'
 import { Route as SSlugRouteImport } from './routes/s.$slug'
@@ -79,6 +90,63 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminAnalyticsRoute = AdminAnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminAuditRoute = AdminAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPlansRoute = AdminPlansRouteImport.update({
+  id: '/plans',
+  path: '/plans',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminProductArchitectureRoute =
+  AdminProductArchitectureRouteImport.update({
+    id: '/product-architecture',
+    path: '/product-architecture',
+    getParentRoute: () => AdminRoute,
+  } as any)
+const AdminProductListingsRoute = AdminProductListingsRouteImport.update({
+  id: '/product-listings',
+  path: '/product-listings',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminServiceArchitectureRoute =
+  AdminServiceArchitectureRouteImport.update({
+    id: '/service-architecture',
+    path: '/service-architecture',
+    getParentRoute: () => AdminRoute,
+  } as any)
+const AdminServiceListingsRoute = AdminServiceListingsRouteImport.update({
+  id: '/service-listings',
+  path: '/service-listings',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSettingsRoute = AdminSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminUsersRoute = AdminUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminVerificationRoute = AdminVerificationRouteImport.update({
+  id: '/verification',
+  path: '/verification',
+  getParentRoute: () => AdminRoute,
+} as any)
 const MediaSplatRoute = MediaSplatRouteImport.update({
   id: '/media/$',
   path: '/media/$',
@@ -102,7 +170,7 @@ const AuthenticatedSellIndexRoute = AuthenticatedSellIndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
+  '/admin': typeof AdminRouteWithChildren
   '/auth': typeof AuthRoute
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
@@ -111,14 +179,24 @@ export interface FileRoutesByFullPath {
   '/search': typeof SearchRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/admin/analytics': typeof AdminAnalyticsRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/plans': typeof AdminPlansRoute
+  '/admin/product-architecture': typeof AdminProductArchitectureRoute
+  '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/service-architecture': typeof AdminServiceArchitectureRoute
+  '/admin/service-listings': typeof AdminServiceListingsRoute
+  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/verification': typeof AdminVerificationRoute
   '/media/$': typeof MediaSplatRoute
   '/p/$slug': typeof PSlugRoute
   '/s/$slug': typeof SSlugRoute
+  '/admin/': typeof AdminIndexRoute
   '/sell/': typeof AuthenticatedSellIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
   '/auth': typeof AuthRoute
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
@@ -127,16 +205,27 @@ export interface FileRoutesByTo {
   '/search': typeof SearchRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/admin/analytics': typeof AdminAnalyticsRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/plans': typeof AdminPlansRoute
+  '/admin/product-architecture': typeof AdminProductArchitectureRoute
+  '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/service-architecture': typeof AdminServiceArchitectureRoute
+  '/admin/service-listings': typeof AdminServiceListingsRoute
+  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/verification': typeof AdminVerificationRoute
   '/media/$': typeof MediaSplatRoute
   '/p/$slug': typeof PSlugRoute
   '/s/$slug': typeof SSlugRoute
+  '/admin': typeof AdminIndexRoute
   '/sell': typeof AuthenticatedSellIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
-  '/admin': typeof AdminRoute
+  '/admin': typeof AdminRouteWithChildren
   '/auth': typeof AuthRoute
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
@@ -145,9 +234,20 @@ export interface FileRoutesById {
   '/search': typeof SearchRoute
   '/services': typeof ServicesRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/admin/analytics': typeof AdminAnalyticsRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/plans': typeof AdminPlansRoute
+  '/admin/product-architecture': typeof AdminProductArchitectureRoute
+  '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/service-architecture': typeof AdminServiceArchitectureRoute
+  '/admin/service-listings': typeof AdminServiceListingsRoute
+  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/verification': typeof AdminVerificationRoute
   '/media/$': typeof MediaSplatRoute
   '/p/$slug': typeof PSlugRoute
   '/s/$slug': typeof SSlugRoute
+  '/admin/': typeof AdminIndexRoute
   '/_authenticated/sell/': typeof AuthenticatedSellIndexRoute
 }
 export interface FileRouteTypes {
@@ -163,14 +263,24 @@ export interface FileRouteTypes {
     | '/search'
     | '/services'
     | '/sitemap.xml'
+    | '/admin/analytics'
+    | '/admin/audit'
+    | '/admin/plans'
+    | '/admin/product-architecture'
+    | '/admin/product-listings'
+    | '/admin/service-architecture'
+    | '/admin/service-listings'
+    | '/admin/settings'
+    | '/admin/users'
+    | '/admin/verification'
     | '/media/$'
     | '/p/$slug'
     | '/s/$slug'
+    | '/admin/'
     | '/sell/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/admin'
     | '/auth'
     | '/cart'
     | '/create'
@@ -179,9 +289,20 @@ export interface FileRouteTypes {
     | '/search'
     | '/services'
     | '/sitemap.xml'
+    | '/admin/analytics'
+    | '/admin/audit'
+    | '/admin/plans'
+    | '/admin/product-architecture'
+    | '/admin/product-listings'
+    | '/admin/service-architecture'
+    | '/admin/service-listings'
+    | '/admin/settings'
+    | '/admin/users'
+    | '/admin/verification'
     | '/media/$'
     | '/p/$slug'
     | '/s/$slug'
+    | '/admin'
     | '/sell'
   id:
     | '__root__'
@@ -196,16 +317,27 @@ export interface FileRouteTypes {
     | '/search'
     | '/services'
     | '/sitemap.xml'
+    | '/admin/analytics'
+    | '/admin/audit'
+    | '/admin/plans'
+    | '/admin/product-architecture'
+    | '/admin/product-listings'
+    | '/admin/service-architecture'
+    | '/admin/service-listings'
+    | '/admin/settings'
+    | '/admin/users'
+    | '/admin/verification'
     | '/media/$'
     | '/p/$slug'
     | '/s/$slug'
+    | '/admin/'
     | '/_authenticated/sell/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
-  AdminRoute: typeof AdminRoute
+  AdminRoute: typeof AdminRouteWithChildren
   AuthRoute: typeof AuthRoute
   CartRoute: typeof CartRoute
   CreateRoute: typeof CreateRoute
@@ -298,6 +430,83 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/': {
+      id: '/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/analytics': {
+      id: '/admin/analytics'
+      path: '/analytics'
+      fullPath: '/admin/analytics'
+      preLoaderRoute: typeof AdminAnalyticsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/audit': {
+      id: '/admin/audit'
+      path: '/audit'
+      fullPath: '/admin/audit'
+      preLoaderRoute: typeof AdminAuditRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/plans': {
+      id: '/admin/plans'
+      path: '/plans'
+      fullPath: '/admin/plans'
+      preLoaderRoute: typeof AdminPlansRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/product-architecture': {
+      id: '/admin/product-architecture'
+      path: '/product-architecture'
+      fullPath: '/admin/product-architecture'
+      preLoaderRoute: typeof AdminProductArchitectureRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/product-listings': {
+      id: '/admin/product-listings'
+      path: '/product-listings'
+      fullPath: '/admin/product-listings'
+      preLoaderRoute: typeof AdminProductListingsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/service-architecture': {
+      id: '/admin/service-architecture'
+      path: '/service-architecture'
+      fullPath: '/admin/service-architecture'
+      preLoaderRoute: typeof AdminServiceArchitectureRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/service-listings': {
+      id: '/admin/service-listings'
+      path: '/service-listings'
+      fullPath: '/admin/service-listings'
+      preLoaderRoute: typeof AdminServiceListingsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/settings': {
+      id: '/admin/settings'
+      path: '/settings'
+      fullPath: '/admin/settings'
+      preLoaderRoute: typeof AdminSettingsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/users': {
+      id: '/admin/users'
+      path: '/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof AdminUsersRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/verification': {
+      id: '/admin/verification'
+      path: '/verification'
+      fullPath: '/admin/verification'
+      preLoaderRoute: typeof AdminVerificationRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/media/$': {
       id: '/media/$'
       path: '/media/$'
@@ -340,10 +549,40 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
 const AuthenticatedRouteRouteWithChildren =
   AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
+interface AdminRouteChildren {
+  AdminAnalyticsRoute: typeof AdminAnalyticsRoute
+  AdminAuditRoute: typeof AdminAuditRoute
+  AdminPlansRoute: typeof AdminPlansRoute
+  AdminProductArchitectureRoute: typeof AdminProductArchitectureRoute
+  AdminProductListingsRoute: typeof AdminProductListingsRoute
+  AdminServiceArchitectureRoute: typeof AdminServiceArchitectureRoute
+  AdminServiceListingsRoute: typeof AdminServiceListingsRoute
+  AdminSettingsRoute: typeof AdminSettingsRoute
+  AdminUsersRoute: typeof AdminUsersRoute
+  AdminVerificationRoute: typeof AdminVerificationRoute
+  AdminIndexRoute: typeof AdminIndexRoute
+}
+
+const AdminRouteChildren: AdminRouteChildren = {
+  AdminAnalyticsRoute: AdminAnalyticsRoute,
+  AdminAuditRoute: AdminAuditRoute,
+  AdminPlansRoute: AdminPlansRoute,
+  AdminProductArchitectureRoute: AdminProductArchitectureRoute,
+  AdminProductListingsRoute: AdminProductListingsRoute,
+  AdminServiceArchitectureRoute: AdminServiceArchitectureRoute,
+  AdminServiceListingsRoute: AdminServiceListingsRoute,
+  AdminSettingsRoute: AdminSettingsRoute,
+  AdminUsersRoute: AdminUsersRoute,
+  AdminVerificationRoute: AdminVerificationRoute,
+  AdminIndexRoute: AdminIndexRoute,
+}
+
+const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
-  AdminRoute: AdminRoute,
+  AdminRoute: AdminRouteWithChildren,
   AuthRoute: AuthRoute,
   CartRoute: CartRoute,
   CreateRoute: CreateRoute,
