@@ -81,10 +81,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Open Markets — Nigeria’s marketplace" },
-      { name: "description", content: "Building materials and independent businesses across Nigeria." },
+      { title: "Open Markets — Global marketplace" },
+      { name: "description", content: "Discover products and independent sellers across borders." },
       { property: "og:title", content: "Open Markets" },
-      { property: "og:description", content: "Building materials and independent businesses across Nigeria." },
+      { property: "og:description", content: "Discover products and independent sellers across borders." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -126,7 +126,7 @@ function RootComponent() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground">Skip to content</a>
       <SiteHeader />
       <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0"><Outlet /></div>
-      <footer className="bg-ink text-ink-foreground"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8"><Link to="/" className="font-display text-lg font-bold">DB <span className="text-gold">MARKET</span></Link><p className="text-xs text-ink-muted">Nigeria · Independent marketplace preview</p><p className="text-xs text-ink-muted">Independent sellers · Contact sellers directly on WhatsApp</p></div></footer>
+      <footer className="bg-ink text-ink-foreground"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8"><Link to="/" className="font-display text-lg font-bold">Open Markets</Link><p className="text-xs text-ink-muted">Global marketplace</p><p className="text-xs text-ink-muted">Independent sellers · Contact sellers directly on WhatsApp</p></div></footer>
       <BottomNav /><Toaster />
     </AuthProvider></QueryClientProvider>
   );

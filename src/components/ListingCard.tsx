@@ -5,7 +5,8 @@ import { priceLabel, publicMediaUrl } from "@/lib/format";
 export type CardListing = {
   slug: string;
   title: string;
-  price_ngn: number | string | null;
+  amount: number | string | null;
+  currency_code: string;
   price_unit?: string | null;
   is_starting_price?: boolean | null;
   city?: string | null;

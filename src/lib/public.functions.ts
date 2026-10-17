@@ -14,7 +14,11 @@ export const searchListingsFn = createServerFn({ method: "GET" })
     const sb = await db();
     const { data: rows, error } = await sb.rpc("search_listings", searchRpcArgs(data));
     if (error) throw new Error(error.message);
-    return { rows: rows ?? [], total: Number(rows?.[0]?.total_count ?? 0) };
+    const ids = (rows ?? []).map(r => r.listing_id);
+    const money = ids.length ? await sb.from("listings").select("id,amount,currency_code").in("id", ids) : { data: [], error: null };
+    if (money.error) throw new Error(money.error.message);
+    const amounts = new Map((money.data ?? []).map(r => [r.id, r]));
+    return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); return m ? [{ ...r, amount: m.amount, currency_code: m.currency_code }] : []; }), total: Number(rows?.[0]?.total_count ?? 0) };
   });
 
 export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () => {
@@ -34,7 +38,7 @@ export const getListingFn = createServerFn({ method: "GET" })
     const { data: l } = await sb
       .from("listings")
       .select(
-        "id,slug,title,description,price_ngn,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,seller_id,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug)",
+        "id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,seller_id,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug)",
       )
       .eq("slug", data.slug)
       .eq("status", "published")
@@ -55,7 +59,7 @@ export const getListingFn = createServerFn({ method: "GET" })
       l.family_id
         ? sb
             .from("listings")
-            .select("id,slug,title,price_ngn,price_unit,is_starting_price,city,listing_media(role,media:media_assets(storage_path))")
+            .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,listing_media(role,media:media_assets(storage_path))")
             .eq("seller_id", l.seller_id)
             .eq("family_id", l.family_id)
             .eq("status", "published")
@@ -82,7 +86,7 @@ export const getListingFn = createServerFn({ method: "GET" })
       id: r.id,
       slug: r.slug,
       title: r.title,
-      price_ngn: r.price_ngn,
+      price_ngn: r.amount,currency_code,
       price_unit: r.price_unit,
       is_starting_price: r.is_starting_price,
       city: r.city,
@@ -106,7 +110,7 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       sb
         .from("listings")
         .select(
-          "id,slug,title,price_ngn,price_unit,is_starting_price,city,published_at,category:categories(name,slug),listing_media(role,media:media_assets(storage_path))",
+          "id,slug,title,amount,currency_code,price_unit,is_starting_price,city,published_at,category:categories(name,slug),listing_media(role,media:media_assets(storage_path))",
         )
         .eq("seller_id", store.seller_id)
         .eq("status", "published")
@@ -117,7 +121,7 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       id: r.id,
       slug: r.slug,
       title: r.title,
-      price_ngn: r.price_ngn,
+      price_ngn: r.amount,currency_code,
       price_unit: r.price_unit,
       is_starting_price: r.is_starting_price,
       city: r.city,
