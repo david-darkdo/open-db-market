@@ -1,8 +1,10 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, Heart, LogOut, Settings, ShieldCheck, ShoppingCart, Store, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
+import { supabase } from '@/integrations/supabase/client';
 import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/profile')({
@@ -13,6 +15,8 @@ export const Route = createFileRoute('/profile')({
 function ProfilePage() {
   const { user, loading } = useAuth();
   const { data: seller } = useMySeller(user?.id);
+  const qc = useQueryClient();
+  const navigate = useNavigate();
   if (loading) return <main className="p-10 text-sm text-muted-foreground">Loading…</main>;
   if (!user) {
     return (
@@ -49,28 +53,18 @@ function ProfilePage() {
         <Link to="/admin" className={row}><ShieldCheck className="size-5 text-primary" />Command Center<span className="ml-auto text-[9px] font-medium text-muted-foreground">ADMIN ONLY</span></Link>
       </div>
       <p className="mt-6 flex items-center gap-2 text-xs text-muted-foreground"><Settings className="size-3.5" />Account settings and notifications are managed from the menu.</p>
-      <form className="mt-4" onSubmit={(e) => e.preventDefault()}>
-        <SignOutButton />
-      </form>
+      <Button
+        variant="outline"
+        className="mt-4 w-full"
+        onClick={async () => {
+          await qc.cancelQueries();
+          qc.clear();
+          await supabase.auth.signOut();
+          navigate({ to: '/auth', replace: true });
+        }}
+      >
+        <LogOut className="size-4" />Sign out
+      </Button>
     </main>
   );
 }
-
-function SignOutButton() {
-  const navigate = require_navigate();
-  return (
-    <Button
-      variant="outline"
-      className="w-full"
-      onClick={async () => {
-        const { supabase } = await import('@/integrations/supabase/client');
-        await supabase.auth.signOut();
-        navigate({ to: '/auth', replace: true });
-      }}
-    >
-      <LogOut className="size-4" />Sign out
-    </Button>
-  );
-}
-
-import { useNavigate as require_navigate } from '@tanstack/react-router';
