@@ -43,6 +43,13 @@
       "when": 1792231044790,
       "tag": "0005_publication_mutation_safeguards",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792232332388,
+      "tag": "0006_cloudinary_media_metadata",
+      "breakpoints": true
     }
   ]
 }

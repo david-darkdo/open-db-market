@@ -541,31 +541,61 @@ export type Database = {
       }
       media_assets: {
         Row: {
+          cloudinary_asset_id: string | null
+          cloudinary_public_id: string | null
           created_at: string
+          delivery_type: string
+          duration_seconds: number | null
+          height: number | null
           id: string
           kind: Database["public"]["Enums"]["media_kind"]
           mime_type: string
+          moderation_state: string
+          provider: string
+          resource_type: string | null
           seller_id: string
           size_bytes: number | null
           storage_path: string
+          updated_at: string
+          width: number | null
         }
         Insert: {
+          cloudinary_asset_id?: string | null
+          cloudinary_public_id?: string | null
           created_at?: string
+          delivery_type?: string
+          duration_seconds?: number | null
+          height?: number | null
           id?: string
           kind: Database["public"]["Enums"]["media_kind"]
           mime_type: string
+          moderation_state?: string
+          provider?: string
+          resource_type?: string | null
           seller_id: string
           size_bytes?: number | null
           storage_path: string
+          updated_at?: string
+          width?: number | null
         }
         Update: {
+          cloudinary_asset_id?: string | null
+          cloudinary_public_id?: string | null
           created_at?: string
+          delivery_type?: string
+          duration_seconds?: number | null
+          height?: number | null
           id?: string
           kind?: Database["public"]["Enums"]["media_kind"]
           mime_type?: string
+          moderation_state?: string
+          provider?: string
+          resource_type?: string | null
           seller_id?: string
           size_bytes?: number | null
           storage_path?: string
+          updated_at?: string
+          width?: number | null
         }
         Relationships: [
           {
@@ -1504,6 +1534,7 @@ export type Database = {
       is_admin: { Args: never; Returns: boolean }
       listing_is_public: { Args: { _listing: string }; Returns: boolean }
       media_is_public: { Args: { _path: string }; Returns: boolean }
+      media_reference_count: { Args: { _media: string }; Returns: number }
       onboard_seller: {
         Args: {
           p_city: string

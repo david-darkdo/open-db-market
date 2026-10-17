@@ -1,21 +1,33 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { isCloudinaryPath, SIZES, type DeliverySize } from "@/lib/media-policy";
 
-// Authorized public media delivery: the anon client can only sign objects that
-// storage RLS (media_is_public) exposes — i.e. media linked to a published listing
-// of an active seller, or an active seller's logo. Drafts/staged files 404.
+// Authorized public media delivery. The anon client only sees media rows/objects that
+// RLS (media_is_public) exposes — media linked to a published listing of an active
+// seller, or an active seller's logo. Drafts, staged files and evidence 404.
+// Legacy storage objects and Cloudinary assets share this single policy.
 export const Route = createFileRoute("/media/$")({
   server: {
     handlers: {
-      GET: async ({ params }) => {
+      GET: async ({ params, request }) => {
         const path = decodeURIComponent((params as { _splat?: string })._splat ?? "");
         if (!path || path.includes("..")) return new Response("Not found", { status: 404 });
+        const notFound = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
         const { publicDb } = await import("@/lib/public-db.server");
-        const { data, error } = await publicDb().storage.from("listing-media").createSignedUrl(path, 3600);
-        if (error || !data?.signedUrl) return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
-        return new Response(null, {
-          status: 302,
-          headers: { location: data.signedUrl, "cache-control": "public, max-age=1800" },
-        });
+        const db = publicDb();
+        if (isCloudinaryPath(path)) {
+          const { readCloudinaryConfig, signedDeliveryUrl } = await import("@/lib/cloudinary.server");
+          const cfg = readCloudinaryConfig();
+          if (!cfg) return notFound();
+          const { data } = await db.from("media_assets").select("cloudinary_public_id,resource_type,delivery_type").eq("storage_path", path).maybeSingle();
+          if (!data?.cloudinary_public_id || !data.resource_type) return notFound();
+          const s = new URL(request.url).searchParams.get("size");
+          const size: DeliverySize = s && s in SIZES ? (s as DeliverySize) : "card";
+          const location = await signedDeliveryUrl(cfg, { publicId: data.cloudinary_public_id, resourceType: data.resource_type as "image" | "video", size, deliveryType: data.delivery_type });
+          return new Response(null, { status: 302, headers: { location, "cache-control": "public, max-age=1800" } });
+        }
+        const { data, error } = await db.storage.from("listing-media").createSignedUrl(path, 3600);
+        if (error || !data?.signedUrl) return notFound();
+        return new Response(null, { status: 302, headers: { location: data.signedUrl, "cache-control": "public, max-age=1800" } });
       },
     },
   },
