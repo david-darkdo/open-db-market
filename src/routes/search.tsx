@@ -17,7 +17,7 @@ const SCOPES: { id: Scope; label: string }[] = [
 
 const searchQuery = (q: string, category: string, scope: Scope) => queryOptions({
   queryKey: ['public-search', q, category, scope],
-  queryFn: () => searchListingsFn({ data: { q, category, kind: scope === 'services' ? 'service' : scope === 'products' ? 'product' : undefined } }),
+  queryFn: () => searchListingsFn({ data: { q, category, ...(scope === 'services' ? { kind: 'service' as const } : scope === 'products' ? { kind: 'product' as const } : {}) } }),
 });
 const sellersQuery = (q: string) => queryOptions({ queryKey: ['public-sellers', q], queryFn: () => searchSellersFn({ data: { q } }) });
 const taxonomyQuery = queryOptions({ queryKey: ['taxonomy'], queryFn: () => getTaxonomyFn(), staleTime: 5 * 60_000 });
