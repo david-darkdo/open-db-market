@@ -14,6 +14,10 @@
 - [ ] Signed-in actor transition, quota 3-vs-4, concurrency, storage mutation and replay certification: blocked on isolated test environment and authorized test identities.
 - [ ] Media delivery certification: existing product photo renders a gray placeholder; not repaired or certified in this milestone.
 
+# Cloudinary media architecture
+- [ ] Securely configure existing Cloudinary credentials in this project: no accessible Cloudinary connection or server credentials found. Preserve existing asset IDs/folders; no account creation or asset mutations.
+- [ ] Replace existing upload/delivery internals and extend existing media metadata/relationships after setup; certify signing, ownership, private/public delivery and reference-aware cleanup before completion.
+
 # Next milestone
 - [ ] Service seller UI (provider profile, portfolio, service requests) wired to new tables.
 - [ ] Admin command center backend RPCs + audit coverage.
