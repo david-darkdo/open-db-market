@@ -361,16 +361,22 @@ export type Database = {
       cities: {
         Row: {
           id: string
+          latitude: number | null
+          longitude: number | null
           name: string
           region_id: string
         }
         Insert: {
           id?: string
+          latitude?: number | null
+          longitude?: number | null
           name: string
           region_id: string
         }
         Update: {
           id?: string
+          latitude?: number | null
+          longitude?: number | null
           name?: string
           region_id?: string
         }
@@ -548,6 +554,7 @@ export type Database = {
       }
       listings: {
         Row: {
+          address_line: string | null
           amount: number | null
           catalogue_family_id: string | null
           category_id: string
@@ -580,6 +587,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          address_line?: string | null
           amount?: number | null
           catalogue_family_id?: string | null
           category_id: string
@@ -612,6 +620,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          address_line?: string | null
           amount?: number | null
           catalogue_family_id?: string | null
           category_id?: string
@@ -1455,6 +1464,7 @@ export type Database = {
       }
       storefronts: {
         Row: {
+          address_line: string | null
           avatar_media_id: string | null
           bio: string | null
           city: string | null
@@ -1473,6 +1483,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          address_line?: string | null
           avatar_media_id?: string | null
           bio?: string | null
           city?: string | null
@@ -1491,6 +1502,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          address_line?: string | null
           avatar_media_id?: string | null
           bio?: string | null
           city?: string | null
@@ -1847,6 +1859,16 @@ export type Database = {
       listing_is_public: { Args: { _listing: string }; Returns: boolean }
       media_is_public: { Args: { _path: string }; Returns: boolean }
       media_reference_count: { Args: { _media: string }; Returns: number }
+      nearest_city: {
+        Args: { p_lat: number; p_lng: number }
+        Returns: {
+          city_id: string
+          country_code: string
+          km: number
+          name: string
+          region_id: string
+        }[]
+      }
       onboard_seller: {
         Args: {
           p_city: string
@@ -1937,6 +1959,18 @@ export type Database = {
         Returns: number
       }
       seller_is_public: { Args: { _seller: string }; Returns: boolean }
+      showroom_facets: {
+        Args: { p_seller: string }
+        Returns: {
+          category_id: string
+          category_name: string
+          category_slug: string
+          listings: number
+          subcategory_id: string
+          subcategory_name: string
+          subcategory_slug: string
+        }[]
+      }
       showroom_follower_count: { Args: { p_seller: string }; Returns: number }
       slugify: { Args: { t: string }; Returns: string }
       update_showroom_profile: {

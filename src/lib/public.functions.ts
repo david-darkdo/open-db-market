@@ -18,7 +18,10 @@ export const searchListingsFn = createServerFn({ method: "GET" })
     const money = ids.length ? await sb.from("listings").select("id,amount,currency_code").in("id", ids) : { data: [], error: null };
     if (money.error) throw new Error(money.error.message);
     const amounts = new Map((money.data ?? []).map(r => [r.id, r]));
-    return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); return m ? [{ ...r, amount: m.amount, currency_code: m.currency_code }] : []; }), total: Number(rows?.[0]?.total_count ?? 0) };
+    const slugs = [...new Set((rows ?? []).map(r => r.seller_slug).filter(Boolean))];
+    const avatars = slugs.length ? (await sb.from("storefronts").select("slug,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)").in("slug", slugs)).data ?? [] : [];
+    const avatarBySlug = new Map(avatars.map((a: any) => [a.slug, a.avatar?.storage_path ?? null]));
+    return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); return m ? [{ ...r, amount: m.amount, currency_code: m.currency_code, seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null }] : []; }), total: Number(rows?.[0]?.total_count ?? 0) };
   });
 
 export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () => {
@@ -113,33 +116,15 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       .eq("slug", data.slug)
       .maybeSingle();
     if (!store) return null;
-    const [{ data: seller }, { data: listings }] = await Promise.all([
+    const [{ data: seller }, facets, count] = await Promise.all([
       sb.from("sellers").select("id,mode,whatsapp_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
-      sb
-        .from("listings")
-        .select(
-          "id,slug,title,amount,currency_code,price_unit,is_starting_price,city,published_at,category:categories(name,slug),listing_media(role,media:media_assets(storage_path))",
-        )
-        .eq("seller_id", store.seller_id)
-        .eq("status", "published")
-        .order("published_at", { ascending: false }),
+      sb.rpc("showroom_facets", { p_seller: store.seller_id }),
+      sb.from("listings").select("id", { count: "exact", head: true }).eq("seller_id", store.seller_id).eq("status", "published"),
     ]);
     if (!seller) return null;
-    const items = (listings ?? []).map((r: any) => ({
-      id: r.id,
-      slug: r.slug,
-      title: r.title,
-      amount: r.amount,
-      currency_code: r.currency_code,
-      price_unit: r.price_unit,
-      is_starting_price: r.is_starting_price,
-      city: r.city,
-      category: r.category as { name: string; slug: string } | null,
-      primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
-    }));
     const services = await sb.from('services').select('id,title,description,amount,currency_code,service_media(media:media_assets(storage_path,kind))').eq('seller_id',seller.id).eq('status','published');
     const followers = await sb.rpc("showroom_follower_count", { p_seller: seller.id });
-    return { store, seller, items, followerCount: Number(followers.data ?? 0), services:services.data ?? [] };
+    return { store, seller, facets: facets.data ?? [], productCount: count.count ?? 0, followerCount: Number(followers.data ?? 0), services:services.data ?? [] };
   });
 
 export const searchDirectoryFn = createServerFn({ method: 'GET' })
@@ -155,3 +140,20 @@ export const getRequestOrigin = createServerFn({ method: "GET" }).handler(() => 
   const sandboxHost = url.hostname === "localhost" ? req.headers.get("x-forwarded-host") : null;
   return sandboxHost ? `https://${sandboxHost}` : url.origin;
 });
+
+export const SHOWROOM_PAGE = 24;
+/** Incremental, filterable showroom grid: published listings only, one page at a time. */
+export const getShowroomListingsFn = createServerFn({ method: "GET" })
+  .inputValidator((i: { sellerId: string; category?: string; subcategory?: string; offset?: number }) => i)
+  .handler(async ({ data }) => {
+    const sb = await db();
+    let q = sb.from("listings")
+      .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
+      .eq("seller_id", data.sellerId).eq("status", "published");
+    if (data.category) q = q.eq("category_id", data.category);
+    if (data.subcategory) q = q.eq("subcategory_id", data.subcategory);
+    const off = Math.max(0, data.offset ?? 0);
+    const { data: rows, error } = await q.order("published_at", { ascending: false }).range(off, off + SHOWROOM_PAGE - 1);
+    if (error) throw new Error(error.message);
+    return (rows ?? []).map((r: any) => ({ id: r.id, slug: r.slug, title: r.title, amount: r.amount, currency_code: r.currency_code, price_unit: r.price_unit, is_starting_price: r.is_starting_price, city: r.city, state: r.state, primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null }));
+  });

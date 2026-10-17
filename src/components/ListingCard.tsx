@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { BadgeCheck, MapPin } from "lucide-react";
+import { memo } from "react";
 import { priceLabel, publicMediaUrl } from "@/lib/format";
 
 export type CardListing = {
@@ -14,47 +15,50 @@ export type CardListing = {
   primary_path?: string | null;
   image_url?: string | null;
   seller_name?: string | null;
+  seller_slug?: string | null;
+  seller_avatar_path?: string | null;
   seller_verified?: boolean | null;
   badge?: string | null;
 };
 
-export function ListingCard({ l, href }: { l: CardListing; href?: { to: string; params?: Record<string, string> } }) {
-  const img = l.image_url ?? publicMediaUrl(l.primary_path);
-  const inner = (
+/** Product card: product area links to the product; the seller row links to the seller's showroom. */
+export const ListingCard = memo(function ListingCard({ l, href }: { l: CardListing; href?: { to: string; params?: Record<string, string> } }) {
+  const img = l.image_url ?? publicMediaUrl(l.primary_path, "card");
+  const avatar = publicMediaUrl(l.seller_avatar_path, "thumb");
+  const body = (
     <>
       <div className="relative aspect-square overflow-hidden bg-muted">
         {img ? (
-          <img src={img} alt={l.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+          <img src={img} alt={l.title} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
         ) : (
           <div className="flex h-full items-center justify-center text-xs text-muted-foreground">No image yet</div>
         )}
-        {l.badge && (
-          <span className="absolute left-2 top-2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-foreground">
-            {l.badge}
-          </span>
-        )}
+        {l.badge && <span className="absolute left-2 top-2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-foreground">{l.badge}</span>}
       </div>
-      <div className="space-y-1 p-3">
+      <div className="space-y-1 px-3 pt-3">
         <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground" style={{ fontFamily: "var(--font-sans)" }}>{l.title}</h3>
-        <p className="font-display text-base font-bold text-foreground">{priceLabel(l)}</p>
-        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          {l.seller_name && (
-            <span className="flex min-w-0 items-center gap-1 truncate">
-              <span className="truncate">{l.seller_name}</span>
-              {l.seller_verified && <BadgeCheck className="h-3 w-3 shrink-0 text-primary" />}
-            </span>
-          )}
-          {(l.city || l.state) && (
-            <span className="flex shrink-0 items-center gap-0.5">
-              <MapPin className="h-3 w-3" />
-              {l.city || l.state}
-            </span>
-          )}
-        </div>
+        <p className="font-display text-base font-bold text-primary">{priceLabel(l)}</p>
+        {(l.city || l.state) && <p className="flex items-center gap-0.5 text-[11px] text-muted-foreground"><MapPin className="h-3 w-3" />{l.city || l.state}</p>}
       </div>
     </>
   );
-  const cls = "group block overflow-hidden rounded-lg border bg-card shadow-card transition hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-ring";
-  if (href) return <Link to={href.to as never} params={href.params as never} className={cls}>{inner}</Link>;
-  return <Link to="/p/$slug" params={{ slug: l.slug }} className={cls}>{inner}</Link>;
-}
+  const seller = l.seller_name ? (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-[8px] font-bold text-primary">
+        {avatar ? <img src={avatar} alt="" loading="lazy" className="h-full w-full object-cover" /> : l.seller_name.slice(0, 2).toUpperCase()}
+      </span>
+      <span className="truncate">{l.seller_name}</span>
+      {l.seller_verified && <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-primary" aria-label="Verified seller" />}
+    </span>
+  ) : null;
+  return (
+    <article className="group overflow-hidden rounded-lg border bg-card shadow-card transition hover:-translate-y-0.5">
+      {href
+        ? <Link to={href.to as never} params={href.params as never} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>
+        : <Link to="/p/$slug" params={{ slug: l.slug }} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>}
+      <div className="px-3 pb-3 pt-1.5 text-[11px] text-muted-foreground">
+        {seller && l.seller_slug ? <Link to="/s/$slug" params={{ slug: l.seller_slug }} className="block hover:text-foreground">{seller}</Link> : seller}
+      </div>
+    </article>
+  );
+});

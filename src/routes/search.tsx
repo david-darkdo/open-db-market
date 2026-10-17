@@ -89,10 +89,13 @@ function SearchPage() {
         ))}
       </div>
       <CategoryCarousel
+        title="Categories"
+        allLabel="All"
         items={productCats}
-        direction="right"
+        direction="rtl"
         selected={category}
         makeLink={(slug) => ({ to: '/search', search: { q, category: slug === category ? '' : slug, scope } })}
+        allLink={{ to: '/search', search: { q, category: '', scope } }}
         label="Product categories"
       />
       {(activeNiche || city) && (

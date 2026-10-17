@@ -1,6 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
-import { MarketSearch } from '@/components/MarketSearch';
 import { ListingCard } from '@/components/ListingCard';
 import { CategoryCarousel } from '@/components/CategoryCarousel';
 import { pageHead } from '@/lib/seo';
@@ -34,9 +33,10 @@ function Home() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-10">
-      <div className="py-3"><MarketSearch /></div>
-      <CategoryCarousel items={productCats} direction="right" selected={category} makeLink={link} label="Product categories" />
-      <CategoryCarousel items={serviceCats} direction="left" selected={category} makeLink={(slug) => ({ to: '/search', search: { q: '', category: slug, scope: 'services' } })} label="Service categories" />
+      <div className="pt-2">
+        <CategoryCarousel title="Products" allLabel="All Products" items={productCats} direction="rtl" selected={category} makeLink={link} allLink={{ to: '/', search: { category: '' } }} label="Product categories" />
+        <CategoryCarousel title="Services" allLabel="All Services" items={serviceCats} direction="ltr" makeLink={(slug) => ({ to: '/search', search: { q: '', category: slug, niche: '', city: '', scope: 'services' } })} allLink={{ to: '/search', search: { q: '', category: '', niche: '', city: '', scope: 'services' } }} label="Service categories" />
+      </div>
       <section aria-label="Product feed" className="mt-3">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {data.rows.map(l => <ListingCard key={l.slug} l={l} />)}
