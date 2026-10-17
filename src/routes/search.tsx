@@ -15,9 +15,9 @@ const SCOPES: { id: Scope; label: string }[] = [
   { id: 'sellers', label: 'Sellers' },
 ];
 
-const searchQuery = (q: string, category: string, scope: Scope) => queryOptions({
-  queryKey: ['public-search', q, category, scope],
-  queryFn: () => searchListingsFn({ data: { q, category, ...(scope === 'services' ? { kind: 'service' as const } : scope === 'products' ? { kind: 'product' as const } : {}) } }),
+const searchQuery = (q: string, category: string, scope: Scope, niche: string, city: string) => queryOptions({
+  queryKey: ['public-search', q, category, scope, niche, city],
+  queryFn: () => searchListingsFn({ data: { q, category, niche, city, ...(scope === 'services' ? { kind: 'service' as const } : scope === 'products' ? { kind: 'product' as const } : {}) } }),
 });
 const sellersQuery = (q: string) => queryOptions({ queryKey: ['public-sellers', q], queryFn: () => searchSellersFn({ data: { q } }) });
 const taxonomyQuery = queryOptions({ queryKey: ['taxonomy'], queryFn: () => getTaxonomyFn(), staleTime: 5 * 60_000 });
@@ -26,11 +26,13 @@ export const Route = createFileRoute('/search')({
   validateSearch: (s: Record<string, unknown>) => ({
     q: typeof s['q'] === 'string' ? s['q'] : '',
     category: typeof s['category'] === 'string' ? s['category'] : '',
+    niche: typeof s['niche'] === 'string' ? s['niche'] : '',
+    city: typeof s['city'] === 'string' ? s['city'] : '',
     scope: (['all', 'products', 'services', 'sellers'] as const).includes(s['scope'] as Scope) ? (s['scope'] as Scope) : 'all',
   }),
   loaderDeps: ({ search }) => search,
   loader: ({ context, deps }) => Promise.all([
-    context.queryClient.ensureQueryData(searchQuery(deps.q, deps.category, deps.scope)),
+    context.queryClient.ensureQueryData(searchQuery(deps.q, deps.category, deps.scope, deps.niche, deps.city)),
     context.queryClient.ensureQueryData(taxonomyQuery),
     deps.scope === 'sellers' || deps.scope === 'all' ? context.queryClient.ensureQueryData(sellersQuery(deps.q)) : Promise.resolve(),
   ]),
