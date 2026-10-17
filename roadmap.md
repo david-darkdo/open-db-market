@@ -3,14 +3,16 @@
 - [x] Services vertical: services, service_media, service_requests (booking lifecycle) with RLS.
 - [x] Seller subscriptions, verification requests, saved items, notifications tables with RLS.
 - [x] Published-listing integrity: primary image and required attributes cannot be deleted while published.
-- [ ] Reconcile branding, canonical money and actual schema tracking.
+- [x] Reconcile branding and canonical money; SQL is replay authority, custom snapshots are not live inventories.
 - [ ] Certify live authorization, transitions, quotas and private data boundaries.
 
 # Repair and reconciliation milestone
-- [ ] Canonical branding and compatibility-safe monetary backfill.
-- [ ] Global geography/localization structure and documented reference-data limits.
-- [ ] Booking guards, subscriptions, verification history, notifications, cart ownership and admin audit.
-- [ ] Runtime tests, generated types and schema tracking reconciliation.
+- [x] Canonical branding and compatibility-safe monetary backfill.
+- [x] Global geography/localization structure and documented reference-data limits.
+- [x] Implement booking guards, subscription lifecycle, verification history, trusted notifications, cart profile FK and admin audit.
+- [x] Generated types, 33 unit/regression tests and public browser checks.
+- [ ] Signed-in actor transition, quota 3-vs-4, concurrency, storage mutation and replay certification: blocked on isolated test environment and authorized test identities.
+- [ ] Media delivery certification: existing product photo renders a gray placeholder; not repaired or certified in this milestone.
 
 # Next milestone
 - [ ] Service seller UI (provider profile, portfolio, service requests) wired to new tables.
