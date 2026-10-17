@@ -43,3 +43,9 @@ Status of the Lovable-built foundation. Everything below reflects code and live 
 
 ## Feed design memory (future UI milestone — do not build in Lovable)
 Owner-supplied reference: black header, Open Markets branding with orange accents, product cards with seller identity/price/location/badges, five-item bottom nav. **Change vs reference:** remove the two tall "Products / See all" and "Services / See all" section rows; replace with two compact circular category carousels near the top — product categories auto-scroll right, service categories auto-scroll left, independently tappable, pausing for interaction/accessibility. Product grid begins immediately below. Category functionality is preserved, only the layout changes.
+
+## UI handover materials (owner-supplied, 2026-10-17)
+- **Full UI specification:** `docs/ui-foundation-spec.md` — Master UI Foundation & Complete Application Routes (54 route targets, design system, feed/search/cart/showroom reproduction rules, multi-seller cart with seller-grouped WhatsApp checkout).
+- **Reference A — feed design:** `src/assets/feed-reference.png.asset.json` (CDN URL in the pointer; "DB MARKET" branding in the image is the visual reference only — ship as Open Markets).
+- **Reference B — search/cart/profile design:** `src/assets/search-cart-profile-reference.png.asset.json`.
+- These are authoritative visual specs for Anti-Gravity. Replace illustrative sample data with real backend data; reuse the contracts above; do not build this UI in Lovable.
