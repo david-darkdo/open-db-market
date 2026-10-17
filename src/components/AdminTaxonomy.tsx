@@ -92,7 +92,7 @@ function usePanelAction(action: (f: FormData) => Promise<void>, refresh: () => v
   return { busy, error, message, run };
 }
 
-function RowList({ items, onToggle }: { items: { id: string; label: string; detail?: string; is_active: boolean }[]; onToggle: (id: string, next: boolean) => void }) {
+function RowList({ items, onToggle }: { items: { id: string; label: string; detail?: string | undefined; is_active: boolean }[]; onToggle: (id: string, next: boolean) => void }) {
   return (
     <ul className="mt-4 divide-y rounded-xl border bg-card">
       {items.map(i => (
