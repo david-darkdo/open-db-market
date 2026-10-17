@@ -56,7 +56,7 @@ export function AdminListings({ kind }: { kind: Kind }) {
               </div>
               <div className="flex items-center gap-2"><span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold">{r.status}</span><Button size="sm" variant="outline" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? 'Close' : 'Inspect'}</Button></div>
             </div>
-            {open === r.id && <Detail kind={kind} row={r} onDone={() => void useQc.invalidate()} />}
+            {open === r.id && <Detail kind={kind} row={r} />}
           </li>
         ))}
         {data && !data.rows.length && <li className="px-4 py-8 text-center text-sm text-muted-foreground">No matching {kind === 'listing' ? 'products' : 'services'}.</li>}
@@ -65,9 +65,8 @@ export function AdminListings({ kind }: { kind: Kind }) {
     </div>
   );
 }
-const useQc = { invalidate: () => {} };
 
-function Detail({ kind, row }: { kind: Kind; row: any; onDone: () => void }) {
+function Detail({ kind, row }: { kind: Kind; row: any }) {
   const qc = useQueryClient();
   const [note, setNote] = useState(row.moderation_note ?? ''); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const { data } = useQuery({
