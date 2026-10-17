@@ -1360,6 +1360,7 @@ export type Database = {
         Row: {
           created_at: string
           decision: string
+          evidence_snapshot: Json | null
           id: string
           reason: string
           request_id: string
@@ -1369,6 +1370,7 @@ export type Database = {
         Insert: {
           created_at?: string
           decision: string
+          evidence_snapshot?: Json | null
           id?: string
           reason: string
           request_id: string
@@ -1378,6 +1380,7 @@ export type Database = {
         Update: {
           created_at?: string
           decision?: string
+          evidence_snapshot?: Json | null
           id?: string
           reason?: string
           request_id?: string
@@ -1457,6 +1460,22 @@ export type Database = {
           p_plan: string
           p_reason: string
           p_seller: string
+        }
+        Returns: string
+      }
+      create_global_seller_identity: {
+        Args: {
+          p_bio?: string
+          p_city: string
+          p_country: string
+          p_display_name: string
+          p_identity: string
+          p_mode: Database["public"]["Enums"]["seller_mode"]
+          p_niche_id: string
+          p_slug: string
+          p_state: string
+          p_tagline?: string
+          p_whatsapp: string
         }
         Returns: string
       }

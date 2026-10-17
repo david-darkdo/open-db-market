@@ -36,6 +36,13 @@
       "when": 1792230951969,
       "tag": "0004_global_lifecycle_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792231044790,
+      "tag": "0005_publication_mutation_safeguards",
+      "breakpoints": true
     }
   ]
 }
