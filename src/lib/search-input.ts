@@ -16,7 +16,7 @@ export type SearchInput = {
 /** Omitted filters use the SQL function's DEFAULT NULL, never undefined. */
 export function searchRpcArgs(input: SearchInput): Database["public"]["Functions"]["search_listings"]["Args"] {
   const args: Database["public"]["Functions"]["search_listings"]["Args"] = {
-    p_kind: "product", p_limit: 24,
+    p_kind: input.kind === "service" ? "service" : "product", p_limit: 24,
     p_offset: (Math.max(1, Math.floor(input.page ?? 1)) - 1) * 24,
   };
   if (input.q?.trim()) args.q = input.q.trim().slice(0, 120);
