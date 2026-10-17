@@ -19,3 +19,4 @@
 - Trusted lifecycle notifications and immutable histories are written only by guarded database triggers; client notification writes are limited to read_at.
 - Legacy dbm migration names, price_ngn RPC output, and infrastructure identifiers remain compatibility exceptions, never product branding.
 - Published listings are protected by the published_listing_integrity trigger: primary image and required attributes cannot be deleted while published.
+- Media binaries go through the single server-only Cloudinary adapter (src/lib/cloudinary.server.ts) and media.functions.ts; Cloudinary rows are registered only by the server after signature verification, legacy storage rows stay readable, so clients cannot forge assets.
