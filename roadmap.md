@@ -14,8 +14,11 @@
 - Command Center: 11 admin pages; product/service architecture with family-scoped attributes and 8 field types; plan builder with DB-enforced limits (products, services, images, videos); listing moderation; accounts/plan assignment; verification review; analytics; activity trail; settings
 - Recommendations (separate from same-seller/family related products) on product detail
 
+- Spec 2: email code verification screen, 4-step seller onboarding (identity/mode/niche/profile), image editor (crop/zoom/rotate/flip) for avatar/cover, guided 6-step product upload with inline errors, photo reorder/primary, structured locations with device-location nearest city (NG/CN/GH/KE/US/GB reference cities), showroom category/subcategory filters with incremental loading, seller identity on cards, fixed All Products/All Services belts, search Load more
+
 ## Open
-- Structured region/city selection — blocked by absent region/city reference records; no invented locations
+- Verification code inside the email requires a custom email domain (auth email template must include the code)
+- Service listing studio (service providers can onboard but not yet create services)
 - Second-account follow/like uniqueness and isolation certification — requires a separate approved test identity
 - Service creation/booking UI and real service upload verification — no service seller fixture currently available
 - Signed-in non-admin denial of admin pages — needs a second approved test identity (anonymous denial verified)

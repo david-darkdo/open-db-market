@@ -1,20 +1,17 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
-import { queryOptions, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { queryOptions, useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
 import { useState } from 'react';
-import { getShowroomFn } from '@/lib/public.functions';
+import { getShowroomFn, getShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
 import { ListingCard } from '@/components/ListingCard';
 import { Button } from '@/components/ui/button';
 import { ShowroomProfileEditor } from '@/components/ShowroomProfileEditor';
 import { OwnerProductMenu } from '@/components/OwnerProductMenu';
 import { ShowroomFollow } from '@/components/ShowroomFollow';
-import { Label } from '@/components/ui/label';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { publicMediaUrl, whatsappLink } from '@/lib/format';
-import { supabase } from '@/integrations/supabase/client';
-import { parseDbError } from '@/lib/db-errors';
 
 const showroomQuery = (slug: string) => queryOptions({
   queryKey: ['showroom', slug],
@@ -40,7 +37,7 @@ function Showroom() {
   const seller = data.seller;
   const niche = (seller as { niche?: { name: string; slug: string } | null }).niche;
   const cover = store.cover?.storage_path;
-  const avatar = publicMediaUrl(store.avatar?.storage_path);
+  const avatar = publicMediaUrl(store.avatar?.storage_path, 'thumb');
   const location = [store.city, store.state].filter(Boolean).join(', ');
 
   return (
@@ -48,7 +45,7 @@ function Showroom() {
       {/* Cover */}
       <div className="relative h-40 w-full overflow-hidden bg-secondary md:h-56">
         {cover ? (
-          <img src={publicMediaUrl(cover) ?? ''} alt="" className="h-full w-full object-cover" />
+          <img src={publicMediaUrl(cover, 'detail') ?? ''} alt="" className="h-full w-full object-cover" />
         ) : (
           <div className="h-full w-full bg-ink-glow" />
         )}
@@ -64,7 +61,6 @@ function Showroom() {
           {store.display_name}
           {seller.is_verified && <BadgeCheck className="size-5 text-primary" aria-label="Verified seller" />}
         </h1>
-        <p className="text-sm text-muted-foreground">@{store.slug}</p>
         {store.bio && <p className="mt-3 max-w-xl text-sm leading-relaxed">{store.bio}</p>}
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           {location && (
@@ -75,7 +71,6 @@ function Showroom() {
           {niche && (
             <Link to="/search" search={{ q: '', category: '', niche: niche.slug, city: '', scope: 'all' }} className="font-semibold text-primary hover:underline">{niche.name}</Link>
           )}
-          <span className="text-xs text-muted-foreground">{data.items.length} published product{data.items.length === 1 ? '' : 's'}</span>
         </div>
 
         {/* Actions: owner vs visitor */}
@@ -101,15 +96,41 @@ function Showroom() {
 
         {/* Showroom grid */}
         {seller.mode === 'service' && <section aria-label="Service portfolio" className="space-y-6">{data.services.map(s=><article key={s.id} className="border-b pb-5"><h2 className="text-lg font-bold">{s.title}</h2><p className="my-2 text-sm">{s.description}</p><div className="grid grid-cols-2 gap-3">{s.service_media.map((m,i)=>m.media?.kind==='video' ? <video key={i} controls className="col-span-2 w-full" src={publicMediaUrl(m.media.storage_path) ?? ''} /> : m.media && <img key={i} alt={s.title} className="aspect-square w-full object-cover" src={publicMediaUrl(m.media.storage_path) ?? ''} />)}</div><Button asChild variant="whatsapp" className="mt-3"><a href={whatsappLink(seller.whatsapp_e164,s.title,[])} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4" />Enquire on WhatsApp</a></Button></article>)}{!data.services.length && <p className="py-8 text-muted-foreground">No published services yet.</p>}</section>}
-        {seller.mode === 'product' && <section aria-label={`${store.display_name} products`}>
-          <h2 className="mb-4 flex items-center gap-2 text-sm font-bold"><Store className="size-4 text-primary" />Products</h2>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-            {data.items.map(l => <div key={l.id} className="relative"><ListingCard l={l} />{isOwner && <OwnerProductMenu id={l.id} slug={l.slug} />}</div>)}
-          </div>
-          {!data.items.length && <p className="py-12 text-center text-sm text-muted-foreground">No published products yet.</p>}
-        </section>}
+        {seller.mode === 'product' && <ShowroomProducts sellerId={seller.id} facets={data.facets} total={data.productCount} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
       </div>
     </main>
   );
 }
 
+
+type Facet = { category_id: string; category_name: string; category_slug: string; subcategory_id: string | null; subcategory_name: string | null; listings: number };
+function ShowroomProducts({ sellerId, facets, total, isOwner, card, label }: { sellerId: string; facets: Facet[]; total: number; isOwner: boolean; card: { seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean }; label: string }) {
+  const [cat, setCat] = useState(''); const [sub, setSub] = useState('');
+  const cats = [...new Map(facets.map(f => [f.category_id, { id: f.category_id, name: f.category_name, n: 0 }])).values()];
+  for (const f of facets) { const c = cats.find(x => x.id === f.category_id); if (c) c.n += Number(f.listings); }
+  const subs = facets.filter(f => f.category_id === cat && f.subcategory_id);
+  const q = useInfiniteQuery({
+    queryKey: ['showroom-listings', sellerId, cat, sub],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => getShowroomListingsFn({ data: { sellerId, category: cat, subcategory: sub, offset: pageParam } }),
+    getNextPageParam: (last, all) => (last.length === SHOWROOM_PAGE ? all.length * SHOWROOM_PAGE : undefined),
+  });
+  const items = q.data?.pages.flat() ?? [];
+  const chip = (on: boolean) => `shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${on ? 'bg-primary text-primary-foreground' : 'bg-secondary text-foreground hover:bg-secondary/70'}`;
+  return <section aria-label={label}>
+    {cats.length > 0 && <nav aria-label="Showroom categories" className="mb-2 flex gap-2 overflow-x-auto pb-1">
+      <button type="button" className={chip(!cat)} aria-pressed={!cat} onClick={() => { setCat(''); setSub(''); }}>All · {total}</button>
+      {cats.map(c => <button type="button" key={c.id} className={chip(cat === c.id)} aria-pressed={cat === c.id} onClick={() => { setCat(c.id); setSub(''); }}>{c.name} · {c.n}</button>)}
+    </nav>}
+    {subs.length > 0 && <nav aria-label="Subcategories" className="mb-3 flex gap-1.5 overflow-x-auto pb-1 text-xs">
+      <button type="button" className={`shrink-0 rounded-full border px-2.5 py-0.5 ${!sub ? 'border-primary text-primary' : 'text-muted-foreground'}`} onClick={() => setSub('')}>All</button>
+      {subs.map(s => <button type="button" key={s.subcategory_id} className={`shrink-0 rounded-full border px-2.5 py-0.5 ${sub === s.subcategory_id ? 'border-primary text-primary' : 'text-muted-foreground'}`} aria-pressed={sub === s.subcategory_id} onClick={() => setSub(s.subcategory_id!)}>{s.subcategory_name} · {s.listings}</button>)}
+    </nav>}
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      {items.map(l => <div key={l.id} className="relative"><ListingCard l={{ ...l, ...card }} />{isOwner && <OwnerProductMenu id={l.id} slug={l.slug} />}</div>)}
+    </div>
+    {q.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}
+    {!q.isLoading && !items.length && <p className="py-12 text-center text-sm text-muted-foreground">No published products{cat ? ' in this selection' : ' yet'}.</p>}
+    {q.hasNextPage && <div className="mt-6 text-center"><Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div>}
+  </section>;
+}

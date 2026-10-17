@@ -49,9 +49,10 @@ export function whatsappLink(sellerE164: string, sellerName: string, items: WaIt
   return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
 }
 
-export function publicMediaUrl(path: string | null | undefined): string | null {
+/** size selects a Cloudinary transformation (thumb/card/detail); omit for the default card size. */
+export function publicMediaUrl(path: string | null | undefined, size?: "thumb" | "card" | "detail"): string | null {
   if (!path) return null;
-  return `/media/${path.split("/").map(encodeURIComponent).join("/")}`;
+  return `/media/${path.split("/").map(encodeURIComponent).join("/")}${size ? `?size=${size}` : ""}`;
 }
 
 export const NG_STATES = [
