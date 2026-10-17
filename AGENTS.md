@@ -12,6 +12,8 @@
 - Keep preview sample inventory in a client-safe demo module, separate from persisted listing reads, so demo content is never mistaken for seller data.
 - Keep seller tools under the managed authenticated layout and use the browser database client with owner RLS for writes; public showroom reads use anonymous server functions to keep drafts private.
 - ProductSeller owns onboarding and the draft/media/publication workflow, using existing database guards as authoritative validation.
+- Reusable catalogue families use catalogue_families and listings.catalogue_family_id; preserve legacy seller family references for existing products, and constrain related queries by seller plus the applicable family field.
+- Showroom avatar/cover and taxonomy images reference media_assets IDs through the single upload adapter; media visibility and reference counts include every relationship to protect private assets and cleanup.
 - Build RPC filters through the typed search-input helper, omitting absent filters to use database defaults rather than sending undefined.
 - Schema source of truth is versioned SQL migrations under drizzle/migrations (drizzle/schema.ts stays blank); never hand-edit the journal.
 - Canonical money uses amount (amount_monthly for plans) and currency_code; compatibility triggers synchronize legacy monetary columns so historical RPCs and clients preserve exact values without conversion.
