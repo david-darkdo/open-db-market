@@ -14,9 +14,16 @@ for table in ('seller_follows', 'listing_likes'):
     print('PASS anonymous identities hidden:', table)
 
 for table in ('catalogue_families', 'categories', 'attribute_definitions'):
-    r = requests.patch(base + table + '?id=eq.00000000-0000-0000-0000-000000000000', headers=headers,
+    before = requests.get(base + table + '?select=id,is_active&is_active=eq.true&limit=1', headers=headers, timeout=20)
+    assert before.status_code == 200 and before.json(), 'Requires an existing active catalogue record'
+    record = before.json()[0]
+    r = requests.patch(base + table + '?id=eq.' + record['id'], headers={**headers, 'Prefer': 'return=representation'},
                        json={'is_active': False}, timeout=20)
-    assert r.status_code in (401, 403), (table, r.status_code)
+    assert r.status_code in (200, 401, 403), (table, r.status_code)
+    if r.status_code == 200:
+        assert r.json() == [], 'Anonymous mutation returned a modified row'
+    after = requests.get(base + table + '?select=id,is_active&id=eq.' + record['id'], headers=headers, timeout=20)
+    assert after.status_code == 200 and after.json() == [record], 'Anonymous user changed catalogue data'
     print('PASS anonymous taxonomy mutation denied:', table)
 
 r = requests.post(base + 'rpc/update_showroom_profile', headers=headers, json={
