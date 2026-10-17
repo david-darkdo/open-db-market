@@ -1,10 +1,18 @@
-# Backend domains milestone (done)
+# Backend domains milestone (implemented, not certified)
 - [x] Global foundations: countries/currencies tables, ISO currency + origin/destination on listings, seller/storefront country, profile locale.
 - [x] Services vertical: services, service_media, service_requests (booking lifecycle) with RLS.
 - [x] Seller subscriptions, verification requests, saved items, notifications tables with RLS.
 - [x] Published-listing integrity: primary image and required attributes cannot be deleted while published.
-- [x] Rebrand user-facing copy to Open Markets; currency-aware formatMoney.
-- [x] 28 tests pass; build OK; live schema verified.
+- [x] Reconcile branding and canonical money; SQL is replay authority, custom snapshots are not live inventories.
+- [ ] Certify live authorization, transitions, quotas and private data boundaries.
+
+# Repair and reconciliation milestone
+- [x] Canonical branding and compatibility-safe monetary backfill.
+- [x] Global geography/localization structure and documented reference-data limits.
+- [x] Implement booking guards, subscription lifecycle, verification history, trusted notifications, cart profile FK and admin audit.
+- [x] Generated types, 33 unit/regression tests and public browser checks.
+- [ ] Signed-in actor transition, quota 3-vs-4, concurrency, storage mutation and replay certification: blocked on isolated test environment and authorized test identities.
+- [ ] Media delivery certification: existing product photo renders a gray placeholder; not repaired or certified in this milestone.
 
 # Next milestone
 - [ ] Service seller UI (provider profile, portfolio, service requests) wired to new tables.

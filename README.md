@@ -1,29 +1,16 @@
-# Welcome to your Lovable project
+# Open Markets
 
-This project was built with [Lovable](https://lovable.dev).
+Global marketplace and cross-border social commerce, built with Lovable Cloud and TanStack Start.
 
-## Build with Lovable
+## Schema authority and compatibility
+Versioned SQL in `drizzle/migrations` is the reproducible schema source. The Lovable migration tool applies changes, maintains the journal, and refreshes generated types. `drizzle/schema.ts` intentionally remains blank. Empty custom-migration snapshots are tool metadata, not an introspected inventory. Historical migrations must not be rewritten.
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+Legacy `dbm` migration names and `price_ngn` search results are retained for compatibility. New listing/service consumers use `amount` plus ISO `currency_code`; plans use `amount_monthly`. Triggers keep old monetary columns synchronized without conversion.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+## Environment and reference data
+The managed backend currently serves both preview and any future published app; separate staging/production isolation is not available in this configuration. Do not insert test identities or fixture inventory into this shared environment. Perform public/read-only checks here; run destructive and multi-actor fixture suites only against an explicitly isolated backend.
 
-## Development
+Six countries and seven currencies are populated; region/city references remain unpopulated. No comprehensive authoritative reference source, FX, carrier, payment, customs, email or push integration is configured. New geography structure and locale/timezone fields do not imply translated UI or guaranteed fulfilment.
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
-```
-
-## Built with
-
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
+## Validation
+Run `bunx vitest run` for unit/regression tests. Runtime role, concurrency, storage and replay certification requires an isolated test environment; unit tests do not certify RLS.

@@ -14,5 +14,8 @@
 - ProductSeller owns onboarding and the draft/media/publication workflow, using existing database guards as authoritative validation.
 - Build RPC filters through the typed search-input helper, omitting absent filters to use database defaults rather than sending undefined.
 - Schema source of truth is versioned SQL migrations under drizzle/migrations (drizzle/schema.ts stays blank); never hand-edit the journal.
-- Money is always stored with an ISO 4217 currency_code; NGN is the configured default market, not a universal assumption.
+- Canonical money uses amount (amount_monthly for plans) and currency_code; compatibility triggers synchronize legacy monetary columns so historical RPCs and clients preserve exact values without conversion.
+- SQL migrations are replay authority; custom Drizzle snapshots remain tool-generated empty metadata and must not be interpreted as live-schema inventories.
+- Trusted lifecycle notifications and immutable histories are written only by guarded database triggers; client notification writes are limited to read_at.
+- Legacy dbm migration names, price_ngn RPC output, and infrastructure identifiers remain compatibility exceptions, never product branding.
 - Published listings are protected by the published_listing_integrity trigger: primary image and required attributes cannot be deleted while published.
