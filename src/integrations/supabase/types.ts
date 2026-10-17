@@ -146,6 +146,13 @@ export type Database = {
             referencedRelation: "listings"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "cart_owner_profile_fk"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
         ]
       }
       categories: {
@@ -320,6 +327,7 @@ export type Database = {
       }
       listings: {
         Row: {
+          amount: number | null
           category_id: string
           city: string | null
           created_at: string
@@ -347,6 +355,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          amount?: number | null
           category_id: string
           city?: string | null
           created_at?: string
@@ -374,6 +383,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          amount?: number | null
           category_id?: string
           city?: string | null
           created_at?: string
@@ -586,8 +596,10 @@ export type Database = {
       }
       plans: {
         Row: {
+          amount_monthly: number | null
           code: string
           created_at: string
+          currency_code: string
           description: string | null
           id: string
           is_active: boolean
@@ -598,8 +610,10 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          amount_monthly?: number | null
           code: string
           created_at?: string
+          currency_code?: string
           description?: string | null
           id?: string
           is_active?: boolean
@@ -610,8 +624,10 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          amount_monthly?: number | null
           code?: string
           created_at?: string
+          currency_code?: string
           description?: string | null
           id?: string
           is_active?: boolean
@@ -621,7 +637,15 @@ export type Database = {
           sort_order?: number
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "plans_currency_code_fkey"
+            columns: ["currency_code"]
+            isOneToOne: false
+            referencedRelation: "currencies"
+            referencedColumns: ["code"]
+          },
+        ]
       }
       product_families: {
         Row: {
@@ -923,6 +947,7 @@ export type Database = {
       }
       services: {
         Row: {
+          amount: number | null
           category_id: string
           city: string | null
           country_code: string | null
@@ -943,6 +968,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          amount?: number | null
           category_id: string
           city?: string | null
           country_code?: string | null
@@ -963,6 +989,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          amount?: number | null
           category_id?: string
           city?: string | null
           country_code?: string | null
