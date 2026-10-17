@@ -33,7 +33,7 @@ export function SiteHeader() {
     <>
       <header className="sticky top-0 z-40 border-b border-ink-border bg-ink text-ink-foreground">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <Link to="/" aria-label="Open Markets home" className="font-display text-lg font-extrabold tracking-wide">
+          <Link to="/" search={{ category: '' }} aria-label="Open Markets home" className="font-display text-lg font-extrabold tracking-wide">
             OPEN <span className="text-primary">MARKETS</span>
           </Link>
           <div className="flex items-center gap-1">
@@ -79,7 +79,7 @@ export function BottomNav() {
   const item = 'flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold text-ink-muted [&.active]:text-primary';
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-ink-border bg-ink pb-[env(safe-area-inset-bottom)]">
-      <Link to="/" className={item} activeOptions={{ exact: true }}><Home className="size-5" />Feed</Link>
+      <Link to="/" search={{ category: '' }} className={item} activeOptions={{ exact: true }}><Home className="size-5" />Feed</Link>
       <Link to="/search" search={{ q: '', category: '', scope: 'all' }} className={item}><Search className="size-5" />Search</Link>
       <Link to="/sell" aria-label="Create" className="flex flex-1 flex-col items-center">
         <span className="-mt-5 grid size-12 place-items-center rounded-full bg-primary text-primary-foreground shadow-glow"><Plus className="size-6" /></span>

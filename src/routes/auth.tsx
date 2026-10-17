@@ -45,7 +45,7 @@ function AuthPage() {
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   }
 
-  if (user && !sent) return <main className="mx-auto max-w-md px-5 py-20"><h1 className="text-3xl font-bold">You're signed in.</h1><p className="mt-3 text-muted-foreground">{user.email}</p><div className="mt-6 flex gap-3"><Button asChild><Link to="/sell">Seller centre</Link></Button><Button asChild variant="outline"><Link to="/search" search={{ q: '', category: '' }}>Explore</Link></Button></div></main>;
+  if (user && !sent) return <main className="mx-auto max-w-md px-5 py-20"><h1 className="text-3xl font-bold">You're signed in.</h1><p className="mt-3 text-muted-foreground">{user.email}</p><div className="mt-6 flex gap-3"><Button asChild><Link to="/sell">Seller centre</Link></Button><Button asChild variant="outline"><Link to="/search" search={{ q: '', category: '', scope: 'all' }}>Explore</Link></Button></div></main>;
 
   return <main className="mx-auto min-h-[70vh] max-w-md px-5 py-14">
     <p className="mb-3 text-xs font-bold uppercase text-primary">Open Markets account</p>
