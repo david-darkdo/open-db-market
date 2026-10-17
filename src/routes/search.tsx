@@ -2,9 +2,10 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { ListingCard } from '@/components/ListingCard';
 import { CategoryCarousel } from '@/components/CategoryCarousel';
-import { searchListingsFn, getTaxonomyFn, searchSellersFn } from '@/lib/public.functions';
+import { searchListingsFn, getTaxonomyFn, searchSellersFn, searchDirectoryFn } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
 import { Search } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useState } from 'react';
 
 type Scope = 'all' | 'products' | 'services' | 'sellers';
@@ -20,6 +21,7 @@ const searchQuery = (q: string, category: string, scope: Scope, niche: string, c
   queryFn: () => searchListingsFn({ data: { q, category, niche, city, ...(scope === 'services' ? { kind: 'service' as const } : scope === 'products' ? { kind: 'product' as const } : {}) } }),
 });
 const sellersQuery = (q: string) => queryOptions({ queryKey: ['public-sellers', q], queryFn: () => searchSellersFn({ data: { q } }) });
+const directoryQuery = (q:string,category:string,niche:string,city:string) => queryOptions({queryKey:['service-search',q,category,niche,city],queryFn:()=>searchDirectoryFn({data:{q,kind:'service',category,niche,city}})});
 const taxonomyQuery = queryOptions({ queryKey: ['taxonomy'], queryFn: () => getTaxonomyFn(), staleTime: 5 * 60_000 });
 
 export const Route = createFileRoute('/search')({
@@ -34,6 +36,7 @@ export const Route = createFileRoute('/search')({
   loader: ({ context, deps }) => Promise.all([
     context.queryClient.ensureQueryData(searchQuery(deps.q, deps.category, deps.scope, deps.niche, deps.city)),
     context.queryClient.ensureQueryData(taxonomyQuery),
+    context.queryClient.ensureQueryData(directoryQuery(deps.q,deps.category,deps.niche,deps.city)),
     deps.scope === 'sellers' || deps.scope === 'all' ? context.queryClient.ensureQueryData(sellersQuery(deps.q)) : Promise.resolve(),
   ]),
   head: () => pageHead('Search', 'Search products, services and sellers on Open Markets.'),
@@ -47,6 +50,7 @@ function SearchPage() {
   const navigate = useNavigate({ from: '/search' });
   const [draft, setDraft] = useState(q);
   const { data } = useSuspenseQuery(searchQuery(q, category, scope, niche, city));
+  const { data: services } = useSuspenseQuery(directoryQuery(q,category,niche,city));
   const { data: tax } = useSuspenseQuery(taxonomyQuery);
   const showSellers = scope === 'sellers' || (scope === 'all' && q);
   const productCats = tax.categories.filter(c => tax.niches.some(n => n.id === c.niche_id && n.mode === 'product')).map(c => ({ name: c.name, slug: c.slug }));
@@ -73,7 +77,7 @@ function SearchPage() {
       </form>
       <div className="flex gap-2 overflow-x-auto pb-2" role="tablist" aria-label="Search scope">
         {SCOPES.map(s => (
-          <button
+          <Button variant="ghost"
             key={s.id}
             role="tab"
             aria-selected={scope === s.id}
@@ -81,7 +85,7 @@ function SearchPage() {
             className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold ${scope === s.id ? 'bg-primary text-primary-foreground' : 'bg-card text-muted-foreground'}`}
           >
             {s.label}
-          </button>
+          </Button>
         ))}
       </div>
       <CategoryCarousel
@@ -93,17 +97,18 @@ function SearchPage() {
       />
       {(activeNiche || city) && (
         <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-          {activeNiche && <button type="button" onClick={() => set({ niche: '' })} className="rounded-full bg-accent px-3 py-1 font-semibold text-accent-foreground">Niche: {activeNiche.name} ✕</button>}
-          {city && <button type="button" onClick={() => set({ city: '' })} className="rounded-full bg-accent px-3 py-1 font-semibold text-accent-foreground">Location: {city} ✕</button>}
+          {activeNiche && <Button variant="ghost" type="button" onClick={() => set({ niche: '' })} className="rounded-full bg-accent px-3 py-1 font-semibold text-accent-foreground">Niche: {activeNiche.name} ✕</Button>}
+          {city && <Button variant="ghost" type="button" onClick={() => set({ city: '' })} className="rounded-full bg-accent px-3 py-1 font-semibold text-accent-foreground">Location: {city} ✕</Button>}
         </div>
       )}
-      <p className="my-3 text-xs text-muted-foreground" aria-live="polite">{data.total} result{data.total === 1 ? '' : 's'}</p>
-      {scope !== 'sellers' && (
+      <p className="my-3 text-xs text-muted-foreground" aria-live="polite">{scope === 'services' ? services.length : data.total + (scope === 'all' ? services.length : 0)} result{data.total === 1 ? '' : 's'}</p>
+      {scope !== 'sellers' && scope !== 'services' && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {data.rows.map(l => <ListingCard key={l.slug} l={l} />)}
         </div>
       )}
-      {scope !== 'sellers' && !data.rows.length && <p className="py-12 text-center text-sm text-muted-foreground">No published results match this search.</p>}
+      {scope !== 'sellers' && scope !== 'services' && !data.rows.length && !services.length && <p className="py-12 text-center text-sm text-muted-foreground">No published results match this search.</p>}
+      {(scope === 'services' || scope === 'all') && <section aria-label="Services" className="mt-5 space-y-3">{services.map(s=><Link key={s.id} to="/s/$slug" params={{slug:s.seller_slug}} className="block border-b py-3"><h2 className="font-semibold">{s.title}</h2><p className="line-clamp-2 text-sm text-muted-foreground">{s.description}</p><p className="text-xs text-primary">{[s.city,s.state].filter(Boolean).join(', ')}</p></Link>)}{scope==='services' && !services.length && <p className="py-10 text-center text-muted-foreground">No published services match this search.</p>}</section>}
       {showSellers && <SellerResults q={q} />}
     </main>
   );
