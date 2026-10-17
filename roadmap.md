@@ -8,7 +8,10 @@
 - Light/dark mode toggle (dark default, persisted, no flash)
 
 ## Open
-- Cloudinary real upload/delivery test — secrets saved; awaiting owner go-ahead
+- Showroom milestone: direct Profile/Create navigation, independent avatar/cover, structured profile editing and owner listing menus
+- Catalogue milestone: reusable families, dynamic attributes, working admin edits and taxonomy images
+- Cloudinary real upload/delivery verification — run with current credentials
+- Discovery/social milestone: fuzzy seller/service search, follows and likes with privacy tests
 - Service provider profile + booking UI (backend ready)
 - Admin verification review + plans UI (RPCs live)
 - Legacy listing image placeholder (pre-Cloudinary media)
