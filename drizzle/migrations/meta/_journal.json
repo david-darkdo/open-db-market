@@ -15,6 +15,13 @@
       "when": 1792088250535,
       "tag": "0001_dbm_002_seller_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792229695180,
+      "tag": "0002_openmarkets_global_domains",
+      "breakpoints": true
     }
   ]
 }
