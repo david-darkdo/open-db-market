@@ -1,20 +1,52 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
-import { ArrowRight, ArrowUpRight, Grid2X2, DoorOpen, Bath, House, Lightbulb, Paintbrush, Package, MapPin, Store } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { createFileRoute } from '@tanstack/react-router';
+import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { MarketSearch } from '@/components/MarketSearch';
 import { ListingCard } from '@/components/ListingCard';
+import { CategoryCarousel } from '@/components/CategoryCarousel';
 import { pageHead } from '@/lib/seo';
-import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
-import { searchListingsFn } from '@/lib/public.functions';
-import hero from '@/assets/home.jpg.asset.json';
-const feedQuery = queryOptions({ queryKey: ['public-feed'], queryFn: () => searchListingsFn({data:{}}) });
-export const Route = createFileRoute('/')({ loader: ({context}) => context.queryClient.ensureQueryData(feedQuery), errorComponent: () => <p role="alert" className="p-10">Products could not load.</p>, notFoundComponent: () => <p>Page not found.</p>, head: () => pageHead('Materials. Makers. Possibilities.', 'Discover building materials and explore local showrooms on Open Markets, a global marketplace.'), component: Home });
-const categories = [ { name: 'Tiles & flooring', icon: Grid2X2 }, { name: 'Doors & woodwork', icon: DoorOpen }, { name: 'Bathroom & plumbing', icon: Bath }, { name: 'Roofing & ceilings', icon: House }, { name: 'Lighting & electrical', icon: Lightbulb }, { name: 'Paints & finishes', icon: Paintbrush } ];
+import { searchListingsFn, getTaxonomyFn } from '@/lib/public.functions';
+
+const feedQuery = (category: string) => queryOptions({ queryKey: ['public-feed', category], queryFn: () => searchListingsFn({ data: { category } }) });
+const taxonomyQuery = queryOptions({ queryKey: ['taxonomy'], queryFn: () => getTaxonomyFn(), staleTime: 5 * 60_000 });
+
+export const Route = createFileRoute('/')({
+  validateSearch: (s: Record<string, unknown>) => ({ category: typeof s['category'] === 'string' ? s['category'] : '' }),
+  loaderDeps: ({ search }) => ({ category: search.category }),
+  loader: ({ context, deps }) => Promise.all([
+    context.queryClient.ensureQueryData(feedQuery(deps.category)),
+    context.queryClient.ensureQueryData(taxonomyQuery),
+  ]),
+  errorComponent: () => <p role="alert" className="p-10">Products could not load.</p>,
+  notFoundComponent: () => <p>Page not found.</p>,
+  head: () => pageHead('Materials. Makers. Possibilities.', 'Discover products and services from independent sellers worldwide on Open Markets, a global marketplace.'),
+  component: Home,
+});
+
 function Home() {
- const {data} = useSuspenseQuery(feedQuery);
- return <main><section className="market-hero relative isolate overflow-hidden bg-ink text-ink-foreground"><img src={hero.url} alt="Contemporary home with tiled terrace, timber finishes and landscaped garden" className="absolute inset-0 h-full w-full object-cover object-center" /><div className="relative z-10 mx-auto max-w-6xl px-5 py-14 md:py-20"><p className="mb-6 flex items-center gap-2 text-xs font-semibold uppercase text-gold"><span className="h-px w-7 bg-gold" />Built around your next project</p><h1 className="max-w-xl text-4xl font-extrabold leading-[1.12] md:text-6xl">Your building materials.<br /><span className="text-gold">One marketplace.</span></h1><p className="mb-8 mt-5 max-w-md text-sm leading-relaxed text-ink-foreground/85 md:text-base">From the first tile to the final finishing touch.<br />Discover materials and independent businesses worldwide.</p><div className="max-w-2xl"><MarketSearch /><div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-ink-foreground/80"><span>Popular searches</span>{['Tiles', 'Roofing', 'Wood'].map(q => <Link key={q} to="/search" search={{ q, category: '' }} className="underline decoration-ink-muted underline-offset-4 hover:text-gold">{q}</Link>)}</div></div></div></section>
- <div className="border-b bg-card"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-4 text-xs text-muted-foreground"><span className="flex items-center gap-2"><Package className="size-4 text-primary" />Materials for every stage</span><span className="flex items-center gap-2"><MapPin className="size-4 text-primary" />Cross-border discovery</span><span className="flex items-center gap-2"><Store className="size-4 text-primary" />Independent businesses, one destination</span></div></div>
- <section className="mx-auto max-w-6xl px-5 py-10"><div className="mb-6 flex flex-wrap items-end justify-between gap-3"><div><p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">Start with the essentials</p><h2 className="text-2xl font-bold">Building materials</h2></div><Link to="/search" search={{ q: '', category: '' }} className="flex items-center gap-2 text-sm font-semibold">All categories<ArrowUpRight className="size-4" /></Link></div><div className="grid grid-cols-3 gap-3 md:grid-cols-6">{categories.map(({ name, icon: Icon }) => <Link key={name} to="/search" search={{ category: '', q: name.split(' &')[0] ?? name }} className="group flex min-h-28 flex-col items-center justify-center gap-3 rounded-lg border bg-card px-2 py-5 text-center text-xs font-semibold transition-colors hover:border-primary hover:bg-accent"><Icon className="size-7 text-primary" strokeWidth={1.4} />{name}</Link>)}</div></section>
- <section className="mx-auto max-w-6xl px-5 pb-12"><div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-2xl font-bold">Products from local sellers</h2><p className="mt-2 text-xs text-muted-foreground">Published products · Contact sellers directly.</p></div><Button asChild variant="ghost"><Link to="/search" search={{ q: '', category: '' }}>Explore products<ArrowRight /></Link></Button></div><div className="grid grid-cols-2 gap-4 md:grid-cols-4">{data.rows.map(l => <ListingCard key={l.slug} l={l} />)}</div></section>
- <section className="border-y bg-accent"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-5 py-10"><div><p className="mb-2 text-xs font-bold uppercase text-accent-foreground">For independent businesses worldwide</p><h2 className="text-2xl font-bold">Make room for your next customer.</h2></div><Button asChild variant="ink"><Link to="/sell">Seller centre<ArrowUpRight /></Link></Button></div></section></main>;
+  const { category } = Route.useSearch();
+  const { data } = useSuspenseQuery(feedQuery(category));
+  const { data: tax } = useSuspenseQuery(taxonomyQuery);
+  const productNiches = new Set(tax.niches.filter(n => n.mode === 'product').map(n => n.id));
+  const serviceNiches = new Set(tax.niches.filter(n => n.mode === 'service').map(n => n.id));
+  const productCats = tax.categories.filter(c => productNiches.has(c.niche_id)).map(c => ({ name: c.name, slug: c.slug }));
+  const serviceCats = tax.categories.filter(c => serviceNiches.has(c.niche_id)).map(c => ({ name: c.name, slug: c.slug }));
+  const link = (slug: string) => ({ to: '/', search: { category: slug === category ? '' : slug } });
+
+  return (
+    <main className="mx-auto max-w-6xl px-4 pb-10">
+      <div className="py-3"><MarketSearch /></div>
+      <CategoryCarousel items={productCats} direction="right" selected={category} makeLink={link} label="Product categories" />
+      <CategoryCarousel items={serviceCats} direction="left" selected={category} makeLink={(slug) => ({ to: '/search', search: { q: '', category: slug, scope: 'services' } })} label="Service categories" />
+      <section aria-label="Product feed" className="mt-3">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {data.rows.map(l => <ListingCard key={l.slug} l={l} />)}
+        </div>
+        {!data.rows.length && (
+          <p className="py-16 text-center text-sm text-muted-foreground">
+            {category ? 'No published products in this category yet.' : 'No published products yet. Sellers can publish from the seller centre.'}
+          </p>
+        )}
+      </section>
+    </main>
+  );
 }

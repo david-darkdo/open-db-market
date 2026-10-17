@@ -1,8 +1,9 @@
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Search, Store, UserRound, Home, LogOut } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, Store, UserRound, X } from 'lucide-react';
+import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
+import { useMySeller } from '@/lib/seller';
 import { supabase } from '@/integrations/supabase/client';
 
 function useSignOut() {
@@ -11,28 +12,83 @@ function useSignOut() {
   return async () => { await qc.cancelQueries(); qc.clear(); await supabase.auth.signOut(); navigate({ to: '/auth', replace: true }); };
 }
 
+function useCartCount(userId: string | undefined) {
+  return useQuery({
+    queryKey: ['cart-count', userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { count } = await supabase.from('cart_items').select('id', { count: 'exact', head: true }).eq('user_id', userId!);
+      return count ?? 0;
+    },
+  });
+}
+
 export function SiteHeader() {
   const { user } = useAuth();
   const signOut = useSignOut();
-  return <><header className="border-b border-ink-border bg-ink text-ink-foreground"><div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 md:h-20">
-    <Link to="/" aria-label="Open Markets home" className="flex items-center gap-2 font-display text-xl font-extrabold"><Store className="size-7 text-primary" aria-hidden="true" />Open Markets</Link>
-    <div className="hidden items-center gap-6 text-sm md:flex">
-      <Link to="/search" search={{ q: '', category: '' }} className="flex items-center gap-2"><Search className="size-4" />Explore</Link>
-      {user ? <Button variant="inkGhost" onClick={signOut}><LogOut className="size-4" />Sign out</Button> : <Link to="/auth" className="flex items-center gap-2"><UserRound className="size-4" />Sign in</Link>}
-      <Button asChild><Link to="/sell">Seller centre<ArrowUpRight /></Link></Button>
-    </div>
-    <div className="md:hidden">{user ? <Button variant="inkGhost" size="icon" aria-label="Sign out" onClick={signOut}><LogOut /></Button> : <Button asChild variant="inkGhost" size="sm"><Link to="/auth">Sign in</Link></Button>}</div>
-  </div></header>
-  <nav aria-label="Marketplace" className="border-b bg-card"><div className="mx-auto flex h-12 max-w-6xl items-center gap-7 px-5 text-xs font-semibold"><Link to="/search" search={{ q: '', category: '' }} className="flex h-full items-center border-b-2 border-primary">Products</Link><Link to="/services" className="flex items-center gap-2 text-muted-foreground">Services<span className="text-[9px] font-medium">COMING NEXT</span></Link><span className="ml-auto hidden text-xs font-normal text-muted-foreground sm:block">Find your next project essential.</span></div></nav></>;
+  const [open, setOpen] = useState(false);
+  const { data: seller } = useMySeller(user?.id);
+  const close = () => setOpen(false);
+  return (
+    <>
+      <header className="sticky top-0 z-40 border-b border-ink-border bg-ink text-ink-foreground">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+          <Link to="/" search={{ category: '' }} aria-label="Open Markets home" className="font-display text-lg font-extrabold tracking-wide">
+            OPEN <span className="text-primary">MARKETS</span>
+          </Link>
+          <div className="flex items-center gap-1">
+            <Link to="/profile" aria-label="Notifications" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
+              <Bell className="size-5" />
+            </Link>
+            <button type="button" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
+              <Menu className="size-6" />
+            </button>
+          </div>
+        </div>
+      </header>
+      {open && (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
+          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/70" onClick={close} />
+          <div className="absolute right-0 top-0 flex h-full w-72 flex-col gap-1 border-l border-ink-border bg-ink p-5 text-ink-foreground">
+            <div className="mb-4 flex items-center justify-between">
+              <span className="font-display text-base font-extrabold">OPEN <span className="text-primary">MARKETS</span></span>
+              <button type="button" aria-label="Close menu" onClick={close} className="grid size-9 place-items-center rounded-full hover:text-primary"><X className="size-5" /></button>
+            </div>
+            {seller?.store && <Link to="/s/$slug" params={{ slug: seller.store.slug }} onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Store className="size-5 text-primary" />My Showroom</Link>}
+            <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{seller ? 'Seller centre' : 'Become a seller'}</Link>
+            <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Heart className="size-5 text-primary" />Saved Items</Link>
+            <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Settings className="size-5 text-primary" />Settings</Link>
+            <Link to="/admin" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><ShieldCheck className="size-5 text-primary" />Command Center<span className="text-[9px] font-medium text-ink-muted">ADMIN ONLY</span></Link>
+            <div className="mt-auto">
+              {user ? (
+                <button type="button" onClick={() => { close(); void signOut(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><LogOut className="size-5 text-primary" />Sign out</button>
+              ) : (
+                <Link to="/auth" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Sign in</Link>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 export function BottomNav() {
   const { user } = useAuth();
-  const item = 'flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-semibold text-ink-muted [&.active]:text-gold';
-  return <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-ink-border bg-ink md:hidden">
-    <Link to="/" className={item} activeOptions={{ exact: true }}><Home className="size-5" />Home</Link>
-    <Link to="/search" search={{ q: '', category: '' }} className={item}><Search className="size-5" />Explore</Link>
-    <Link to="/sell" className={item}><Store className="size-5" />Sell</Link>
-    <Link to="/auth" className={item}><UserRound className="size-5" />{user ? 'Account' : 'Sign in'}</Link>
-  </nav>;
+  const { data: cartCount } = useCartCount(user?.id);
+  const item = 'flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold text-ink-muted [&.active]:text-primary';
+  return (
+    <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-ink-border bg-ink pb-[env(safe-area-inset-bottom)]">
+      <Link to="/" search={{ category: '' }} className={item} activeOptions={{ exact: true }}><Home className="size-5" />Feed</Link>
+      <Link to="/search" search={{ q: '', category: '', scope: 'all' }} className={item}><Search className="size-5" />Search</Link>
+      <Link to="/sell" aria-label="Create" className="flex flex-1 flex-col items-center">
+        <span className="-mt-5 grid size-12 place-items-center rounded-full bg-primary text-primary-foreground shadow-glow"><Plus className="size-6" /></span>
+        <span className="py-1 text-[10px] font-semibold text-ink-muted">Create</span>
+      </Link>
+      <Link to="/cart" className={item} aria-label={cartCount ? `Cart, ${cartCount} items` : 'Cart'}>
+        <span className="relative"><ShoppingCart className="size-5" />{!!cartCount && <span className="absolute -right-2 -top-1.5 grid min size-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 text-[9px] font-bold text-primary-foreground">{cartCount}</span>}</span>Cart
+      </Link>
+      <Link to="/profile" className={item}><UserRound className="size-5" />Profile</Link>
+    </nav>
+  );
 }

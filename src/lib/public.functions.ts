@@ -133,6 +133,23 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     return { store, seller, items };
   });
 
+export const searchSellersFn = createServerFn({ method: "GET" })
+  .inputValidator((i: { q: string }) => i)
+  .handler(async ({ data }) => {
+    const sb = await db();
+    let q = sb
+      .from("storefronts")
+      .select("display_name,slug,tagline,city,state,seller:sellers!inner(status)")
+      .eq("seller.status", "active")
+      .order("display_name")
+      .limit(20);
+    const term = data.q.trim();
+    if (term) q = q.ilike("display_name", `%${term.replace(/[%_]/g, "")}%`);
+    const { data: rows, error } = await q;
+    if (error) throw new Error(error.message);
+    return (rows ?? []).map((r: any) => ({ display_name: r.display_name, slug: r.slug, tagline: r.tagline, city: r.city, state: r.state }));
+  });
+
 export const getRequestOrigin = createServerFn({ method: "GET" }).handler(() => {
   const req = getRequest();
   const url = new URL(req.url);

@@ -1,9 +1,120 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
-import { MarketSearch } from '@/components/MarketSearch';
 import { ListingCard } from '@/components/ListingCard';
-import { searchListingsFn } from '@/lib/public.functions';
+import { CategoryCarousel } from '@/components/CategoryCarousel';
+import { searchListingsFn, getTaxonomyFn, searchSellersFn } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
-const searchQuery = (q:string,category:string) => queryOptions({queryKey:['public-search',q,category],queryFn:()=>searchListingsFn({data:{q,category}})});
-export const Route=createFileRoute('/search')({validateSearch:(s:Record<string,unknown>)=>({q:typeof s['q']==='string'?s['q']:'',category:typeof s['category']==='string'?s['category']:''}),loaderDeps:({search})=>search,loader:({context,deps})=>context.queryClient.ensureQueryData(searchQuery(deps.q,deps.category)),head:()=>pageHead('Explore products','Discover published products from Open Markets sellers worldwide.'),errorComponent:()=> <p role="alert" className="p-10">Search could not load.</p>,notFoundComponent:()=> <p>Search unavailable.</p>,component:SearchPage});
-function SearchPage(){const {q,category}=Route.useSearch();const {data}=useSuspenseQuery(searchQuery(q,category));return <main className="mx-auto min-h-[70vh] max-w-6xl px-5 py-10"><Link to="/">Home</Link><h1 className="my-6 text-3xl font-bold">Find the right materials.</h1><MarketSearch key={q} initial={q}/><p className="my-6 text-sm text-muted-foreground">{data.total} published products</p><div className="grid grid-cols-2 gap-4 md:grid-cols-4">{data.rows.map(l=><ListingCard key={l.slug} l={l}/>)}</div>{!data.rows.length && <p className="py-12">No published products match this search.</p>}</main>;}
+import { Search } from 'lucide-react';
+import { useState } from 'react';
+
+type Scope = 'all' | 'products' | 'services' | 'sellers';
+const SCOPES: { id: Scope; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'products', label: 'Products' },
+  { id: 'services', label: 'Services' },
+  { id: 'sellers', label: 'Sellers' },
+];
+
+const searchQuery = (q: string, category: string, scope: Scope) => queryOptions({
+  queryKey: ['public-search', q, category, scope],
+  queryFn: () => searchListingsFn({ data: { q, category, ...(scope === 'services' ? { kind: 'service' as const } : scope === 'products' ? { kind: 'product' as const } : {}) } }),
+});
+const sellersQuery = (q: string) => queryOptions({ queryKey: ['public-sellers', q], queryFn: () => searchSellersFn({ data: { q } }) });
+const taxonomyQuery = queryOptions({ queryKey: ['taxonomy'], queryFn: () => getTaxonomyFn(), staleTime: 5 * 60_000 });
+
+export const Route = createFileRoute('/search')({
+  validateSearch: (s: Record<string, unknown>) => ({
+    q: typeof s['q'] === 'string' ? s['q'] : '',
+    category: typeof s['category'] === 'string' ? s['category'] : '',
+    scope: (['all', 'products', 'services', 'sellers'] as const).includes(s['scope'] as Scope) ? (s['scope'] as Scope) : 'all',
+  }),
+  loaderDeps: ({ search }) => search,
+  loader: ({ context, deps }) => Promise.all([
+    context.queryClient.ensureQueryData(searchQuery(deps.q, deps.category, deps.scope)),
+    context.queryClient.ensureQueryData(taxonomyQuery),
+    deps.scope === 'sellers' || deps.scope === 'all' ? context.queryClient.ensureQueryData(sellersQuery(deps.q)) : Promise.resolve(),
+  ]),
+  head: () => pageHead('Search', 'Search products, services and sellers on Open Markets.'),
+  errorComponent: () => <p role="alert" className="p-10">Search could not load.</p>,
+  notFoundComponent: () => <p>Search unavailable.</p>,
+  component: SearchPage,
+});
+
+function SearchPage() {
+  const { q, category, scope } = Route.useSearch();
+  const navigate = useNavigate({ from: '/search' });
+  const [draft, setDraft] = useState(q);
+  const { data } = useSuspenseQuery(searchQuery(q, category, scope));
+  const { data: tax } = useSuspenseQuery(taxonomyQuery);
+  const showSellers = scope === 'sellers' || (scope === 'all' && q);
+  const productCats = tax.categories.filter(c => tax.niches.some(n => n.id === c.niche_id && n.mode === 'product')).map(c => ({ name: c.name, slug: c.slug }));
+  const set = (patch: Partial<{ q: string; category: string; scope: Scope }>) => navigate({ search: (prev) => ({ ...prev, ...patch }) });
+
+  return (
+    <main className="mx-auto min-h-[70vh] max-w-6xl px-4 pb-10">
+      <form
+        className="py-3"
+        role="search"
+        onSubmit={(e) => { e.preventDefault(); set({ q: draft.trim() }); }}
+      >
+        <div className="flex items-center gap-2 rounded-full border bg-card px-4 py-2.5">
+          <Search className="size-4 shrink-0 text-muted-foreground" />
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Search products, services, or sellers..."
+            aria-label="Search"
+            className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          />
+        </div>
+      </form>
+      <div className="flex gap-2 overflow-x-auto pb-2" role="tablist" aria-label="Search scope">
+        {SCOPES.map(s => (
+          <button
+            key={s.id}
+            role="tab"
+            aria-selected={scope === s.id}
+            onClick={() => set({ scope: s.id })}
+            className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold ${scope === s.id ? 'bg-primary text-primary-foreground' : 'bg-card text-muted-foreground'}`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      <CategoryCarousel
+        items={productCats}
+        direction="right"
+        selected={category}
+        makeLink={(slug) => ({ to: '/search', search: { q, category: slug === category ? '' : slug, scope } })}
+        label="Product categories"
+      />
+      <p className="my-3 text-xs text-muted-foreground" aria-live="polite">{data.total} result{data.total === 1 ? '' : 's'}</p>
+      {scope !== 'sellers' && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {data.rows.map(l => <ListingCard key={l.slug} l={l} />)}
+        </div>
+      )}
+      {scope !== 'sellers' && !data.rows.length && <p className="py-12 text-center text-sm text-muted-foreground">No published results match this search.</p>}
+      {showSellers && <SellerResults q={q} />}
+    </main>
+  );
+}
+
+function SellerResults({ q }: { q: string }) {
+  const { data } = useSuspenseQuery(sellersQuery(q));
+  if (!data.length) return <p className="py-8 text-center text-sm text-muted-foreground">No sellers match this search.</p>;
+  return (
+    <section aria-label="Sellers" className="mt-6 space-y-2">
+      <h2 className="text-sm font-bold">Sellers</h2>
+      {data.map(s => (
+        <Link key={s.slug} to="/s/$slug" params={{ slug: s.slug }} className="flex items-center gap-3 rounded-lg border bg-card p-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary font-display text-sm font-bold text-primary">{s.display_name.slice(0, 2).toUpperCase()}</span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold">{s.display_name}</span>
+            <span className="block truncate text-xs text-muted-foreground">{[s.city, s.state].filter(Boolean).join(', ') || s.tagline || 'Open Markets seller'}</span>
+          </span>
+        </Link>
+      ))}
+    </section>
+  );
+}
