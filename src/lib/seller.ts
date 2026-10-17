@@ -74,5 +74,5 @@ export async function uploadMedia(o: { target: { kind: 'listing' | 'service' | '
   return fin;
 }
 export async function uploadListingPhoto(o: { sellerId: string; listingId: string; file: File; role: ProductMediaRole; position: number; onProgress?: (pct: number) => void }) {
-  return uploadMedia({ target: { kind:'listing', id:o.listingId }, file:o.file, role:o.role, position:o.position, onProgress:o.onProgress });
+  return uploadMedia({ target: { kind:'listing', id:o.listingId }, file:o.file, role:o.role, position:o.position, ...(o.onProgress ? {onProgress:o.onProgress} : {}) });
 }

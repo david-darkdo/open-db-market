@@ -24,7 +24,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
     e.preventDefault(); setBusy(true); setError(''); const f = new FormData(e.currentTarget);
     try {
       const phone = normalizeInternationalPhone(String(f.get('phone') ?? '')); if (!phone) throw new Error('Enter a WhatsApp number with + and the country calling code.');
-      const r = await supabase.rpc('update_showroom_profile', { p_seller: sellerId, p_name: String(f.get('name') ?? ''), p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone, p_country: loc.country, p_city: loc.city || undefined });
+      const r = await supabase.rpc('update_showroom_profile', { p_seller: sellerId, p_name: String(f.get('name') ?? ''), p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone, p_country: loc.country, ...(loc.city ? { p_city: loc.city } : {}) });
       if (r.error) throw r.error;
       await Promise.all([qc.invalidateQueries({ queryKey: ['showroom', slug] }), qc.invalidateQueries({ queryKey: ['my-seller'] }), qc.invalidateQueries({ queryKey: ['owner-profile'] })]); onDone();
     } catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); }

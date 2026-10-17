@@ -80,7 +80,7 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     if (asset.error) throw new Error('Could not register the uploaded media.');
     // Links are written as the user so ownership RLS and publication guards stay authoritative.
     const link = data.target.kind === 'listing'
-      ? await context.supabase.from('listing_media').insert({ listing_id: data.target.id, media_id: asset.data.id, role: data.role ?? 'gallery', position: data.position })
+      ? await context.supabase.from('listing_media').insert({ listing_id: data.target.id, media_id: asset.data.id, role: data.role === 'primary' || data.role === 'installation' ? data.role : 'gallery', position: data.position })
       : data.target.kind === 'service'
         ? await context.supabase.from('service_media').insert({ service_id: data.target.id, media_id: asset.data.id, position: data.position })
         : data.target.kind === 'showroom'

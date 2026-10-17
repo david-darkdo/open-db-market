@@ -55,7 +55,7 @@ function Showroom() {
       </div>
       {/* Overlapping avatar + identity */}
       <div className="px-4">
-        <div className="-mt-12 mb-3 flex items-end justify-center">
+        <div className="relative z-10 -mt-12 mb-3 flex items-end justify-center">
           <span className="grid size-24 shrink-0 place-items-center overflow-hidden rounded-full border-4 border-background bg-secondary font-display text-2xl font-extrabold text-primary md:size-28">
             {avatar ? <img src={avatar} alt={`${store.display_name} profile photo`} className="h-full w-full object-cover" /> : store.display_name.slice(0, 2).toUpperCase()}
           </span>
