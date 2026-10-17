@@ -59,7 +59,7 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     if (!(await verifyUploadSignature(cfg, r))) return { ok: false as const, code: 'invalid' as const, message: 'Upload could not be verified.' };
     if (!r.public_id.startsWith(`openmarkets/${sellerId}/`) || r.type !== 'authenticated') return { ok: false as const, code: 'invalid' as const, message: 'Upload does not belong to your seller folder.' };
     const expected = resourceTypeForMime(data.mime);
-    const bad = !expected ? 'Unsupported file type.' : validateUploadResult(expected, r);
+    const bad = !expected ? 'Unsupported file type.' : validateUploadResult(expected, r as any);
     if (bad || !expected) return { ok: false as const, code: 'invalid' as const, message: bad ?? 'Unsupported file type.' };
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
     const storage_path = cloudinaryStoragePath(sellerId, r.public_id);
@@ -93,7 +93,7 @@ export const ownerMediaUrls = createServerFn({ method: 'POST' })
     const cfg = readCloudinaryConfig(); if (!cfg) return {} as Record<string, string>;
     const r = await context.supabase.from('media_assets').select('storage_path,cloudinary_public_id,resource_type,delivery_type').in('storage_path', paths);
     const out: Record<string, string> = {};
-    for (const m of r.data ?? []) out[m.storage_path] = await signedDeliveryUrl(cfg, { publicId: m.cloudinary_public_id, resourceType: m.resource_type, size: data.size, deliveryType: m.delivery_type });
+    for (const m of (r.data ?? []) as any[]) if (m.cloudinary_public_id && m.resource_type) out[m.storage_path] = await signedDeliveryUrl(cfg, { publicId: m.cloudinary_public_id, resourceType: m.resource_type, size: data.size, deliveryType: m.delivery_type });
     return out;
   });
 
@@ -104,15 +104,16 @@ export const deleteUnreferencedMedia = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) => {
     const a = await context.supabase.from('media_assets').select('id,seller_id,provider,cloudinary_public_id,resource_type,delivery_type').eq('id', data.mediaId).maybeSingle();
     if (a.error || !a.data) return { ok: false as const, message: 'Media not found.' };
-    await ownedSeller(context).then(id => { if (id !== a.data.seller_id) throw new Error('You can only delete your own media.'); });
+    const asset = a.data;
+    await ownedSeller(context).then(id => { if (id !== asset.seller_id) throw new Error('You can only delete your own media.'); });
     const refs = await context.supabase.rpc('media_reference_count', { _media: data.mediaId });
     if (refs.error || !referenceAwareDeleteAllowed(Number(refs.data))) return { ok: false as const, message: 'This media is still in use and was not deleted.' };
     const del = await context.supabase.from('media_assets').delete().eq('id', data.mediaId);
     if (del.error) return { ok: false as const, message: del.error.message };
-    if (a.data.provider === 'cloudinary') {
+    if (asset.provider === 'cloudinary' && asset.cloudinary_public_id && asset.resource_type) {
       const { readCloudinaryConfig, destroyAsset } = await import('@/lib/cloudinary.server');
       const cfg = readCloudinaryConfig();
-      if (cfg) await destroyAsset(cfg, { publicId: a.data.cloudinary_public_id, resourceType: a.data.resource_type, deliveryType: a.data.delivery_type }).catch(() => console.error('Cloudinary destroy failed for an unreferenced asset'));
+      if (cfg) await destroyAsset(cfg, { publicId: asset.cloudinary_public_id, resourceType: asset.resource_type as ResourceType, deliveryType: asset.delivery_type }).catch(() => console.error('Cloudinary destroy failed for an unreferenced asset'));
     }
     return { ok: true as const };
   });
