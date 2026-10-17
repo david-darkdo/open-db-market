@@ -14,6 +14,51 @@ export type Database = {
   }
   public: {
     Tables: {
+      addresses: {
+        Row: {
+          address_line_1: string
+          address_line_2: string | null
+          city_id: string
+          created_at: string
+          id: string
+          postal_code: string | null
+          user_id: string
+        }
+        Insert: {
+          address_line_1: string
+          address_line_2?: string | null
+          city_id: string
+          created_at?: string
+          id?: string
+          postal_code?: string | null
+          user_id: string
+        }
+        Update: {
+          address_line_1?: string
+          address_line_2?: string | null
+          city_id?: string
+          created_at?: string
+          id?: string
+          postal_code?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "addresses_city_id_fkey"
+            columns: ["city_id"]
+            isOneToOne: false
+            referencedRelation: "cities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "addresses_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       attribute_definitions: {
         Row: {
           category_id: string
@@ -196,6 +241,32 @@ export type Database = {
           },
         ]
       }
+      cities: {
+        Row: {
+          id: string
+          name: string
+          region_id: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          region_id: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          region_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cities_region_id_fkey"
+            columns: ["region_id"]
+            isOneToOne: false
+            referencedRelation: "regions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       countries: {
         Row: {
           code: string
@@ -334,9 +405,11 @@ export type Database = {
           currency_code: string
           description: string
           family_id: string | null
+          fulfilment_note: string | null
           id: string
           is_starting_price: boolean
           kind: Database["public"]["Enums"]["seller_mode"]
+          location_city_id: string | null
           moderation_note: string | null
           origin_country: string | null
           price_ngn: number | null
@@ -362,9 +435,11 @@ export type Database = {
           currency_code?: string
           description?: string
           family_id?: string | null
+          fulfilment_note?: string | null
           id?: string
           is_starting_price?: boolean
           kind?: Database["public"]["Enums"]["seller_mode"]
+          location_city_id?: string | null
           moderation_note?: string | null
           origin_country?: string | null
           price_ngn?: number | null
@@ -390,9 +465,11 @@ export type Database = {
           currency_code?: string
           description?: string
           family_id?: string | null
+          fulfilment_note?: string | null
           id?: string
           is_starting_price?: boolean
           kind?: Database["public"]["Enums"]["seller_mode"]
+          location_city_id?: string | null
           moderation_note?: string | null
           origin_country?: string | null
           price_ngn?: number | null
@@ -430,6 +507,13 @@ export type Database = {
             columns: ["family_id"]
             isOneToOne: false
             referencedRelation: "product_families"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listings_location_city_id_fkey"
+            columns: ["location_city_id"]
+            isOneToOne: false
+            referencedRelation: "cities"
             referencedColumns: ["id"]
           },
           {
@@ -686,6 +770,7 @@ export type Database = {
           id: string
           locale: string
           phone: string | null
+          timezone: string
           updated_at: string
         }
         Insert: {
@@ -694,6 +779,7 @@ export type Database = {
           id: string
           locale?: string
           phone?: string | null
+          timezone?: string
           updated_at?: string
         }
         Update: {
@@ -702,9 +788,39 @@ export type Database = {
           id?: string
           locale?: string
           phone?: string | null
+          timezone?: string
           updated_at?: string
         }
         Relationships: []
+      }
+      regions: {
+        Row: {
+          code: string
+          country_code: string
+          id: string
+          name: string
+        }
+        Insert: {
+          code: string
+          country_code: string
+          id?: string
+          name: string
+        }
+        Update: {
+          code?: string
+          country_code?: string
+          id?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "regions_country_code_fkey"
+            columns: ["country_code"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+        ]
       }
       saved_items: {
         Row: {
@@ -758,7 +874,9 @@ export type Database = {
       }
       seller_subscriptions: {
         Row: {
+          change_reason: string | null
           created_at: string
+          ended_at: string | null
           expires_at: string | null
           id: string
           plan_id: string
@@ -767,7 +885,9 @@ export type Database = {
           status: Database["public"]["Enums"]["subscription_status"]
         }
         Insert: {
+          change_reason?: string | null
           created_at?: string
+          ended_at?: string | null
           expires_at?: string | null
           id?: string
           plan_id: string
@@ -776,7 +896,9 @@ export type Database = {
           status?: Database["public"]["Enums"]["subscription_status"]
         }
         Update: {
+          change_reason?: string | null
           created_at?: string
+          ended_at?: string | null
           expires_at?: string | null
           id?: string
           plan_id?: string
@@ -1051,6 +1173,7 @@ export type Database = {
         Row: {
           bio: string | null
           city: string | null
+          city_id: string | null
           country_code: string
           created_at: string
           display_name: string
@@ -1066,6 +1189,7 @@ export type Database = {
         Insert: {
           bio?: string | null
           city?: string | null
+          city_id?: string | null
           country_code?: string
           created_at?: string
           display_name: string
@@ -1081,6 +1205,7 @@ export type Database = {
         Update: {
           bio?: string | null
           city?: string | null
+          city_id?: string | null
           country_code?: string
           created_at?: string
           display_name?: string
@@ -1094,6 +1219,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "storefronts_city_id_fkey"
+            columns: ["city_id"]
+            isOneToOne: false
+            referencedRelation: "cities"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "storefronts_country_code_fkey"
             columns: ["country_code"]
@@ -1151,6 +1283,58 @@ export type Database = {
           },
         ]
       }
+      subscription_history: {
+        Row: {
+          actor_id: string
+          created_at: string
+          from_status: Database["public"]["Enums"]["subscription_status"] | null
+          id: string
+          reason: string
+          seller_id: string
+          subscription_id: string
+          to_status: Database["public"]["Enums"]["subscription_status"]
+        }
+        Insert: {
+          actor_id: string
+          created_at?: string
+          from_status?:
+            | Database["public"]["Enums"]["subscription_status"]
+            | null
+          id?: string
+          reason: string
+          seller_id: string
+          subscription_id: string
+          to_status: Database["public"]["Enums"]["subscription_status"]
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          from_status?:
+            | Database["public"]["Enums"]["subscription_status"]
+            | null
+          id?: string
+          reason?: string
+          seller_id?: string
+          subscription_id?: string
+          to_status?: Database["public"]["Enums"]["subscription_status"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subscription_history_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "sellers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subscription_history_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "seller_subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           created_at: string
@@ -1172,6 +1356,51 @@ export type Database = {
         }
         Relationships: []
       }
+      verification_history: {
+        Row: {
+          created_at: string
+          decision: string
+          id: string
+          reason: string
+          request_id: string
+          reviewer_id: string
+          seller_id: string
+        }
+        Insert: {
+          created_at?: string
+          decision: string
+          id?: string
+          reason: string
+          request_id: string
+          reviewer_id: string
+          seller_id: string
+        }
+        Update: {
+          created_at?: string
+          decision?: string
+          id?: string
+          reason?: string
+          request_id?: string
+          reviewer_id?: string
+          seller_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "verification_history_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "verification_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "verification_history_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "sellers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       verification_requests: {
         Row: {
           created_at: string
@@ -1182,6 +1411,7 @@ export type Database = {
           reviewed_by: string | null
           seller_id: string
           status: Database["public"]["Enums"]["verification_status"]
+          workflow_state: string
         }
         Insert: {
           created_at?: string
@@ -1192,6 +1422,7 @@ export type Database = {
           reviewed_by?: string | null
           seller_id: string
           status?: Database["public"]["Enums"]["verification_status"]
+          workflow_state?: string
         }
         Update: {
           created_at?: string
@@ -1202,6 +1433,7 @@ export type Database = {
           reviewed_by?: string | null
           seller_id?: string
           status?: Database["public"]["Enums"]["verification_status"]
+          workflow_state?: string
         }
         Relationships: [
           {
@@ -1218,6 +1450,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_subscription_change: {
+        Args: {
+          p_cancel?: string
+          p_expires: string
+          p_plan: string
+          p_reason: string
+          p_seller: string
+        }
+        Returns: string
+      }
       create_seller_identity: {
         Args: {
           p_bio?: string
@@ -1257,6 +1499,10 @@ export type Database = {
       }
       owns_listing: { Args: { _listing: string }; Returns: boolean }
       owns_seller: { Args: { _seller: string }; Returns: boolean }
+      review_verification: {
+        Args: { p_decision: string; p_reason: string; p_request: string }
+        Returns: undefined
+      }
       search_listings: {
         Args: {
           p_category?: string
