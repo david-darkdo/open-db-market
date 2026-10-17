@@ -22,3 +22,6 @@
 - Legacy dbm migration names, price_ngn RPC output, and infrastructure identifiers remain compatibility exceptions, never product branding.
 - Published listings are protected by the published_listing_integrity trigger: primary image and required attributes cannot be deleted while published.
 - Media binaries go through the single server-only Cloudinary adapter (src/lib/cloudinary.server.ts) and media.functions.ts; Cloudinary rows are registered only by the server after signature verification, legacy storage rows stay readable, so clients cannot forge assets.
+
+- Product location_country is independent of origin_country and ships_to; structured cities derive location names and country to avoid origin/location confusion.
+- Unified directory search reads separate services and storefronts through RLS; products retain the indexed search_listings contract for compatibility.
