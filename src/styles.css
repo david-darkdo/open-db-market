@@ -107,6 +107,12 @@
 
 .market-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--ink), color-mix(in oklab, var(--ink) 75%, transparent) 40%, color-mix(in oklab, var(--ink) 8%, transparent)); }
 @media (max-width: 640px) { .market-hero::after { background: color-mix(in oklab, var(--ink) 72%, transparent); } }
+
+/* Seamless category carousels: products scroll right, services scroll left. */
+@keyframes marquee-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.marquee-track { animation: marquee-scroll 36s linear infinite; animation-direction: var(--marquee-dir, normal); will-change: transform; }
+.marquee:hover .marquee-track, .marquee:focus-within .marquee-track, .marquee:active .marquee-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .marquee-track { animation: none; } .marquee { overflow-x: auto; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; } }
 
 @utility bg-brand { background-image: var(--gradient-brand); }
