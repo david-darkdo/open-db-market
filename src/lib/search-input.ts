@@ -10,6 +10,7 @@ export type SearchInput = {
   min?: number;
   max?: number;
   page?: number;
+  kind?: "product" | "service";
 };
 
 /** Omitted filters use the SQL function's DEFAULT NULL, never undefined. */

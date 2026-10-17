@@ -47,7 +47,6 @@ function SearchPage() {
   const { data } = useSuspenseQuery(searchQuery(q, category, scope));
   const { data: tax } = useSuspenseQuery(taxonomyQuery);
   const showSellers = scope === 'sellers' || (scope === 'all' && q);
-  const sellers = useSuspenseQuery({ ...sellersQuery(q), enabled: false });
   const productCats = tax.categories.filter(c => tax.niches.some(n => n.id === c.niche_id && n.mode === 'product')).map(c => ({ name: c.name, slug: c.slug }));
   const set = (patch: Partial<{ q: string; category: string; scope: Scope }>) => navigate({ search: (prev) => ({ ...prev, ...patch }) });
 
