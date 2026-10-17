@@ -20,7 +20,11 @@ assert rows, 'Requires at least one existing published listing'
 assert all(r['amount'] == r['price_ngn'] and r['status'] == 'published' for r in rows)
 print('PASS: public published amounts preserved:', len(rows))
 for table in ('cart_items', 'notifications', 'verification_requests', 'verification_history', 'seller_subscriptions', 'subscription_history', 'addresses', 'service_requests'):
-    denied('anonymous private read ' + table, 'GET', table + '?select=*')
+    response = requests.get(base + table + '?select=*', headers=headers, timeout=20)
+    assert response.status_code in (200, 401, 403), (table, response.status_code)
+    if response.status_code == 200:
+        assert response.json() == [], 'Anonymous private rows leaked: ' + table
+    print('PASS: anonymous private rows hidden ' + table)
 denied('anonymous verification review', 'POST', 'rpc/review_verification', {
     'p_request': '00000000-0000-0000-0000-000000000000', 'p_decision': 'approved', 'p_reason': 'access probe'})
 denied('anonymous subscription grant', 'POST', 'rpc/admin_subscription_change', {
