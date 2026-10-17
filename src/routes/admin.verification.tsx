@@ -15,7 +15,7 @@ export const Route = createFileRoute('/admin/verification')({
 });
 
 function VerificationPage() {
-  const [state, setState] = useState('submitted'); const [page, setPage] = useState(0);
+  const [state, setState] = useState('pending'); const [page, setPage] = useState(0);
   const { data, error } = useQuery({
     queryKey: ['admin-verification', state, page], placeholderData: keepPreviousData,
     queryFn: async () => {
@@ -29,7 +29,7 @@ function VerificationPage() {
     <main>
       <AdminHeader title="Verification Management" description="Approve, reject or request changes. Decisions are written to immutable verification history and notify the seller." />
       <select aria-label="Workflow state" className={`${adminSelect} mb-4`} value={state} onChange={e => { setState(e.target.value); setPage(0); }}>
-        <option value="">All</option><option value="submitted">Submitted</option><option value="changes_requested">Changes requested</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
+        <option value="">All</option><option value="pending">Pending</option><option value="changes_requested">Changes requested</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
       </select>
       {error && <p role="alert" className="text-sm text-destructive">{parseDbError(error).message}</p>}
       <ul className="divide-y rounded-xl border bg-card">
