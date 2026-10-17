@@ -1,3 +1,14 @@
+const CURRENCY_SYMBOLS: Record<string, string> = { NGN: "₦", CNY: "¥", USD: "$", EUR: "€", GBP: "£", GHS: "₵", KES: "KSh" };
+
+/** Currency-aware money display. ISO 4217 code required; never assumes one currency. */
+export function formatMoney(value: number | string | null | undefined, currency: string): string {
+  if (value === null || value === undefined || value === "") return "Price on request";
+  const n = typeof value === "string" ? Number(value) : value;
+  if (!Number.isFinite(n)) return "Price on request";
+  const symbol = CURRENCY_SYMBOLS[currency] ?? currency + " ";
+  return symbol + n.toLocaleString("en", { maximumFractionDigits: 2 });
+}
+
 export function formatNaira(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "Price on request";
   const n = typeof value === "string" ? Number(value) : value;
