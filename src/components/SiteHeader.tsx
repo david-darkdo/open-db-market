@@ -1,8 +1,9 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, Store, UserRound, X } from 'lucide-react';
+import { Bell, Heart, Home, LogOut, Menu, Moon, Plus, Search, Settings, ShieldCheck, ShoppingCart, Store, Sun, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
+import { setTheme, useTheme } from '@/lib/theme';
 import { useMySeller } from '@/lib/seller';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -28,6 +29,7 @@ export function SiteHeader() {
   const signOut = useSignOut();
   const [open, setOpen] = useState(false);
   const { data: seller } = useMySeller(user?.id);
+  const theme = useTheme();
   const close = () => setOpen(false);
   return (
     <>
@@ -59,6 +61,9 @@ export function SiteHeader() {
             <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Heart className="size-5 text-primary" />Saved Items</Link>
             <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Settings className="size-5 text-primary" />Settings</Link>
             <Link to="/admin" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><ShieldCheck className="size-5 text-primary" />Command Center<span className="text-[9px] font-medium text-ink-muted">ADMIN ONLY</span></Link>
+            <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
+              {theme === 'dark' ? <Sun className="size-5 text-primary" /> : <Moon className="size-5 text-primary" />}{theme === 'dark' ? 'Light mode' : 'Dark mode'}
+            </button>
             <div className="mt-auto">
               {user ? (
                 <button type="button" onClick={() => { close(); void signOut(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><LogOut className="size-5 text-primary" />Sign out</button>
