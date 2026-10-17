@@ -1,0 +1,1 @@
+CREATE TRIGGER audit_catalogue_families AFTER INSERT OR UPDATE OR DELETE ON public.catalogue_families FOR EACH ROW EXECUTE FUNCTION public.admin_audit_guard();
