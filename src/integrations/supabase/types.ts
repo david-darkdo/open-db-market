@@ -66,6 +66,8 @@ export type Database = {
           data_type: Database["public"]["Enums"]["attr_type"]
           help_text: string | null
           id: string
+          image_media_id: string | null
+          is_active: boolean
           is_filterable: boolean
           is_required: boolean
           key: string
@@ -84,6 +86,8 @@ export type Database = {
           data_type: Database["public"]["Enums"]["attr_type"]
           help_text?: string | null
           id?: string
+          image_media_id?: string | null
+          is_active?: boolean
           is_filterable?: boolean
           is_required?: boolean
           key: string
@@ -102,6 +106,8 @@ export type Database = {
           data_type?: Database["public"]["Enums"]["attr_type"]
           help_text?: string | null
           id?: string
+          image_media_id?: string | null
+          is_active?: boolean
           is_filterable?: boolean
           is_required?: boolean
           key?: string
@@ -120,6 +126,13 @@ export type Database = {
             columns: ["category_id"]
             isOneToOne: false
             referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attribute_definitions_image_media_id_fkey"
+            columns: ["image_media_id"]
+            isOneToOne: false
+            referencedRelation: "media_assets"
             referencedColumns: ["id"]
           },
           {
@@ -200,10 +213,62 @@ export type Database = {
           },
         ]
       }
+      catalogue_families: {
+        Row: {
+          category_id: string
+          created_at: string
+          id: string
+          is_active: boolean
+          name: string
+          slug: string
+          sort_order: number
+          subcategory_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          category_id: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name: string
+          slug: string
+          sort_order?: number
+          subcategory_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          category_id?: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          slug?: string
+          sort_order?: number
+          subcategory_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "catalogue_families_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "catalogue_families_subcategory_id_fkey"
+            columns: ["subcategory_id"]
+            isOneToOne: false
+            referencedRelation: "subcategories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       categories: {
         Row: {
           created_at: string
           id: string
+          image_media_id: string | null
           is_active: boolean
           name: string
           niche_id: string
@@ -214,6 +279,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          image_media_id?: string | null
           is_active?: boolean
           name: string
           niche_id: string
@@ -224,6 +290,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          image_media_id?: string | null
           is_active?: boolean
           name?: string
           niche_id?: string
@@ -232,6 +299,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "categories_image_media_id_fkey"
+            columns: ["image_media_id"]
+            isOneToOne: false
+            referencedRelation: "media_assets"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "categories_niche_id_fkey"
             columns: ["niche_id"]
@@ -354,6 +428,39 @@ export type Database = {
           },
         ]
       }
+      listing_likes: {
+        Row: {
+          created_at: string
+          listing_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          listing_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          listing_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "listing_likes_listing_id_fkey"
+            columns: ["listing_id"]
+            isOneToOne: false
+            referencedRelation: "listings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "listing_likes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       listing_media: {
         Row: {
           caption: string | null
@@ -399,6 +506,7 @@ export type Database = {
       listings: {
         Row: {
           amount: number | null
+          catalogue_family_id: string | null
           category_id: string
           city: string | null
           created_at: string
@@ -429,6 +537,7 @@ export type Database = {
         }
         Insert: {
           amount?: number | null
+          catalogue_family_id?: string | null
           category_id: string
           city?: string | null
           created_at?: string
@@ -459,6 +568,7 @@ export type Database = {
         }
         Update: {
           amount?: number | null
+          catalogue_family_id?: string | null
           category_id?: string
           city?: string | null
           created_at?: string
@@ -488,6 +598,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "listings_catalogue_family_id_fkey"
+            columns: ["catalogue_family_id"]
+            isOneToOne: false
+            referencedRelation: "catalogue_families"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "listings_category_id_fkey"
             columns: ["category_id"]
@@ -902,6 +1019,39 @@ export type Database = {
         }
         Relationships: []
       }
+      seller_follows: {
+        Row: {
+          created_at: string
+          seller_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          seller_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          seller_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "seller_follows_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "sellers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "seller_follows_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       seller_subscriptions: {
         Row: {
           change_reason: string | null
@@ -1201,10 +1351,12 @@ export type Database = {
       }
       storefronts: {
         Row: {
+          avatar_media_id: string | null
           bio: string | null
           city: string | null
           city_id: string | null
           country_code: string
+          cover_media_id: string | null
           created_at: string
           display_name: string
           id: string
@@ -1217,10 +1369,12 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          avatar_media_id?: string | null
           bio?: string | null
           city?: string | null
           city_id?: string | null
           country_code?: string
+          cover_media_id?: string | null
           created_at?: string
           display_name: string
           id?: string
@@ -1233,10 +1387,12 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          avatar_media_id?: string | null
           bio?: string | null
           city?: string | null
           city_id?: string | null
           country_code?: string
+          cover_media_id?: string | null
           created_at?: string
           display_name?: string
           id?: string
@@ -1250,6 +1406,13 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "storefronts_avatar_media_id_fkey"
+            columns: ["avatar_media_id"]
+            isOneToOne: false
+            referencedRelation: "media_assets"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "storefronts_city_id_fkey"
             columns: ["city_id"]
             isOneToOne: false
@@ -1262,6 +1425,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "countries"
             referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "storefronts_cover_media_id_fkey"
+            columns: ["cover_media_id"]
+            isOneToOne: false
+            referencedRelation: "media_assets"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "storefronts_seller_id_fkey"
@@ -1549,6 +1719,7 @@ export type Database = {
       }
       owns_listing: { Args: { _listing: string }; Returns: boolean }
       owns_seller: { Args: { _seller: string }; Returns: boolean }
+      product_like_count: { Args: { p_listing: string }; Returns: number }
       review_verification: {
         Args: { p_decision: string; p_reason: string; p_request: string }
         Returns: undefined
@@ -1592,7 +1763,19 @@ export type Database = {
         Returns: number
       }
       seller_is_public: { Args: { _seller: string }; Returns: boolean }
+      showroom_follower_count: { Args: { p_seller: string }; Returns: number }
       slugify: { Args: { t: string }; Returns: string }
+      update_showroom_profile: {
+        Args: {
+          p_bio: string
+          p_city?: string
+          p_country: string
+          p_name: string
+          p_seller: string
+          p_whatsapp: string
+        }
+        Returns: undefined
+      }
       write_audit: {
         Args: { _action: string; _details: Json; _entity: string; _id: string }
         Returns: undefined

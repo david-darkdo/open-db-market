@@ -50,6 +50,13 @@
       "when": 1792232332388,
       "tag": "0006_cloudinary_media_metadata",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1792253433371,
+      "tag": "0007_showroom_catalogue_social",
+      "breakpoints": true
     }
   ]
 }
