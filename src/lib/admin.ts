@@ -1,0 +1,48 @@
+import { useQuery } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
+
+/** UI hint only — every admin read/write is enforced by RLS and ADMIN_REQUIRED checks in the database. */
+export function useIsAdmin(userId: string | undefined) {
+  return useQuery({
+    queryKey: ['is-admin', userId],
+    enabled: !!userId,
+    queryFn: async () => { const { data, error } = await supabase.rpc('is_admin'); return !error && data === true; },
+  });
+}
+
+export const ADMIN_NAV = [
+  { to: '/admin', label: 'Overview' },
+  { to: '/admin/product-architecture', label: 'Product Architecture' },
+  { to: '/admin/service-architecture', label: 'Service Architecture' },
+  { to: '/admin/product-listings', label: 'Product Listings' },
+  { to: '/admin/service-listings', label: 'Service Listings' },
+  { to: '/admin/plans', label: 'Subscription Plans' },
+  { to: '/admin/users', label: 'Users & Sellers' },
+  { to: '/admin/verification', label: 'Verification' },
+  { to: '/admin/analytics', label: 'Analytics' },
+  { to: '/admin/audit', label: 'Activity & Audit' },
+  { to: '/admin/settings', label: 'System Settings' },
+] as const;
+
+/** Numeric limits a plan can define; the database rejects unknown keys and enforces these in triggers. */
+export const ENTITLEMENT_KEYS = [
+  { key: 'max_active_listings', label: 'Maximum active products', enforced: true },
+  { key: 'max_images_per_listing', label: 'Images per product', enforced: true },
+  { key: 'max_videos_per_listing', label: 'Videos per product', enforced: true },
+  { key: 'max_active_services', label: 'Maximum active services', enforced: true },
+  { key: 'max_service_images', label: 'Images per service portfolio', enforced: true },
+  { key: 'max_service_videos', label: 'Videos per service portfolio', enforced: true },
+  { key: 'max_families', label: 'Seller product families', enforced: false },
+  { key: 'featured_slots', label: 'Featured discovery slots', enforced: false },
+] as const;
+
+/** On/off feature permissions stored on the plan; read by future feature gates. */
+export const FEATURE_FLAGS = [
+  { key: 'showroom_cover', label: 'Showroom cover image' },
+  { key: 'priority_search', label: 'Priority in search & discovery' },
+  { key: 'verification_badge', label: 'Eligible for verification badge' },
+  { key: 'analytics', label: 'Seller analytics' },
+] as const;
+
+export const PAGE_SIZE = 20;
+export const fmtDate = (d: string | null | undefined) => (d ? new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
