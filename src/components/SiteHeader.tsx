@@ -18,7 +18,7 @@ function useCartCount(userId: string | undefined) {
     queryKey: ['cart-count', userId],
     enabled: !!userId,
     queryFn: async () => {
-      const { count } = await supabase.from('cart_items').select('id', { count: 'exact', head: true }).eq('user_id', userId!);
+      const { count } = await supabase.from('cart_items').select('id', { count: 'exact', head: true }).eq('user_id', userId ?? '');
       return count ?? 0;
     },
   });
@@ -30,6 +30,7 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const { data: seller } = useMySeller(user?.id);
   const theme = useTheme();
+  const { data: admin } = useQuery({ queryKey: ['menu-admin', user?.id], enabled: !!user, queryFn: async () => (await supabase.rpc('is_admin')).data === true });
   const close = () => setOpen(false);
   return (
     <>
@@ -60,7 +61,7 @@ export function SiteHeader() {
             <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{seller ? 'Seller centre' : 'Become a seller'}</Link>
             <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Heart className="size-5 text-primary" />Saved Items</Link>
             <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Settings className="size-5 text-primary" />Settings</Link>
-            <Link to="/admin" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><ShieldCheck className="size-5 text-primary" />Command Center<span className="text-[9px] font-medium text-ink-muted">ADMIN ONLY</span></Link>
+            {admin && <Link to="/admin" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><ShieldCheck className="size-5 text-primary" />Command Center<span className="text-[9px] font-medium text-ink-muted">ADMIN ONLY</span></Link>}
             <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
               {theme === 'dark' ? <Sun className="size-5 text-primary" /> : <Moon className="size-5 text-primary" />}{theme === 'dark' ? 'Light mode' : 'Dark mode'}
             </button>
@@ -86,7 +87,7 @@ export function BottomNav() {
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-ink-border bg-ink pb-[env(safe-area-inset-bottom)]">
       <Link to="/" search={{ category: '' }} className={item} activeOptions={{ exact: true }}><Home className="size-5" />Feed</Link>
       <Link to="/search" search={{ q: '', category: '', niche: '', city: '', scope: 'all' }} className={item}><Search className="size-5" />Search</Link>
-      <Link to="/sell" aria-label="Create" className="flex flex-1 flex-col items-center">
+      <Link to="/create" aria-label="Create" className="flex flex-1 flex-col items-center">
         <span className="-mt-5 grid size-12 place-items-center rounded-full bg-primary text-primary-foreground shadow-glow"><Plus className="size-6" /></span>
         <span className="py-1 text-[10px] font-semibold text-ink-muted">Create</span>
       </Link>

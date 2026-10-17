@@ -1,7 +1,7 @@
 // Client-safe media rules shared by the browser and the server-only Cloudinary adapter.
 // Contains no credentials; the server re-applies every check before associating media.
 
-export type MediaTarget = 'listing' | 'service' | 'showroom';
+export type MediaTarget = 'listing' | 'service' | 'showroom' | 'category' | 'attribute';
 export type ResourceType = 'image' | 'video';
 
 export const MEDIA_LIMITS = {

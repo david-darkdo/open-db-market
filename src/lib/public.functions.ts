@@ -38,7 +38,7 @@ export const getListingFn = createServerFn({ method: "GET" })
     const { data: l } = await sb
       .from("listings")
       .select(
-        "id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,seller_id,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug)",
+        "id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,catalogue_family_id,seller_id,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug)",
       )
       .eq("slug", data.slug)
       .eq("status", "published")
@@ -56,12 +56,12 @@ export const getListingFn = createServerFn({ method: "GET" })
         .order("position"),
       sb.from("sellers").select("id,whatsapp_e164,is_verified,mode").eq("id", l.seller_id).maybeSingle(),
       sb.from("storefronts").select("display_name,slug,city,state,tagline,logo_path").eq("seller_id", l.seller_id).maybeSingle(),
-      l.family_id
+      (l.catalogue_family_id || l.family_id)
         ? sb
             .from("listings")
             .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,listing_media(role,media:media_assets(storage_path))")
             .eq("seller_id", l.seller_id)
-            .eq("family_id", l.family_id)
+            .eq(l.catalogue_family_id ? "catalogue_family_id" : "family_id", l.catalogue_family_id ?? l.family_id ?? "")
             .eq("status", "published")
             .neq("id", l.id)
             .limit(8)
@@ -102,7 +102,7 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     const sb = await db();
     const { data: store } = await sb
       .from("storefronts")
-      .select("display_name,slug,tagline,bio,city,state,logo_path,seller_id,created_at")
+      .select("display_name,slug,tagline,bio,city,state,country_code,city_id,logo_path,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path),seller_id,created_at")
       .eq("slug", data.slug)
       .maybeSingle();
     if (!store) return null;
@@ -130,7 +130,8 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       category: r.category as { name: string; slug: string } | null,
       primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
     }));
-    return { store, seller, items };
+    const followers = await sb.rpc("showroom_follower_count", { p_seller: seller.id });
+    return { store, seller, items, followerCount: Number(followers.data ?? 0) };
   });
 
 export const searchSellersFn = createServerFn({ method: "GET" })

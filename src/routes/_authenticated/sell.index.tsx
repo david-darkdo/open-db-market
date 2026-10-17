@@ -5,12 +5,13 @@ import { useMySeller } from '@/lib/seller';
 import { Button } from '@/components/ui/button';
 import { ProductOnboarding, ProductStudio } from '@/components/ProductSeller';
 import { useQueryClient } from '@tanstack/react-query';
-export const Route = createFileRoute('/_authenticated/sell/')({ head: () => ({ meta: [{ title: 'Seller centre | Open Markets' }, { name: 'description', content: 'Manage your Open Markets showroom.' }, { property: 'og:title', content: 'Seller centre | Open Markets' }, { property: 'og:description', content: 'Manage your Open Markets showroom.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }, { name: 'robots', content: 'noindex' }] }), component: SellerCentre });
+export const Route = createFileRoute('/_authenticated/sell/')({ validateSearch: (s: Record<string, unknown>) => ({ new: s.new === true || s.new === 'true', listing: typeof s.listing === 'string' ? s.listing : '' }), head: () => ({ meta: [{ title: 'Seller centre | Open Markets' }, { name: 'description', content: 'Manage your Open Markets showroom.' }, { property: 'og:title', content: 'Seller centre | Open Markets' }, { property: 'og:description', content: 'Manage your Open Markets showroom.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }, { name: 'robots', content: 'noindex' }] }), component: SellerCentre });
 function SellerCentre() {
+  const intent = Route.useSearch();
   const { user } = useAuth();
   const qc = useQueryClient();
   const { data: seller, isLoading } = useMySeller(user?.id);
   return <main className="mx-auto min-h-[65vh] max-w-6xl px-5 py-16"><Store className="mb-6 size-10 text-primary" /><p className="mb-3 text-xs font-bold uppercase text-muted-foreground">Seller centre</p>
-    {isLoading ? <p>Loading…</p> : seller ? <><h1 className="text-3xl font-bold">{seller.store?.display_name}</h1>{seller.mode === 'product' ? <ProductStudio seller={seller} /> : <p>Service provider studio is not available yet.</p>}</> : <><h1 className="text-3xl font-bold">Seller centre</h1><ProductOnboarding onDone={() => { qc.invalidateQueries({ queryKey: ['my-seller'] }); }} /></>}
+    {isLoading ? <p>Loading…</p> : seller ? <><h1 className="text-3xl font-bold">{seller.store?.display_name}</h1>{seller.mode === 'product' ? <ProductStudio seller={seller} initialNew={intent.new} listingId={intent.listing} /> : <p>Service provider studio is not available yet.</p>}</> : <><h1 className="text-3xl font-bold">Seller centre</h1><ProductOnboarding onDone={() => { qc.invalidateQueries({ queryKey: ['my-seller'] }); }} /></>}
     <Button asChild variant="outline" className="mt-8"><Link to="/search" search={{ q: '', category: '', niche: '', city: '', scope: 'all' }}>Explore products</Link></Button></main>;
 }

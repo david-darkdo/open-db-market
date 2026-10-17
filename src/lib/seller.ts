@@ -23,7 +23,7 @@ export function validateImage(file: { type: string; size: number }): string | nu
 export type MySeller = {
   id: string; mode: 'product' | 'service'; niche_id: string; whatsapp_e164: string; status: string; is_verified: boolean; plan_id: string | null;
   niche: { name: string; slug: string } | null;
-  store: { display_name: string; slug: string; city: string | null; state: string | null; tagline: string | null; identity_type: string } | null;
+  country_code: string; store: { display_name: string; slug: string; city: string | null; state: string | null; city_id: string | null; country_code: string; tagline: string | null; identity_type: string } | null;
 };
 
 export function useMySeller(userId: string | undefined) {
@@ -33,7 +33,7 @@ export function useMySeller(userId: string | undefined) {
     queryFn: async (): Promise<MySeller | null> => {
       const { data, error } = await supabase
         .from('sellers')
-        .select('id,mode,niche_id,whatsapp_e164,status,is_verified,plan_id,niche:niches(name,slug),storefronts(display_name,slug,city,state,tagline,identity_type)')
+        .select('id,mode,niche_id,whatsapp_e164,status,is_verified,plan_id,country_code,niche:niches(name,slug),storefronts(display_name,slug,city,state,city_id,country_code,tagline,identity_type)')
         .eq('owner_id', userId ?? '')
         .maybeSingle();
       if (error) throw error;
@@ -41,27 +41,6 @@ export function useMySeller(userId: string | undefined) {
       const sf = (data as any).storefronts;
       return { ...(data as any), store: Array.isArray(sf) ? sf[0] ?? null : sf ?? null };
     },
-  });
-}
-
-/** Upload with real progress through the storage REST endpoint, scoped by storage RLS to the seller's folder. */
-export async function uploadWithProgress(path: string, file: File, onProgress: (pct: number) => void): Promise<void> {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new Error('Your session expired. Sign in again.');
-  const base = import.meta.env['VITE_SUPABASE_URL'] as string;
-  const key = import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'] as string;
-  await new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${base}/storage/v1/object/${BUCKET}/${path}`);
-    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    xhr.setRequestHeader('apikey', key);
-    xhr.setRequestHeader('x-upsert', 'false');
-    xhr.setRequestHeader('content-type', file.type);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
-    xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new Error(`Upload failed (${xhr.status})`)));
-    xhr.onerror = () => reject(new Error('Network error during upload'));
-    xhr.send(file);
   });
 }
 
@@ -78,27 +57,22 @@ export async function signedUrls(paths: string[]): Promise<Record<string, string
   return out;
 }
 
-/**
- * Uploads one product photo. Cloudinary (signed, private) is used when configured;
- * while setup is pending the existing private storage path keeps working unchanged.
- */
-export async function uploadListingPhoto(o: { sellerId: string; listingId: string; file: File; role: ProductMediaRole; position: number }) {
-  const target = { kind: 'listing' as const, id: o.listingId };
-  const signed = await signMediaUpload({ data: { target, mime: o.file.type, size: o.file.size } });
-  if (signed.ok) {
-    const body = new FormData();
-    Object.entries(signed.fields).forEach(([k, v]) => body.append(k, String(v)));
-    body.append('file', o.file);
-    const res = await fetch(signed.uploadUrl, { method: 'POST', body });
-    if (!res.ok) throw new Error(`Upload failed (${res.status})`);
-    const result = await res.json();
-    const fin = await finalizeMediaUpload({ data: { target, mime: o.file.type, role: o.role, position: o.position, result } });
-    if (!fin.ok) throw new Error(fin.message);
-    return;
-  }
-  // Fail closed: new uploads require Cloudinary. Legacy storage assets stay readable,
-  // but no new binary is written to database storage.
-  throw new Error(signed.code === 'setup_required'
-    ? 'Media uploads are temporarily unavailable while media storage is being configured. Please try again shortly.'
-    : signed.message);
+/** All new uploads use the single signed Cloudinary flow. */
+export async function uploadMedia(o: { target: { kind: 'listing' | 'service' | 'showroom' | 'category' | 'attribute'; id: string }; file: File; role?: 'primary' | 'gallery' | 'installation' | 'avatar' | 'cover'; position?: number; onProgress?: (pct: number) => void }) {
+  const signed = await signMediaUpload({ data: { target: o.target, mime: o.file.type, size: o.file.size } });
+  if (!signed.ok) throw new Error(signed.message);
+  const body = new FormData();
+  Object.entries(signed.fields).forEach(([k,v]) => body.append(k,String(v))); body.append('file',o.file);
+  const result = await new Promise<any>((resolve,reject) => {
+    const xhr = new XMLHttpRequest(); xhr.open('POST', signed.uploadUrl);
+    xhr.upload.onprogress = e => { if(e.lengthComputable) o.onProgress?.(Math.round(e.loaded/e.total*100)); };
+    xhr.onload = () => { if(xhr.status >= 300) { reject(new Error(`Upload failed (${xhr.status})`)); return; } try { resolve(JSON.parse(xhr.responseText)); } catch { reject(new Error('Invalid upload response.')); } };
+    xhr.onerror = () => reject(new Error('Network error during upload.')); xhr.send(body);
+  });
+  const fin = await finalizeMediaUpload({ data: { target: o.target, mime: o.file.type, role: o.role, position: o.position ?? 0, result } });
+  if (!fin.ok) throw new Error(fin.message);
+  return fin;
+}
+export async function uploadListingPhoto(o: { sellerId: string; listingId: string; file: File; role: ProductMediaRole; position: number; onProgress?: (pct: number) => void }) {
+  return uploadMedia({ target: { kind:'listing', id:o.listingId }, file:o.file, role:o.role, position:o.position, onProgress:o.onProgress });
 }
