@@ -96,12 +96,9 @@ export async function uploadListingPhoto(o: { sellerId: string; listingId: strin
     if (!fin.ok) throw new Error(fin.message);
     return;
   }
-  if (signed.code !== 'setup_required') throw new Error(signed.message);
-  const path = `${o.sellerId}/${crypto.randomUUID()}`;
-  const upload = await supabase.storage.from(BUCKET).upload(path, o.file, { contentType: o.file.type });
-  if (upload.error) throw upload.error;
-  const asset = await supabase.from('media_assets').insert({ seller_id: o.sellerId, storage_path: path, kind: 'image', mime_type: o.file.type, size_bytes: o.file.size }).select('id').single();
-  if (asset.error) throw asset.error;
-  const link = await supabase.from('listing_media').insert({ listing_id: o.listingId, media_id: asset.data.id, role: o.role, position: o.position });
-  if (link.error) throw link.error;
+  // Fail closed: new uploads require Cloudinary. Legacy storage assets stay readable,
+  // but no new binary is written to database storage.
+  throw new Error(signed.code === 'setup_required'
+    ? 'Media uploads are temporarily unavailable while media storage is being configured. Please try again shortly.'
+    : signed.message);
 }
