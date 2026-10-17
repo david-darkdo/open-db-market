@@ -6,12 +6,14 @@
 - Admin taxonomy management (niches/categories/subcategories/families/attributes) in Command Center — RLS-enforced
 - Showroom: owner Edit Profile + Add Product, clickable location/niche search links, boxed attributes removed
 - Light/dark mode toggle (dark default, persisted, no flash)
+- Showroom: direct seller Profile/Create navigation, independent avatar/cover uploads, structured profile editor, owner listing menus
+- Catalogue: reusable category/subcategory families, dynamic attributes, admin edits/activation and category/attribute uploads; seed families including kitchen sinks/faucets
+- Cloudinary: real product/avatar/cover uploads and signed public/owner delivery verified; acceptance product published, typo-searched, then archived
+- Discovery/social: fuzzy seller/service directory RPC, separate service search and portfolio display, follow/like relationships and private identity reads
 
 ## Open
-- Showroom milestone: direct Profile/Create navigation, independent avatar/cover, structured profile editing and owner listing menus
-- Catalogue milestone: reusable families, dynamic attributes, working admin edits and taxonomy images
-- Cloudinary real upload/delivery verification — run with current credentials
-- Discovery/social milestone: fuzzy seller/service search, follows and likes with privacy tests
-- Service provider profile + booking UI (backend ready)
+- Structured region/city selection — blocked by absent region/city reference records; no invented locations
+- Second-account follow/like uniqueness and isolation certification — requires a separate approved test identity
+- Service creation/booking UI and real service upload verification — no service seller fixture currently available
 - Admin verification review + plans UI (RPCs live)
 - Legacy listing image placeholder (pre-Cloudinary media)
