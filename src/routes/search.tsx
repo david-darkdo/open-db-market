@@ -110,7 +110,7 @@ function SearchPage() {
       {scope !== 'sellers' && scope !== 'services' && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {data.rows.map(l => <ListingCard key={l.slug} l={l} />)}
-          {data.total > data.rows.length && <MoreResults input={{ q, category, niche, city, ...(scope === 'services' ? { kind: 'service' as const } : { kind: 'product' as const }) }} total={data.total} />}
+          {data.total > data.rows.length && <MoreResults input={{ q, category, niche, city, kind: 'product' as const }} total={data.total} />}
         </div>
       )}
       {scope !== 'sellers' && scope !== 'services' && !data.rows.length && !services.length && <p className="py-12 text-center text-sm text-muted-foreground">No published results match this search.</p>}
