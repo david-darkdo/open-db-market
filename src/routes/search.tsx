@@ -1,6 +1,8 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { ListingCard } from '@/components/ListingCard';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import type { SearchInput } from '@/lib/public.functions';
 import { CategoryCarousel } from '@/components/CategoryCarousel';
 import { searchListingsFn, getTaxonomyFn, searchSellersFn, searchDirectoryFn } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
@@ -108,6 +110,7 @@ function SearchPage() {
       {scope !== 'sellers' && scope !== 'services' && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {data.rows.map(l => <ListingCard key={l.slug} l={l} />)}
+          {data.total > data.rows.length && <MoreResults input={{ q, category, niche, city, ...(scope === 'services' ? { kind: 'service' as const } : { kind: 'product' as const }) }} total={data.total} />}
         </div>
       )}
       {scope !== 'sellers' && scope !== 'services' && !data.rows.length && !services.length && <p className="py-12 text-center text-sm text-muted-foreground">No published results match this search.</p>}
@@ -134,4 +137,19 @@ function SellerResults({ q }: { q: string }) {
       ))}
     </section>
   );
+}
+
+/** Pages 2+ of product results, fetched from the indexed search function on demand. */
+function MoreResults({ input, total }: { input: SearchInput; total: number }) {
+  const q = useInfiniteQuery({
+    queryKey: ['public-search-more', input], initialPageParam: 2, enabled: false,
+    queryFn: ({ pageParam }) => searchListingsFn({ data: { ...input, page: pageParam } }),
+    getNextPageParam: (_l, all) => (24 * (all.length + 1) < total ? all.length + 2 : undefined),
+  });
+  const rows = q.data?.pages.flatMap(p => p.rows) ?? [];
+  const more = !q.data || q.hasNextPage;
+  return <>
+    {rows.map(l => <ListingCard key={l.slug} l={l} />)}
+    {more && <div className="col-span-full py-4 text-center"><Button variant="outline" disabled={q.isFetching} onClick={() => void (q.data ? q.fetchNextPage() : q.refetch())}>{q.isFetching ? 'Loading…' : 'Load more'}</Button></div>}
+  </>;
 }
