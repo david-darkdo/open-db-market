@@ -43,14 +43,15 @@ export const Route = createFileRoute('/search')({
 });
 
 function SearchPage() {
-  const { q, category, scope } = Route.useSearch();
+  const { q, category, scope, niche, city } = Route.useSearch();
   const navigate = useNavigate({ from: '/search' });
   const [draft, setDraft] = useState(q);
-  const { data } = useSuspenseQuery(searchQuery(q, category, scope));
+  const { data } = useSuspenseQuery(searchQuery(q, category, scope, niche, city));
   const { data: tax } = useSuspenseQuery(taxonomyQuery);
   const showSellers = scope === 'sellers' || (scope === 'all' && q);
   const productCats = tax.categories.filter(c => tax.niches.some(n => n.id === c.niche_id && n.mode === 'product')).map(c => ({ name: c.name, slug: c.slug }));
-  const set = (patch: Partial<{ q: string; category: string; scope: Scope }>) => navigate({ search: (prev) => ({ ...prev, ...patch }) });
+  const set = (patch: Partial<{ q: string; category: string; scope: Scope; niche: string; city: string }>) => navigate({ search: (prev) => ({ ...prev, ...patch }) });
+  const activeNiche = tax.niches.find(n => n.slug === niche);
 
   return (
     <main className="mx-auto min-h-[70vh] max-w-6xl px-4 pb-10">
@@ -90,6 +91,12 @@ function SearchPage() {
         makeLink={(slug) => ({ to: '/search', search: { q, category: slug === category ? '' : slug, scope } })}
         label="Product categories"
       />
+      {(activeNiche || city) && (
+        <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+          {activeNiche && <button type="button" onClick={() => set({ niche: '' })} className="rounded-full bg-accent px-3 py-1 font-semibold text-accent-foreground">Niche: {activeNiche.name} ✕</button>}
+          {city && <button type="button" onClick={() => set({ city: '' })} className="rounded-full bg-accent px-3 py-1 font-semibold text-accent-foreground">Location: {city} ✕</button>}
+        </div>
+      )}
       <p className="my-3 text-xs text-muted-foreground" aria-live="polite">{data.total} result{data.total === 1 ? '' : 's'}</p>
       {scope !== 'sellers' && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
