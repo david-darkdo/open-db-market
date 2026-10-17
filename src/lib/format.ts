@@ -30,7 +30,7 @@ export type WaItem = { title: string; quantity: number; url: string; price?: str
 export function whatsappLink(sellerE164: string, sellerName: string, items: WaItem[]): string {
   const phone = sellerE164.replace(/^\+/, "");
   const lines = [
-    `Hello ${sellerName}, I found you on DB MARKET and I'm interested in:`,
+    `Hello ${sellerName}, I found you on Open Markets and I'm interested in:`,
     ...items.map((i, idx) => `${idx + 1}. ${i.title} × ${i.quantity}${i.price ? ` (${i.price})` : ""} — ${i.url}`),
     "Is this available?",
   ];

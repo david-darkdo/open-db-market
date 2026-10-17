@@ -5,7 +5,7 @@ import { useMySeller } from '@/lib/seller';
 import { Button } from '@/components/ui/button';
 import { ProductOnboarding, ProductStudio } from '@/components/ProductSeller';
 import { useQueryClient } from '@tanstack/react-query';
-export const Route = createFileRoute('/_authenticated/sell/')({ head: () => ({ meta: [{ title: 'Seller centre | DB MARKET' }, { name: 'description', content: 'Manage your DB MARKET showroom.' }, { property: 'og:title', content: 'Seller centre | DB MARKET' }, { property: 'og:description', content: 'Manage your DB MARKET showroom.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }, { name: 'robots', content: 'noindex' }] }), component: SellerCentre });
+export const Route = createFileRoute('/_authenticated/sell/')({ head: () => ({ meta: [{ title: 'Seller centre | Open Markets' }, { name: 'description', content: 'Manage your Open Markets showroom.' }, { property: 'og:title', content: 'Seller centre | Open Markets' }, { property: 'og:description', content: 'Manage your Open Markets showroom.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }, { name: 'robots', content: 'noindex' }] }), component: SellerCentre });
 function SellerCentre() {
   const { user } = useAuth();
   const qc = useQueryClient();
