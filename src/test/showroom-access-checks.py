@@ -37,3 +37,13 @@ r = requests.post(base + 'rpc/search_directory', headers=headers,
 assert r.status_code == 200, r.status_code
 assert any('wichtech' in row['title'].lower() for row in r.json()), 'Known seller typo did not match'
 print('PASS live fuzzy seller discovery')
+
+session = os.environ.get('LOVABLE_BROWSER_SUPABASE_SESSION_JSON')
+if session:
+    import json
+    signed_headers = {**headers, 'Authorization': 'Bearer ' + json.loads(session)['access_token']}
+    response = requests.post(base + 'rpc/update_showroom_profile', headers=signed_headers, json={
+        'p_seller': '00000000-0000-0000-0000-000000000000', 'p_name': 'Access probe',
+        'p_bio': '', 'p_whatsapp': '+8613800000000', 'p_country': 'CN'}, timeout=20)
+    assert response.status_code == 403, 'Signed-in non-owner profile call was not denied'
+    print('PASS signed-in non-owner profile editing denied')
