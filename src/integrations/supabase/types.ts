@@ -1724,6 +1724,31 @@ export type Database = {
         Args: { p_decision: string; p_reason: string; p_request: string }
         Returns: undefined
       }
+      search_directory: {
+        Args: {
+          p_category?: string
+          p_city?: string
+          p_kind?: string
+          p_limit?: number
+          p_niche?: string
+          p_offset?: number
+          p_query?: string
+        }
+        Returns: {
+          amount: number
+          city: string
+          currency_code: string
+          description: string
+          id: string
+          kind: string
+          score: number
+          seller_slug: string
+          slug: string
+          state: string
+          title: string
+          total_count: number
+        }[]
+      }
       search_listings: {
         Args: {
           p_category?: string

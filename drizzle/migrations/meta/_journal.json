@@ -57,6 +57,13 @@
       "when": 1792253433371,
       "tag": "0007_showroom_catalogue_social",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1792253700806,
+      "tag": "0008_catalogue_discovery_integrity",
+      "breakpoints": true
     }
   ]
 }
