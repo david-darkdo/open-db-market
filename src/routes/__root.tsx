@@ -81,10 +81,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Open Markets — Global marketplace" },
-      { name: "description", content: "Discover products and independent sellers across borders." },
-      { property: "og:title", content: "Open Markets" },
-      { property: "og:description", content: "Discover products and independent sellers across borders." },
+      { property: "og:site_name", content: "Open Markets" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
