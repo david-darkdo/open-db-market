@@ -1,13 +1,18 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
-import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
+import { queryOptions, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
+import { useState } from 'react';
 import { getShowroomFn } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
 import { ListingCard } from '@/components/ListingCard';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { publicMediaUrl, whatsappLink } from '@/lib/format';
+import { supabase } from '@/integrations/supabase/client';
+import { parseDbError } from '@/lib/db-errors';
 
 const showroomQuery = (slug: string) => queryOptions({
   queryKey: ['showroom', slug],
@@ -28,11 +33,13 @@ function Showroom() {
   const { user } = useAuth();
   const { data: mySeller } = useMySeller(user?.id);
   const isOwner = !!mySeller && mySeller.id === data.seller.id;
+  const [editing, setEditing] = useState(false);
   const store = data.store;
   const seller = data.seller;
-  const niche = (seller as { niche?: { name: string } | null }).niche;
+  const niche = (seller as { niche?: { name: string; slug: string } | null }).niche;
   const cover = data.items.find(i => i.primary_path)?.primary_path;
   const avatar = store.logo_path ? publicMediaUrl(store.logo_path) : null;
+  const location = [store.city, store.state].filter(Boolean).join(', ');
 
   return (
     <main className="mx-auto max-w-4xl pb-24">
