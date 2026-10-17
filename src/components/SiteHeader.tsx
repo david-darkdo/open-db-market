@@ -15,7 +15,7 @@ export function SiteHeader() {
   const { user } = useAuth();
   const signOut = useSignOut();
   return <><header className="border-b border-ink-border bg-ink text-ink-foreground"><div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 md:h-20">
-    <Link to="/" aria-label="DB MARKET home" className="flex items-center gap-2 font-display text-xl font-extrabold"><span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground">DB</span>MARKET<span className="ml-1 hidden border-l border-ink-border pl-3 text-[10px] font-medium text-ink-muted sm:inline">NIGERIA</span></Link>
+    <Link to="/" aria-label="Open Markets home" className="flex items-center gap-2 font-display text-xl font-extrabold"><span className="flex size-9 items-center justify-center rounded-md bg-primary text-primary-foreground">DB</span>MARKET<span className="ml-1 hidden border-l border-ink-border pl-3 text-[10px] font-medium text-ink-muted sm:inline">NIGERIA</span></Link>
     <div className="hidden items-center gap-6 text-sm md:flex">
       <Link to="/search" search={{ q: '', category: '' }} className="flex items-center gap-2"><Search className="size-4" />Explore</Link>
       {user ? <Button variant="inkGhost" onClick={signOut}><LogOut className="size-4" />Sign out</Button> : <Link to="/auth" className="flex items-center gap-2"><UserRound className="size-4" />Sign in</Link>}

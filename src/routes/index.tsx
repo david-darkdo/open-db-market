@@ -8,7 +8,7 @@ import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { searchListingsFn } from '@/lib/public.functions';
 import hero from '@/assets/home.jpg.asset.json';
 const feedQuery = queryOptions({ queryKey: ['public-feed'], queryFn: () => searchListingsFn({data:{}}) });
-export const Route = createFileRoute('/')({ loader: ({context}) => context.queryClient.ensureQueryData(feedQuery), errorComponent: () => <p role="alert" className="p-10">Products could not load.</p>, notFoundComponent: () => <p>Page not found.</p>, head: () => pageHead('Materials. Makers. Possibilities.', 'Discover building materials and explore local showrooms on DB MARKET, Nigeria’s marketplace preview.'), component: Home });
+export const Route = createFileRoute('/')({ loader: ({context}) => context.queryClient.ensureQueryData(feedQuery), errorComponent: () => <p role="alert" className="p-10">Products could not load.</p>, notFoundComponent: () => <p>Page not found.</p>, head: () => pageHead('Materials. Makers. Possibilities.', 'Discover building materials and explore local showrooms on Open Markets, Nigeria’s marketplace preview.'), component: Home });
 const categories = [ { name: 'Tiles & flooring', icon: Grid2X2 }, { name: 'Doors & woodwork', icon: DoorOpen }, { name: 'Bathroom & plumbing', icon: Bath }, { name: 'Roofing & ceilings', icon: House }, { name: 'Lighting & electrical', icon: Lightbulb }, { name: 'Paints & finishes', icon: Paintbrush } ];
 function Home() {
  const {data} = useSuspenseQuery(feedQuery);

@@ -1,8 +1,8 @@
 export function pageHead(title: string, description: string, opts: { noindex?: boolean; type?: string } = {}) {
   const meta: Array<Record<string, string>> = [
-    { title: `${title} | DB MARKET` },
+    { title: `${title} | Open Markets` },
     { name: 'description', content: description },
-    { property: 'og:title', content: `${title} | DB MARKET` },
+    { property: 'og:title', content: `${title} | Open Markets` },
     { property: 'og:description', content: description },
     { property: 'og:type', content: opts.type ?? 'website' },
     { name: 'twitter:card', content: 'summary_large_image' },

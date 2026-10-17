@@ -1,3 +1,14 @@
+const CURRENCY_SYMBOLS: Record<string, string> = { NGN: "₦", CNY: "¥", USD: "$", EUR: "€", GBP: "£", GHS: "₵", KES: "KSh" };
+
+/** Currency-aware money display. ISO 4217 code required; never assumes one currency. */
+export function formatMoney(value: number | string | null | undefined, currency: string): string {
+  if (value === null || value === undefined || value === "") return "Price on request";
+  const n = typeof value === "string" ? Number(value) : value;
+  if (!Number.isFinite(n)) return "Price on request";
+  const symbol = CURRENCY_SYMBOLS[currency] ?? currency + " ";
+  return symbol + n.toLocaleString("en", { maximumFractionDigits: 2 });
+}
+
 export function formatNaira(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "Price on request";
   const n = typeof value === "string" ? Number(value) : value;
@@ -30,7 +41,7 @@ export type WaItem = { title: string; quantity: number; url: string; price?: str
 export function whatsappLink(sellerE164: string, sellerName: string, items: WaItem[]): string {
   const phone = sellerE164.replace(/^\+/, "");
   const lines = [
-    `Hello ${sellerName}, I found you on DB MARKET and I'm interested in:`,
+    `Hello ${sellerName}, I found you on Open Markets and I'm interested in:`,
     ...items.map((i, idx) => `${idx + 1}. ${i.title} × ${i.quantity}${i.price ? ` (${i.price})` : ""} — ${i.url}`),
     "Is this available?",
   ];

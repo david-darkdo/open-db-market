@@ -12,7 +12,7 @@ const safePath = (p?: string) => (p && p.startsWith('/') && !p.startsWith('//') 
 
 export const Route = createFileRoute('/auth')({
   validateSearch: (s: Record<string, unknown>): { redirect?: string } => (typeof s['redirect'] === 'string' ? { redirect: s['redirect'] } : {}),
-  head: () => pageHead('Sign in', 'Sign in or create your DB MARKET account to save items and sell.', { noindex: true }),
+  head: () => pageHead('Sign in', 'Sign in or create your Open Markets account to save items and sell.', { noindex: true }),
   component: AuthPage,
 });
 
@@ -48,7 +48,7 @@ function AuthPage() {
   if (user && !sent) return <main className="mx-auto max-w-md px-5 py-20"><h1 className="text-3xl font-bold">You're signed in.</h1><p className="mt-3 text-muted-foreground">{user.email}</p><div className="mt-6 flex gap-3"><Button asChild><Link to="/sell">Seller centre</Link></Button><Button asChild variant="outline"><Link to="/search" search={{ q: '', category: '' }}>Explore</Link></Button></div></main>;
 
   return <main className="mx-auto min-h-[70vh] max-w-md px-5 py-14">
-    <p className="mb-3 text-xs font-bold uppercase text-primary">DB MARKET account</p>
+    <p className="mb-3 text-xs font-bold uppercase text-primary">Open Markets account</p>
     <h1 className="text-3xl font-bold">{mode === 'in' ? 'Welcome back.' : 'Create your account.'}</h1>
     <p className="mt-2 text-sm text-muted-foreground">Browse freely as a guest. An account lets you open a seller showroom.</p>
     {sent ? <div role="status" className="mt-8 rounded-lg border bg-card p-5"><p className="font-semibold">Check your inbox</p><p className="mt-1 text-sm text-muted-foreground">We sent a confirmation link. Open it, then sign in here.</p><Button variant="outline" className="mt-4" onClick={() => { setSent(false); setMode('in'); }}>Back to sign in</Button></div> :
