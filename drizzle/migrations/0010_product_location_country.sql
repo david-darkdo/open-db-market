@@ -1,0 +1,4 @@
+ALTER TABLE public.listings ADD COLUMN location_country text REFERENCES public.countries(code);
+COMMENT ON COLUMN public.listings.location_country IS 'Seller location default or listing-specific country; independent of product origin and destinations.';
+CREATE FUNCTION public.product_location_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=public AS $$ BEGIN IF NEW.location_city_id IS NOT NULL THEN SELECT c.name,r.name,r.country_code INTO NEW.city,NEW.state,NEW.location_country FROM public.cities c JOIN public.regions r ON r.id=c.region_id WHERE c.id=NEW.location_city_id; IF NOT FOUND THEN RAISE EXCEPTION 'INVALID_CITY'; END IF; END IF; RETURN NEW; END $$;
+CREATE TRIGGER z01_product_location BEFORE INSERT OR UPDATE ON public.listings FOR EACH ROW EXECUTE FUNCTION public.product_location_guard();

@@ -25,6 +25,8 @@ export const Route = createFileRoute("/media/$")({
           const location = await signedDeliveryUrl(cfg, { publicId: data.cloudinary_public_id, resourceType: data.resource_type as "image" | "video", size, deliveryType: data.delivery_type });
           return new Response(null, { status: 302, headers: { location, "cache-control": "public, max-age=1800" } });
         }
+        const visible = await db.from('media_assets').select('id').eq('storage_path',path).maybeSingle();
+        if (!visible.data) return notFound();
         const { data, error } = await db.storage.from("listing-media").createSignedUrl(path, 3600);
         if (error || !data?.signedUrl) return notFound();
         return new Response(null, { status: 302, headers: { location: data.signedUrl, "cache-control": "public, max-age=1800" } });

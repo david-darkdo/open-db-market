@@ -9,6 +9,8 @@ import { pageHead } from '@/lib/seo';
 import { priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
+import { ProductLike } from '@/components/ProductLike';
+import { useMySeller } from '@/lib/seller';
 import { useAuth } from '@/lib/auth';
 
 const productQuery = (slug: string) => queryOptions({
@@ -27,6 +29,8 @@ export const Route = createFileRoute('/p/$slug')({
 function Product() {
   const { slug } = Route.useParams();
   const { data } = useSuspenseQuery(productQuery(slug));
+  const { user } = useAuth();
+  const { data: seller } = useMySeller(user?.id);
   const l = data.listing;
   const primary = data.media.find(m => m.role === 'primary');
   return (
@@ -58,6 +62,7 @@ function Product() {
               ))}
             </dl>
           )}
+          <ProductLike listingId={l.id} isOwner={seller?.id === l.seller_id} />
           <ProductActions listingId={l.id} slug={slug} />
           {data.seller && data.store && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">

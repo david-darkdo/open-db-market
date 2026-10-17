@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { cloudinaryStoragePath, isCloudinaryPath, referenceAwareDeleteAllowed, resourceTypeForMime, validateUploadRequest, validateUploadResult, type ResourceType } from '@/lib/media-policy';
 
 const SETUP_REQUIRED = { ok: false as const, code: 'setup_required' as const, message: 'Cloudinary uploads are not configured yet.' };
-const target = z.object({ kind: z.enum(['listing', 'service', 'showroom']), id: z.string().uuid() });
+const target = z.object({ kind: z.enum(['listing', 'service', 'showroom', 'category', 'attribute']), id: z.string().uuid() });
 
 type Ctx = { supabase: any; userId: string };
 async function ownedSeller(ctx: Ctx) {
@@ -13,6 +13,12 @@ async function ownedSeller(ctx: Ctx) {
   return r.data.id as string;
 }
 async function assertTargetOwned(ctx: Ctx, sellerId: string, t: z.infer<typeof target>) {
+  if (t.kind === 'category' || t.kind === 'attribute') {
+    const admin = await ctx.supabase.rpc('is_admin'); if (!admin.data) throw new Error('Administrator access required.');
+    const row = await ctx.supabase.from(t.kind === 'category' ? 'categories' : 'attribute_definitions').select('id').eq('id',t.id).maybeSingle();
+    if (!row.data) throw new Error('Catalogue item not found.'); return;
+  }
+  if (t.kind === 'showroom' && t.id !== sellerId) throw new Error('Showroom ownership mismatch.');
   const table = t.kind === 'listing' ? 'listings' : t.kind === 'service' ? 'services' : 'storefronts';
   const col = t.kind === 'showroom' ? 'seller_id' : 'id';
   const value = t.kind === 'showroom' ? sellerId : t.id;
@@ -48,7 +54,7 @@ const uploadResult = z.object({
 
 export const finalizeMediaUpload = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
-  .inputValidator(d => z.object({ target, mime: z.string(), role: z.enum(['primary', 'gallery', 'installation']).optional(), position: z.number().int().min(0).default(0), result: uploadResult }).parse(d))
+  .inputValidator(d => z.object({ target, mime: z.string(), role: z.enum(['primary', 'gallery', 'installation', 'avatar', 'cover']).optional(), position: z.number().int().min(0).default(0), result: uploadResult }).parse(d))
   .handler(async ({ data, context }) => {
     const { readCloudinaryConfig, verifyUploadSignature } = await import('@/lib/cloudinary.server');
     const cfg = readCloudinaryConfig();
@@ -59,6 +65,9 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     if (!(await verifyUploadSignature(cfg, r))) return { ok: false as const, code: 'invalid' as const, message: 'Upload could not be verified.' };
     if (!r.public_id.startsWith(`openmarkets/${sellerId}/`) || r.type !== 'authenticated') return { ok: false as const, code: 'invalid' as const, message: 'Upload does not belong to your seller folder.' };
     const expected = resourceTypeForMime(data.mime);
+    const invalidRequest = validateUploadRequest(data.target.kind, { type: data.mime, size: r.bytes });
+    if (invalidRequest) return { ok: false as const, code: 'invalid' as const, message: invalidRequest };
+    if (data.target.kind === 'listing' && (data.role === 'avatar' || data.role === 'cover')) throw new Error('Invalid product media role.');
     const bad = !expected ? 'Unsupported file type.' : validateUploadResult(expected, r as any);
     if (bad || !expected) return { ok: false as const, code: 'invalid' as const, message: bad ?? 'Unsupported file type.' };
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
@@ -71,10 +80,12 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     if (asset.error) throw new Error('Could not register the uploaded media.');
     // Links are written as the user so ownership RLS and publication guards stay authoritative.
     const link = data.target.kind === 'listing'
-      ? await context.supabase.from('listing_media').insert({ listing_id: data.target.id, media_id: asset.data.id, role: data.role ?? 'gallery', position: data.position })
+      ? await context.supabase.from('listing_media').insert({ listing_id: data.target.id, media_id: asset.data.id, role: data.role === 'primary' || data.role === 'installation' ? data.role : 'gallery', position: data.position })
       : data.target.kind === 'service'
         ? await context.supabase.from('service_media').insert({ service_id: data.target.id, media_id: asset.data.id, position: data.position })
-        : await context.supabase.from('storefronts').update({ logo_path: storage_path }).eq('seller_id', sellerId);
+        : data.target.kind === 'showroom'
+          ? await context.supabase.from('storefronts').update(data.role === 'cover' ? { cover_media_id: asset.data.id } : { avatar_media_id: asset.data.id }).eq('seller_id', sellerId)
+          : await context.supabase.from(data.target.kind === 'category' ? 'categories' : 'attribute_definitions').update({ image_media_id: asset.data.id }).eq('id', data.target.id);
     if (link.error) {
       await supabaseAdmin.from('media_assets').delete().eq('id', asset.data.id);
       return { ok: false as const, code: 'invalid' as const, message: link.error.message };

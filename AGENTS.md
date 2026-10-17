@@ -12,6 +12,8 @@
 - Keep preview sample inventory in a client-safe demo module, separate from persisted listing reads, so demo content is never mistaken for seller data.
 - Keep seller tools under the managed authenticated layout and use the browser database client with owner RLS for writes; public showroom reads use anonymous server functions to keep drafts private.
 - ProductSeller owns onboarding and the draft/media/publication workflow, using existing database guards as authoritative validation.
+- Reusable catalogue families use catalogue_families and listings.catalogue_family_id; preserve legacy seller family references for existing products, and constrain related queries by seller plus the applicable family field.
+- Showroom avatar/cover and taxonomy images reference media_assets IDs through the single upload adapter; media visibility and reference counts include every relationship to protect private assets and cleanup.
 - Build RPC filters through the typed search-input helper, omitting absent filters to use database defaults rather than sending undefined.
 - Schema source of truth is versioned SQL migrations under drizzle/migrations (drizzle/schema.ts stays blank); never hand-edit the journal.
 - Canonical money uses amount (amount_monthly for plans) and currency_code; compatibility triggers synchronize legacy monetary columns so historical RPCs and clients preserve exact values without conversion.
@@ -20,3 +22,6 @@
 - Legacy dbm migration names, price_ngn RPC output, and infrastructure identifiers remain compatibility exceptions, never product branding.
 - Published listings are protected by the published_listing_integrity trigger: primary image and required attributes cannot be deleted while published.
 - Media binaries go through the single server-only Cloudinary adapter (src/lib/cloudinary.server.ts) and media.functions.ts; Cloudinary rows are registered only by the server after signature verification, legacy storage rows stay readable, so clients cannot forge assets.
+
+- Product location_country is independent of origin_country and ships_to; structured cities derive location names and country to avoid origin/location confusion.
+- Unified directory search reads separate services and storefronts through RLS; products retain the indexed search_listings contract for compatibility.
