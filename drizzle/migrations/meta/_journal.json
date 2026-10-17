@@ -85,6 +85,13 @@
       "when": 1792253902532,
       "tag": "0011_catalogue_admin_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1792269237684,
+      "tag": "0012_command_center_architecture",
+      "breakpoints": true
     }
   ]
 }
