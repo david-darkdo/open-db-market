@@ -130,8 +130,9 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       category: r.category as { name: string; slug: string } | null,
       primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
     }));
+    const services = await sb.from('services').select('id,title,description,amount,currency_code,service_media(media:media_assets(storage_path,kind))').eq('seller_id',seller.id).eq('status','published');
     const followers = await sb.rpc("showroom_follower_count", { p_seller: seller.id });
-    return { store, seller, items, followerCount: Number(followers.data ?? 0) };
+    return { store, seller, items, followerCount: Number(followers.data ?? 0), services:services.data ?? [] };
   });
 
 export const searchDirectoryFn = createServerFn({ method: 'GET' })

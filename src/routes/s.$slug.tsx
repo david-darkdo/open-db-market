@@ -83,7 +83,7 @@ function Showroom() {
           {isOwner ? (
             <>
               <Button onClick={() => setEditing(e => !e)}><Pencil className="size-4" />{editing ? 'Close editor' : 'Edit Profile'}</Button>
-              <Button asChild variant="outline"><Link to="/create"><Plus className="size-4" />Add Product</Link></Button>
+              {seller.mode === 'product' && <Button asChild variant="outline"><Link to="/create"><Plus className="size-4" />Add Product</Link></Button>}
             </>
           ) : (
             <Button asChild variant="whatsapp">
@@ -100,13 +100,14 @@ function Showroom() {
         <hr className="my-6 border-border" />
 
         {/* Showroom grid */}
-        <section aria-label={`${store.display_name} products`}>
+        {seller.mode === 'service' && <section aria-label="Service portfolio" className="space-y-6">{data.services.map(s=><article key={s.id} className="border-b pb-5"><h2 className="text-lg font-bold">{s.title}</h2><p className="my-2 text-sm">{s.description}</p><div className="grid grid-cols-2 gap-3">{s.service_media.map((m,i)=>m.media?.kind==='video' ? <video key={i} controls className="col-span-2 w-full" src={publicMediaUrl(m.media.storage_path) ?? ''} /> : m.media && <img key={i} alt={s.title} className="aspect-square w-full object-cover" src={publicMediaUrl(m.media.storage_path) ?? ''} />)}</div><Button asChild variant="whatsapp" className="mt-3"><a href={whatsappLink(seller.whatsapp_e164,s.title,[])} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4" />Enquire on WhatsApp</a></Button></article>)}{!data.services.length && <p className="py-8 text-muted-foreground">No published services yet.</p>}</section>}
+        {seller.mode === 'product' && <section aria-label={`${store.display_name} products`}>
           <h2 className="mb-4 flex items-center gap-2 text-sm font-bold"><Store className="size-4 text-primary" />Products</h2>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             {data.items.map(l => <div key={l.id} className="relative"><ListingCard l={l} />{isOwner && <OwnerProductMenu id={l.id} slug={l.slug} />}</div>)}
           </div>
           {!data.items.length && <p className="py-12 text-center text-sm text-muted-foreground">No published products yet.</p>}
-        </section>
+        </section>}
       </div>
     </main>
   );
