@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { pageHead } from '@/lib/seo';
+import { AdminTaxonomy } from '@/components/AdminTaxonomy';
 
 export const Route = createFileRoute('/admin')({
   head: () => pageHead('Command Center', 'Open Markets administration.', { noindex: true }),
@@ -71,6 +72,7 @@ function AdminDashboard() {
         <div className={card}><p className="text-2xl font-extrabold text-primary">{stats?.listings ?? '…'}</p><p className="text-xs text-muted-foreground">Listings</p></div>
         <div className={card}><p className="text-2xl font-extrabold text-primary">{stats?.pendingVerification ?? '…'}</p><p className="text-xs text-muted-foreground">Pending verifications</p></div>
       </div>
+      <AdminTaxonomy />
       <div className="mt-6 space-y-2 text-sm">
         <p className="rounded-lg border bg-card p-4"><span className="font-semibold">Verification review</span> — server-side <code>review_verification</code> RPC with immutable history is live; the review UI is not built yet.</p>
         <p className="rounded-lg border bg-card p-4"><span className="font-semibold">Plans & entitlements</span> — <code>admin_subscription_change</code> RPC is live; the management UI is not built yet.</p>
