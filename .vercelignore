@@ -1,0 +1,8 @@
+# Protected local workspace items
+ENV/
+NADICO TECHNOLOGIES/
+Nadiko Technology/
+.env
+.env.*
+.git/
+node_modules/

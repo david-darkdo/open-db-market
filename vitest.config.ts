@@ -7,8 +7,10 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    fileParallelism: false,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    exclude: ["**/node_modules/**", "NADICO TECHNOLOGIES/**", "ENV/**", "dist/**", ".output/**", ".vercel/**"],
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },

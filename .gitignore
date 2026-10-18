@@ -15,6 +15,15 @@ dist-ssr
 .tanstack/**
 .nitro
 *.local
+.env
+.env.*
+!.env.example
+
+# Protected local workspace directories & Vercel metadata
+ENV/
+NADICO TECHNOLOGIES/
+Nadiko Technology/
+.vercel/
 
 # Wrangler / Cloudflare
 .wrangler/
