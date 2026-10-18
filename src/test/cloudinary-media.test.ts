@@ -76,7 +76,7 @@ describe('secret isolation', () => {
     const files: string[] = [];
     const walk = (d: string) => readdirSync(d).forEach(n => { const p = join(d, n); statSync(p).isDirectory() ? walk(p) : files.push(p); });
     walk('src');
-    const offenders = files.filter(f => /\.(ts|tsx)$/.test(f) && !f.includes('/test/') && !f.endsWith('.server.ts') && readFileSync(f, 'utf8').includes('CLOUDINARY_API_SECRET'));
+    const offenders = files.filter(f => /\.(ts|tsx)$/.test(f) && !f.replace(/\\/g, '/').includes('/test/') && !f.endsWith('.server.ts') && readFileSync(f, 'utf8').includes('CLOUDINARY_API_SECRET'));
     expect(offenders).toEqual([]);
   });
   it('has no secret name in built client assets', () => {
