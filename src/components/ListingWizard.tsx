@@ -27,7 +27,7 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   const [title, setTitle] = useState(listing?.title ?? ''); const [description, setDescription] = useState(listing?.description ?? '');
   const [price, setPrice] = useState(listing?.amount?.toString() ?? ''); const [currency, setCurrency] = useState(listing?.currency_code ?? '');
   const [unit, setUnit] = useState(listing?.price_unit ?? ''); const [starting, setStarting] = useState(listing?.is_starting_price ?? false);
-  const [location, setLocation] = useState<LocationValue>({ country: listing?.location_country ?? seller.store?.country_code ?? seller.country_code, region: '', city: listing?.location_city_id ?? seller.store?.city_id ?? '' });
+  const [location, setLocation] = useState<LocationValue>({ country: listing?.location_country ?? seller.store?.country_code ?? seller.country_code, region: (listing as any)?.location_region_id ?? seller.store?.region_id ?? seller.region_id ?? '', city: listing?.location_city_id ?? seller.store?.city_id ?? '' });
   const [address, setAddress] = useState(listing?.address_line ?? ''); const [origin, setOrigin] = useState(listing?.origin_country ?? '');
   const [values, setValues] = useState<Record<string, string>>({}); const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [progress, setProgress] = useState<number | null>(null);
