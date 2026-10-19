@@ -1,50 +1,411 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { LocateFixed } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { LocateFixed, Search } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+
 export type LocationValue = { country: string; region: string; city: string };
 
+export type CountryRecord = { code: string; name: string; currency_code: string; phone_code?: string };
+export type RegionRecord = { id: string; name: string; country_code: string; code?: string };
+export type CityRecord = { id: string; name: string; region_id: string };
+export type LocationReferenceData = {
+  countries: CountryRecord[];
+  regions: RegionRecord[];
+  cities: CityRecord[];
+};
+
+const cachedCitiesById = new Map<string, CityRecord>();
+
+function registerCachedCities(cities: CityRecord[]) {
+  for (const c of cities) {
+    if (c?.id) cachedCitiesById.set(c.id, c);
+  }
+}
+
+export async function fetchCitiesForRegion(regionId: string): Promise<CityRecord[]> {
+  if (!regionId) return [];
+  const first = await supabase
+    .from('cities')
+    .select('id,name,region_id')
+    .eq('region_id', regionId)
+    .order('name')
+    .range(0, 999);
+  if (first.error) throw first.error;
+  const page1 = first.data ?? [];
+  if (page1.length < 1000) {
+    registerCachedCities(page1);
+    return page1;
+  }
+  const second = await supabase
+    .from('cities')
+    .select('id,name,region_id')
+    .eq('region_id', regionId)
+    .order('name')
+    .range(1000, 2999);
+  if (second.error) throw second.error;
+  const combined = [...page1, ...(second.data ?? [])];
+  registerCachedCities(combined);
+  return combined;
+}
+
 export function useLocationReference() {
-  return useQuery({ queryKey: ['location-reference'], staleTime: 10 * 60_000, queryFn: async () => {
-    const [countries, regions, cities] = await Promise.all([supabase.from('countries').select('code,name,currency_code').eq('is_active', true).order('name'), supabase.from('regions').select('id,name,country_code').order('name'), supabase.from('cities').select('id,name,region_id').order('name')]);
-    for (const r of [countries, regions, cities]) if (r.error) throw r.error;
-    return { countries: countries.data ?? [], regions: regions.data ?? [], cities: cities.data ?? [] };
-  } });
+  return useQuery({
+    queryKey: ['location-reference'],
+    staleTime: 10 * 60_000,
+    queryFn: async (): Promise<LocationReferenceData> => {
+      const [countries, regions] = await Promise.all([
+        supabase.from('countries').select('code,name,currency_code,phone_code').eq('is_active', true).order('name'),
+        supabase.from('regions').select('id,name,code,country_code').order('name').range(0, 999),
+      ]);
+      if (countries.error) throw countries.error;
+      if (regions.error) throw regions.error;
+      return {
+        countries: countries.data ?? [],
+        regions: regions.data ?? [],
+        cities: Array.from(cachedCitiesById.values()),
+      };
+    },
+  });
+}
+
+export function useRegionCities(regionId: string) {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: ['location-cities', regionId],
+    enabled: !!regionId,
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const rows = await fetchCitiesForRegion(regionId);
+      qc.setQueryData<LocationReferenceData | undefined>(['location-reference'], (prev) =>
+        prev
+          ? {
+              ...prev,
+              cities: Array.from(cachedCitiesById.values()),
+            }
+          : prev
+      );
+      return rows;
+    },
+  });
+}
+
+/** Pure helpers for dependent location changes and hierarchy validation. */
+export function selectCountryLocation(country: string): LocationValue {
+  return { country, region: '', city: '' };
+}
+
+export function selectRegionLocation(current: LocationValue, region: string): LocationValue {
+  return { country: current.country, region, city: '' };
+}
+
+export function selectCityLocation(current: LocationValue, region: string, city: string): LocationValue {
+  return { country: current.country, region, city };
+}
+
+export function filterLocationOptions<T extends { id?: string; code?: string; name: string }>(
+  items: T[],
+  searchQuery: string,
+  selectedValue?: string
+): T[] {
+  const q = searchQuery.trim().toLowerCase();
+  if (!q) return items;
+  return items.filter((item) => {
+    const key = item.id ?? item.code ?? '';
+    if (selectedValue && key === selectedValue) return true;
+    return (
+      item.name.toLowerCase().includes(q) ||
+      (item.code ? item.code.toLowerCase().includes(q) : false)
+    );
+  });
+}
+
+export function validateLocationSelection(
+  value: LocationValue,
+  ref: LocationReferenceData | undefined,
+  regionCities?: CityRecord[],
+  requireFullHierarchy = true
+): string | null {
+  if (!value.country) return 'Choose your country.';
+  if (ref?.countries.length && !ref.countries.some((c) => c.code === value.country)) {
+    return 'Choose a supported country.';
+  }
+  if (!requireFullHierarchy && !value.region && !value.city) return null;
+  if (!value.region) return 'Choose your state / province / region.';
+  if (ref?.regions.length) {
+    const reg = ref.regions.find((r) => r.id === value.region);
+    if (!reg) return 'Choose a valid state or region.';
+    if (reg.country_code !== value.country) {
+      return 'Selected state or region does not belong to the chosen country.';
+    }
+  }
+  if (!value.city) return 'Choose your city.';
+  const allCities = [...(regionCities ?? []), ...(ref?.cities ?? []), ...Array.from(cachedCitiesById.values())];
+  if (allCities.length) {
+    const ct = allCities.find((c) => c.id === value.city);
+    if (!ct) return 'Choose a valid city.';
+    if (ct.region_id !== value.region) {
+      return 'Selected city does not belong to the chosen state or region.';
+    }
+  }
+  return null;
 }
 
 /** Names for a structured location, used to fill legacy text city/state columns. */
-export function locationNames(ref: ReturnType<typeof useLocationReference>['data'], v: LocationValue) {
-  return { city: ref?.cities.find(c => c.id === v.city)?.name ?? '', region: ref?.regions.find(r => r.id === v.region)?.name ?? '' };
+export function locationNames(
+  ref: ReturnType<typeof useLocationReference>['data'],
+  v: LocationValue,
+  extraCities?: CityRecord[]
+) {
+  const cityMatch =
+    extraCities?.find((c) => c.id === v.city) ??
+    ref?.cities.find((c) => c.id === v.city) ??
+    (v.city ? cachedCitiesById.get(v.city) : undefined);
+  const resolvedRegionId = v.region || cityMatch?.region_id || '';
+  const regionMatch = ref?.regions.find((r) => r.id === resolvedRegionId);
+  return {
+    city: cityMatch?.name ?? '',
+    region: regionMatch?.name ?? '',
+  };
 }
 
-export function LocationSelector({ value, onChange, error: fieldError }: { value: LocationValue; onChange: (v: LocationValue) => void; error?: string }) {
-  const { data, error } = useLocationReference();
+export function LocationSelector({
+  value,
+  onChange,
+  error: fieldError,
+}: {
+  value: LocationValue;
+  onChange: (v: LocationValue) => void;
+  error?: string;
+}) {
+  const { data, isLoading: loadingRef, error } = useLocationReference();
   const [geo, setGeo] = useState('');
-  const region = value.region || (value.city ? data?.cities.find(c => c.id === value.city)?.region_id ?? '' : '');
-  const regions = data?.regions.filter(r => r.country_code === value.country) ?? [];
-  const cities = data?.cities.filter(c => c.region_id === region) ?? [];
-  const cls = 'h-10 w-full rounded-md border bg-card px-3 text-sm';
+  const [regionSearch, setRegionSearch] = useState('');
+  const [citySearch, setCitySearch] = useState('');
+
+  // Resolve region_id if value.city was supplied without value.region (e.g. existing saved city_id)
+  const { data: resolvedCity } = useQuery({
+    queryKey: ['location-city-by-id', value.city],
+    enabled: !!value.city && !value.region,
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const cached = cachedCitiesById.get(value.city);
+      if (cached) return cached;
+      const r = await supabase.from('cities').select('id,name,region_id').eq('id', value.city).maybeSingle();
+      if (r.error) throw r.error;
+      if (r.data) registerCachedCities([r.data]);
+      return r.data;
+    },
+  });
+
+  const region =
+    value.region ||
+    (value.city
+      ? data?.cities.find((c) => c.id === value.city)?.region_id ??
+        cachedCitiesById.get(value.city)?.region_id ??
+        resolvedCity?.region_id ??
+        ''
+      : '');
+
+  useEffect(() => {
+    if (!value.region && region && value.city) {
+      onChange({ country: value.country, region, city: value.city });
+    }
+  }, [region, value.country, value.region, value.city, onChange]);
+
+  const { data: regionCities = [], isLoading: loadingCities, error: citiesError } = useRegionCities(region);
+
+  const regions = useMemo(
+    () => (data?.regions ?? []).filter((r) => r.country_code === value.country),
+    [data?.regions, value.country]
+  );
+
+  const filteredRegions = useMemo(
+    () => filterLocationOptions(regions, regionSearch, region),
+    [regions, regionSearch, region]
+  );
+
+  const filteredCities = useMemo(
+    () => filterLocationOptions(regionCities, citySearch, value.city),
+    [regionCities, citySearch, value.city]
+  );
+
+  const cls = 'h-10 w-full rounded-md border bg-card px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60';
+
   const useDevice = () => {
-    if (!('geolocation' in navigator)) { setGeo('Device location is not available on this device.'); return; }
+    if (!('geolocation' in navigator)) {
+      setGeo('Device location is not available on this device.');
+      return;
+    }
     setGeo('Finding your location…');
-    navigator.geolocation.getCurrentPosition(async pos => {
-      const r = await supabase.rpc('nearest_city', { p_lat: pos.coords.latitude, p_lng: pos.coords.longitude });
-      const c = r.data?.[0];
-      if (!c) { setGeo('No nearby city found. Please choose manually.'); return; }
-      onChange({ country: c.country_code, region: c.region_id, city: c.city_id });
-      setGeo(`Nearest city: ${c.name} (${c.km} km). You can change it.`);
-    }, () => setGeo('Location permission was not granted. Choose your location manually.'), { timeout: 10000, maximumAge: 600000 });
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const r = await supabase.rpc('nearest_city', {
+          p_lat: pos.coords.latitude,
+          p_lng: pos.coords.longitude,
+        });
+        const c = r.data?.[0];
+        if (!c) {
+          setGeo('No nearby city found. Please choose manually.');
+          return;
+        }
+        setRegionSearch('');
+        setCitySearch('');
+        onChange({ country: c.country_code, region: c.region_id, city: c.city_id });
+        setGeo(`Nearest city: ${c.name} (${c.km} km). You can change it.`);
+      },
+      () => setGeo('Location permission was not granted. Choose your location manually.'),
+      { timeout: 10000, maximumAge: 600000 }
+    );
   };
-  return <div className="space-y-3">
-    <div className="flex items-end justify-between gap-2">
-      <div className="flex-1"><Label htmlFor="location-country">Country</Label><select id="location-country" required value={value.country} className={cls} onChange={e => onChange({ country: e.target.value, region: '', city: '' })}><option value="">Select country</option>{data?.countries.map(c => <option key={c.code} value={c.code}>{c.name}</option>)}</select></div>
-      <Button type="button" variant="outline" onClick={useDevice}><LocateFixed className="size-4" />Use my location</Button>
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-end justify-between gap-2">
+        <div className="flex-1">
+          <Label htmlFor="location-country">Country</Label>
+          <select
+            id="location-country"
+            required
+            value={value.country}
+            disabled={loadingRef}
+            className={cls}
+            onChange={(e) => {
+              setRegionSearch('');
+              setCitySearch('');
+              onChange(selectCountryLocation(e.target.value));
+            }}
+          >
+            <option value="">{loadingRef ? 'Loading countries…' : 'Select country'}</option>
+            {data?.countries.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Button type="button" variant="outline" onClick={useDevice}>
+          <LocateFixed className="size-4" />
+          Use my location
+        </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="location-region">State / Province / Region</Label>
+          {value.country && regions.length > 5 && (
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+              <Input
+                type="search"
+                value={regionSearch}
+                onChange={(e) => setRegionSearch(e.target.value)}
+                placeholder="Search state or region…"
+                aria-label="Search state or region"
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+          )}
+          <select
+            id="location-region"
+            required
+            value={region}
+            disabled={!value.country || loadingRef || !regions.length}
+            className={cls}
+            onChange={(e) => {
+              setCitySearch('');
+              onChange(selectRegionLocation(value, e.target.value));
+            }}
+          >
+            <option value="">
+              {!value.country
+                ? 'Select a country first'
+                : loadingRef
+                  ? 'Loading states / regions…'
+                  : !regions.length
+                    ? 'No regions available for this country'
+                    : filteredRegions.length
+                      ? `Select state / region (${filteredRegions.length})`
+                      : 'No matching state / region'}
+            </option>
+            {filteredRegions.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          {value.country && regionSearch.trim() && !filteredRegions.length && (
+            <p className="text-xs text-muted-foreground">
+              No state or region matches &ldquo;{regionSearch.trim()}&rdquo;.
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="location-city">City</Label>
+          {region && regionCities.length > 5 && (
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+              <Input
+                type="search"
+                value={citySearch}
+                onChange={(e) => setCitySearch(e.target.value)}
+                placeholder="Search city…"
+                aria-label="Search city"
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+          )}
+          <select
+            id="location-city"
+            required
+            value={value.city}
+            disabled={!region || loadingCities || !regionCities.length}
+            className={cls}
+            onChange={(e) => onChange(selectCityLocation(value, region, e.target.value))}
+          >
+            <option value="">
+              {!region
+                ? 'Select a state / region first'
+                : loadingCities
+                  ? 'Loading cities…'
+                  : !regionCities.length
+                    ? 'No cities available for this region'
+                    : filteredCities.length
+                      ? `Select city (${filteredCities.length})`
+                      : 'No matching city'}
+            </option>
+            {filteredCities.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          {region && citySearch.trim() && !filteredCities.length && (
+            <p className="text-xs text-muted-foreground">
+              No city matches &ldquo;{citySearch.trim()}&rdquo;.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {geo && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {geo}
+        </p>
+      )}
+      {fieldError && (
+        <p role="alert" className="text-sm text-destructive">
+          {fieldError}
+        </p>
+      )}
+      {(error || citiesError) && (
+        <p role="alert" className="text-sm text-destructive">
+          Locations could not load.
+        </p>
+      )}
     </div>
-    <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="location-region">State / region</Label><select id="location-region" value={region} disabled={!regions.length} className={cls} onChange={e => onChange({ ...value, region: e.target.value, city: '' })}><option value="">{regions.length ? 'Select region' : 'No regions available'}</option>{regions.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></div><div><Label htmlFor="location-city">City</Label><select id="location-city" value={value.city} disabled={!cities.length} className={cls} onChange={e => onChange({ ...value, region, city: e.target.value })}><option value="">{cities.length ? 'Select city' : 'Select a region first'}</option>{cities.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div></div>
-    {geo && <p role="status" className="text-xs text-muted-foreground">{geo}</p>}
-    {fieldError && <p role="alert" className="text-sm text-destructive">{fieldError}</p>}
-    {error && <p role="alert" className="text-sm text-destructive">Locations could not load.</p>}
-  </div>;
+  );
 }

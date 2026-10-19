@@ -40,6 +40,18 @@ export function parseDbError(err: unknown, attrLabels: Record<string, string> = 
     }
     case "PUBLISH_REQUIRES_DRAFT":
       return { message: "Save as a draft first, then publish.", fields: {} };
+    case "INVALID_COUNTRY":
+      return { message: "Choose a supported country.", fields: { location: "Choose a supported country." } };
+    case "INVALID_REGION":
+      return { message: "Choose a valid state or region.", fields: { location: "Choose a valid state or region." } };
+    case "INVALID_CITY":
+      return { message: "Choose a valid city.", fields: { location: "Choose a valid city." } };
+    case "REGION_COUNTRY_MISMATCH":
+      return { message: "Selected state or region does not belong to the chosen country.", fields: { location: "State or region does not match country." } };
+    case "CITY_REGION_MISMATCH":
+      return { message: "Selected city does not belong to the chosen state or region.", fields: { location: "City does not match state or region." } };
+    case "CITY_COUNTRY_MISMATCH":
+      return { message: "Selected city does not belong to the chosen country.", fields: { location: "City does not match country." } };
     case "LOCKED":
     case "FORBIDDEN":
     case "REJECTED":
