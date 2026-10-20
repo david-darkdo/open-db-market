@@ -30,7 +30,15 @@ describe('dynamic attributes', () => {
 });
 
 describe('command center', () => {
-  it('has the eleven required sections', () => { expect(ADMIN_NAV).toHaveLength(11); });
+  it('has all required sections including payment and receiving accounts management', () => {
+    expect(ADMIN_NAV.length).toBeGreaterThanOrEqual(11);
+    const paths = ADMIN_NAV.map(n => n.to);
+    expect(paths).toContain('/admin');
+    expect(paths).toContain('/admin/plans');
+    expect(paths).toContain('/admin/payments');
+    expect(paths).toContain('/admin/bank-accounts');
+    expect(paths).toContain('/admin/settings');
+  });
   it('defines enforced product and service limits', () => {
     const enforced = ENTITLEMENT_KEYS.filter(k => k.enforced).map(k => k.key);
     expect(enforced).toEqual(expect.arrayContaining(['max_active_listings', 'max_videos_per_listing', 'max_active_services', 'max_service_videos']));

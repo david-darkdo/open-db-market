@@ -120,6 +120,13 @@
       "when": 1792502971735,
       "tag": "0016_deidei_families_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1792532429537,
+      "tag": "0017_manual_subscription_workflow",
+      "breakpoints": true
     }
   ]
 }

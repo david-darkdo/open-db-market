@@ -1,0 +1,325 @@
+import { createServerFn } from '@tanstack/react-start';
+import { z } from 'zod';
+import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
+
+async function db() {
+  const { publicDb } = await import('./public-db.server');
+  return publicDb();
+}
+
+/**
+ * Returns current seller subscription state, active plan, entitlements,
+ * and any pending/processing submission (with 2-minute auto-activation).
+ */
+export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { sellerId?: string } | undefined) => input)
+  .handler(async ({ context, data }) => {
+    const supabase = context.supabase;
+    const userId = context.userId;
+
+    // Resolve seller
+    let sellerId = data?.sellerId;
+    if (!sellerId) {
+      const { data: s } = await supabase.from('sellers').select('id, mode, status, plan_id').eq('owner_id', userId).maybeSingle();
+      if (!s) return { authenticated: true, seller: null, activeSubscription: null, processingSubmission: null };
+      sellerId = s.id;
+    }
+
+    const { data: seller } = await supabase
+      .from('sellers')
+      .select('id, mode, status, plan_id, seller_locations(country_code, state, city)')
+      .eq('id', sellerId)
+      .single();
+
+    if (!seller) return { authenticated: true, seller: null, activeSubscription: null, processingSubmission: null };
+
+    // Trigger auto-activations for any submissions that passed the 2-minute mark
+    try {
+      await supabase.rpc('check_and_activate_due_submissions', { p_seller_id: seller.id });
+    } catch {
+      // Non-blocking
+    }
+
+    // Fetch active subscription
+    const { data: activeSubs } = await supabase
+      .from('seller_subscriptions')
+      .select('id, status, starts_at, expires_at, plans(*, plan_entitlements(*))')
+      .eq('seller_id', seller.id)
+      .eq('status', 'active')
+      .gt('expires_at', new Date().toISOString())
+      .order('expires_at', { ascending: false })
+      .limit(1);
+
+    const activeSubscription = activeSubs?.[0] ?? null;
+
+    // Fetch processing or review_required submission
+    const { data: subs } = await supabase
+      .from('payment_submissions')
+      .select('id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, proof_media_id, plans(name, code, target_mode), receiving_bank_accounts(*)')
+      .eq('seller_id', seller.id)
+      .in('status', ['processing', 'pending'])
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    const processingSubmission = subs?.[0] ?? null;
+
+    return {
+      authenticated: true,
+      seller,
+      activeSubscription,
+      processingSubmission,
+    };
+  });
+
+/**
+ * Returns available plans for the seller's mode and country.
+ */
+export const getAvailablePlansFn = createServerFn({ method: 'GET' })
+  .validator((input: { mode: 'product' | 'service'; countryCode?: string | null }) => input)
+  .handler(async ({ data: input }) => {
+    const sb = await db();
+    let query = sb
+      .from('plans')
+      .select('*, plan_entitlements(*)')
+      .eq('is_active', true)
+      .eq('target_mode', input.mode)
+      .order('sort_order', { ascending: true });
+
+    if (input.countryCode) {
+      query = query.or(`country_code.is.null,country_code.eq.${input.countryCode}`);
+    } else {
+      query = query.is('country_code', null);
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+    return data ?? [];
+  });
+
+/**
+ * Returns active receiving bank accounts configured by administrator.
+ */
+export const getReceivingAccountsFn = createServerFn({ method: 'GET' })
+  .validator((input: { currencyCode?: string; countryCode?: string } | undefined) => input)
+  .handler(async ({ data: input }) => {
+    const sb = await db();
+    let query = sb
+      .from('receiving_bank_accounts')
+      .select('*')
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true });
+
+    if (input?.currencyCode) {
+      query = query.eq('currency_code', input.currencyCode);
+    }
+    if (input?.countryCode) {
+      query = query.or(`country_code.is.null,country_code.eq.${input.countryCode}`);
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+    return data ?? [];
+  });
+
+/**
+ * Creates a payment submission when a seller transfers and uploads receipt screenshot.
+ * Defaults to 2-minute auto-activation delay.
+ */
+export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      planId: z.string().uuid(),
+      accountId: z.string().uuid().optional().nullable(),
+      proofMediaId: z.string().uuid().optional().nullable(),
+      delayMinutes: z.number().min(0.5).max(60).default(2),
+    })
+  )
+  .handler(async ({ context, data: input }) => {
+    const supabase = context.supabase;
+    const userId = context.userId;
+
+    // Confirm seller
+    const { data: seller, error: sErr } = await supabase
+      .from('sellers')
+      .select('id, mode, status')
+      .eq('owner_id', userId)
+      .single();
+
+    if (sErr || !seller || seller.status !== 'active') throw new Error('ACTIVE_SELLER_REQUIRED');
+
+    // Confirm plan and check target mode
+    const { data: plan, error: pErr } = await supabase
+      .from('plans')
+      .select('id, name, target_mode, amount_monthly, currency_code, is_active')
+      .eq('id', input.planId)
+      .single();
+
+    if (pErr || !plan || !plan.is_active) throw new Error('PLAN_NOT_FOUND_OR_INACTIVE');
+    if (plan.target_mode !== seller.mode) {
+      throw new Error(`MODE_MISMATCH: Plan is for ${plan.target_mode} sellers, but your showroom is ${seller.mode}.`);
+    }
+
+    const ref = `OM-SUB-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+    const autoActivateAt = new Date(Date.now() + input.delayMinutes * 60 * 1000).toISOString();
+
+    const { data: submission, error: insErr } = await supabase
+      .from('payment_submissions')
+      .insert({
+        seller_id: seller.id,
+        plan_id: plan.id,
+        account_id: input.accountId ?? null,
+        proof_media_id: input.proofMediaId ?? null,
+        amount: plan.amount_monthly,
+        currency_code: plan.currency_code,
+        reference: ref,
+        status: 'processing',
+        processing_started_at: new Date().toISOString(),
+        auto_activate_at: autoActivateAt,
+      })
+      .select('*, plans(name, code, target_mode), receiving_bank_accounts(*)')
+      .single();
+
+    if (insErr) throw insErr;
+    return submission;
+  });
+
+/**
+ * Command Center: List payment submissions with search & status filters.
+ */
+export const adminGetPaymentSubmissionsFn = createServerFn({ method: 'GET' })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { status?: string; search?: string } | undefined) => input)
+  .handler(async ({ context, data: input }) => {
+    const supabase = context.supabase;
+    const adminCheck = await supabase.rpc('is_admin');
+    if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
+
+    let query = supabase
+      .from('payment_submissions')
+      .select(`
+        id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, activated_at, review_note, created_at,
+        sellers(id, mode, storefronts(display_name, slug)),
+        plans(id, name, code, target_mode),
+        receiving_bank_accounts(bank_name, account_number, account_name),
+        media_assets:proof_media_id(id, storage_path, mime_type)
+      `)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (input?.status && input.status !== 'all') {
+      query = query.eq('status', input.status);
+    }
+    if (input?.search?.trim()) {
+      query = query.ilike('reference', `%${input.search.trim()}%`);
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+    return data ?? [];
+  });
+
+/**
+ * Command Center: Manually approve and activate a subscription submission.
+ */
+export const adminApproveSubmissionFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ submissionId: z.string().uuid(), reason: z.string().default('Administrator verified payment') }))
+  .handler(async ({ context, data: input }) => {
+    const supabase = context.supabase;
+    const userId = context.userId;
+
+    const { data, error } = await supabase.rpc('activate_subscription_submission', {
+      p_submission_id: input.submissionId,
+      p_actor_id: userId,
+      p_reason: input.reason,
+    });
+
+    if (error) throw error;
+    return { success: true, subscriptionId: data };
+  });
+
+/**
+ * Command Center: Reject a submission with reason.
+ */
+export const adminRejectSubmissionFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ submissionId: z.string().uuid(), reason: z.string().min(3) }))
+  .handler(async ({ context, data: input }) => {
+    const supabase = context.supabase;
+    const userId = context.userId;
+
+    const { data, error } = await supabase
+      .from('payment_submissions')
+      .update({
+        status: 'rejected',
+        review_note: input.reason,
+        reviewed_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', input.submissionId)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return { success: true, submission: data };
+  });
+
+/**
+ * Command Center: Save (create or update) a receiving bank account.
+ */
+export const adminSaveBankAccountFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      id: z.string().uuid().optional(),
+      bankName: z.string().min(2),
+      accountName: z.string().min(2),
+      accountNumber: z.string().min(5),
+      currencyCode: z.string().default('NGN'),
+      countryCode: z.string().nullable().optional(),
+      instructions: z.string().optional().nullable(),
+      isActive: z.boolean().default(true),
+      sortOrder: z.number().default(0),
+    })
+  )
+  .handler(async ({ context, data: input }) => {
+    const supabase = context.supabase;
+
+    const row = {
+      bank_name: input.bankName,
+      account_name: input.accountName,
+      account_number: input.accountNumber,
+      currency_code: input.currencyCode,
+      country_code: input.countryCode || null,
+      instructions: input.instructions || null,
+      is_active: input.isActive,
+      sort_order: input.sortOrder,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (input.id) {
+      const { data, error } = await supabase.from('receiving_bank_accounts').update(row).eq('id', input.id).select().single();
+      if (error) throw error;
+      return data;
+    } else {
+      const { data, error } = await supabase.from('receiving_bank_accounts').insert(row).select().single();
+      if (error) throw error;
+      return data;
+    }
+  });
+
+/**
+ * Command Center: Delete a receiving bank account.
+ */
+export const adminDeleteBankAccountFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ context, data: input }) => {
+    const supabase = context.supabase;
+
+    const { error } = await supabase.from('receiving_bank_accounts').delete().eq('id', input.id);
+    if (error) throw error;
+    return { success: true };
+  });

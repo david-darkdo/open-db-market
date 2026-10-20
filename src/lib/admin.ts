@@ -17,6 +17,8 @@ export const ADMIN_NAV = [
   { to: '/admin/product-listings', label: 'Product Listings' },
   { to: '/admin/service-listings', label: 'Service Listings' },
   { to: '/admin/plans', label: 'Subscription Plans' },
+  { to: '/admin/payments', label: 'Payment Submissions' },
+  { to: '/admin/bank-accounts', label: 'Receiving Accounts' },
   { to: '/admin/users', label: 'Users & Sellers' },
   { to: '/admin/verification', label: 'Verification' },
   { to: '/admin/analytics', label: 'Analytics' },
@@ -33,6 +35,21 @@ export const ENTITLEMENT_KEYS = [
   { key: 'max_service_images', label: 'Images per service portfolio', enforced: true },
   { key: 'max_service_videos', label: 'Videos per service portfolio', enforced: true },
   { key: 'max_families', label: 'Seller product families', enforced: false },
+  { key: 'featured_slots', label: 'Featured discovery slots', enforced: false },
+] as const;
+
+export const PRODUCT_ENTITLEMENT_KEYS = [
+  { key: 'max_active_listings', label: 'Maximum active products', enforced: true },
+  { key: 'max_images_per_listing', label: 'Images per product', enforced: true },
+  { key: 'max_videos_per_listing', label: 'Videos per product', enforced: true },
+  { key: 'max_families', label: 'Seller product families', enforced: false },
+  { key: 'featured_slots', label: 'Featured discovery slots', enforced: false },
+] as const;
+
+export const SERVICE_ENTITLEMENT_KEYS = [
+  { key: 'max_active_services', label: 'Maximum active services', enforced: true },
+  { key: 'max_service_images', label: 'Images per service portfolio', enforced: true },
+  { key: 'max_service_videos', label: 'Videos per service portfolio', enforced: true },
   { key: 'featured_slots', label: 'Featured discovery slots', enforced: false },
 ] as const;
 

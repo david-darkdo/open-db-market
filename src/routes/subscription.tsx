@@ -1,0 +1,585 @@
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, CheckCircle2, Clock, Copy, CreditCard, Sparkles, Store, UploadCloud, X } from 'lucide-react';
+import { useAuth } from '@/lib/auth';
+import { useMySeller } from '@/lib/seller';
+import { Button } from '@/components/ui/button';
+import { formatMoney } from '@/lib/format';
+import { pageHead } from '@/lib/seo';
+import {
+  createPaymentSubmissionFn,
+  getAvailablePlansFn,
+  getReceivingAccountsFn,
+  getSellerSubscriptionStateFn,
+} from '@/lib/subscription.functions';
+import { finalizeMediaUpload, signMediaUpload } from '@/lib/media.functions';
+import { PRODUCT_ENTITLEMENT_KEYS, SERVICE_ENTITLEMENT_KEYS } from '@/lib/admin';
+
+export const Route = createFileRoute('/subscription')({
+  head: () => pageHead('Subscriptions', 'Upgrade your OpenMarket showroom plan.', { noindex: true }),
+  component: SubscriptionPage,
+});
+
+function SubscriptionPage() {
+  const { user, loading: authLoading } = useAuth();
+  const { data: seller, isLoading: sellerLoading } = useMySeller(user?.id);
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+
+  const [selectedPlan, setSelectedPlan] = useState<any | null>(null);
+  const [step, setStep] = useState<'details' | 'upload' | 'processing'>('details');
+  const [copied, setCopied] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [proofMediaId, setProofMediaId] = useState<string | null>(null);
+  const [proofPreview, setProofPreview] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [activeSubmission, setActiveSubmission] = useState<any | null>(null);
+  const [countdown, setCountdown] = useState<number>(120);
+
+  // 1. Fetch Subscription State
+  const { data: subState, refetch: refetchState } = useQuery({
+    queryKey: ['seller-subscription-state', seller?.id],
+    enabled: !!seller?.id,
+    queryFn: () => getSellerSubscriptionStateFn({ data: { sellerId: seller?.id } }),
+    refetchInterval: (query) => (query.state.data?.processingSubmission ? 4000 : false),
+  });
+
+  // 2. Fetch Available Plans matching mode
+  const { data: availablePlans = [], isLoading: plansLoading } = useQuery({
+    queryKey: ['available-plans', seller?.mode],
+    enabled: !!seller?.mode,
+    queryFn: () => getAvailablePlansFn({ data: { mode: seller.mode as 'product' | 'service' } }),
+  });
+
+  // 3. Fetch Receiving Bank Accounts
+  const { data: receivingAccounts = [] } = useQuery({
+    queryKey: ['receiving-bank-accounts'],
+    queryFn: () => getReceivingAccountsFn({ data: { currencyCode: 'NGN' } }),
+  });
+
+  const activeSub = subState?.activeSubscription;
+  const processingSub = subState?.processingSubmission || activeSubmission;
+
+  // Handle countdown timer for processing submission
+  useEffect(() => {
+    if (!processingSub || processingSub.status === 'active') return;
+
+    const calcRemaining = () => {
+      if (!processingSub.auto_activate_at) return 0;
+      const target = new Date(processingSub.auto_activate_at).getTime();
+      const diff = Math.max(0, Math.round((target - Date.now()) / 1000));
+      return diff;
+    };
+
+    setCountdown(calcRemaining());
+
+    const interval = setInterval(() => {
+      const rem = calcRemaining();
+      setCountdown(rem);
+      if (rem <= 0) {
+        void refetchState();
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [processingSub, refetchState]);
+
+  // Auth & Seller Checks
+  if (authLoading || sellerLoading) {
+    return <main className="p-10 text-center text-sm text-muted-foreground">Loading subscription details…</main>;
+  }
+
+  if (!user) {
+    return (
+      <main className="mx-auto max-w-md px-5 py-20 text-center">
+        <CreditCard className="mx-auto size-12 text-primary" />
+        <h1 className="mt-4 text-2xl font-bold">Seller Subscriptions</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Sign in to your OpenMarket account to manage or upgrade your showroom plan.</p>
+        <Button asChild className="mt-6">
+          <Link to="/auth" search={{ redirect: '/subscription' }}>Sign in</Link>
+        </Button>
+      </main>
+    );
+  }
+
+  if (!seller) {
+    return (
+      <main className="mx-auto max-w-md px-5 py-20 text-center">
+        <Store className="mx-auto size-12 text-primary" />
+        <h1 className="mt-4 text-2xl font-bold">Open Your Showroom First</h1>
+        <p className="mt-2 text-sm text-muted-foreground">You need an active seller account to subscribe to product or service plans.</p>
+        <Button asChild className="mt-6">
+          <Link to="/sell">Open Seller Centre</Link>
+        </Button>
+      </main>
+    );
+  }
+
+  const primaryAccount = receivingAccounts[0] ?? {
+    bank_name: 'Zenith Bank',
+    account_name: 'OpenMarket Global Ltd',
+    account_number: '1012345678',
+    instructions: 'Include your showroom name in narration and upload your transfer receipt.',
+  };
+
+  const handleCopy = (text: string) => {
+    void navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploading(true);
+    try {
+      // 1. Sign upload
+      const signRes = await signMediaUpload({
+        data: {
+          target: { kind: 'showroom', id: seller.id },
+          mime: file.type,
+          size: file.size,
+        },
+      });
+
+      if (!signRes.ok) throw new Error(signRes.message);
+
+      // 2. Upload to Cloudinary
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('api_key', signRes.apiKey);
+      formData.append('timestamp', String(signRes.timestamp));
+      formData.append('signature', signRes.signature);
+      formData.append('public_id', signRes.publicId);
+      formData.append('type', signRes.type);
+
+      const upRes = await fetch(signRes.uploadUrl, { method: 'POST', body: formData });
+      if (!upRes.ok) throw new Error('Cloudinary upload failed.');
+      const result = await upRes.json();
+
+      // 3. Finalize upload server-side
+      const finRes = await finalizeMediaUpload({
+        data: {
+          target: { kind: 'showroom', id: seller.id },
+          mime: file.type,
+          role: 'gallery',
+          position: 0,
+          result,
+        },
+      });
+
+      if (!finRes.ok) throw new Error(finRes.message);
+
+      setProofMediaId(finRes.assetId);
+      setProofPreview(URL.createObjectURL(file));
+    } catch (err: any) {
+      alert(err?.message ?? 'Failed to upload receipt screenshot.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleSubmitPayment = async () => {
+    if (!selectedPlan) return;
+    setSubmitting(true);
+    try {
+      const sub = await createPaymentSubmissionFn({
+        data: {
+          planId: selectedPlan.id,
+          accountId: primaryAccount.id ?? null,
+          proofMediaId: proofMediaId ?? null,
+          delayMinutes: 2,
+        },
+      });
+      setActiveSubmission(sub);
+      setStep('processing');
+      void qc.invalidateQueries({ queryKey: ['seller-subscription-state'] });
+    } catch (err: any) {
+      alert(err?.message ?? 'Failed to submit payment details.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const activeKeys = seller.mode === 'service' ? SERVICE_ENTITLEMENT_KEYS : PRODUCT_ENTITLEMENT_KEYS;
+
+  return (
+    <main className="mx-auto max-w-5xl px-4 pb-24 pt-8">
+      {/* Header */}
+      <div className="mb-8 text-center sm:text-left">
+        <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-primary">
+          {seller.mode === 'product' ? 'Product Merchant' : 'Service Provider'} Showroom
+        </span>
+        <h1 className="mt-2 font-display text-2xl font-extrabold sm:text-3xl">
+          {seller.mode === 'product' ? 'Product Seller Subscriptions' : 'Service Provider Subscriptions'}
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Select a verified subscription plan to increase your active showroom limits, media capacity, and marketplace priority.
+        </p>
+      </div>
+
+      {/* Processing Status Banner */}
+      {processingSub && processingSub.status === 'processing' && (
+        <section aria-label="Processing submission" className="mb-8 rounded-2xl border-2 border-amber-500/30 bg-amber-500/5 p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="flex size-2.5 rounded-full bg-amber-500 animate-ping" />
+                <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold uppercase text-amber-500">
+                  Payment Processing
+                </span>
+                <span className="font-mono text-xs font-semibold text-muted-foreground">
+                  Ref: {processingSub.reference}
+                </span>
+              </div>
+              <h2 className="font-display text-lg font-bold">
+                Confirming Your {processingSub.plans?.name ?? 'Plan'} Subscription
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                We are processing your manual bank transfer submission. Your plan will activate automatically within approximately two minutes.
+              </p>
+            </div>
+            <div className="flex flex-col items-start rounded-xl border bg-card p-3 sm:items-end">
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Clock className="size-4 text-amber-500" />
+                <span>Estimated activation:</span>
+              </div>
+              <p className="font-mono text-xl font-extrabold text-amber-500">
+                {countdown > 0 ? `${Math.floor(countdown / 60)}m ${countdown % 60}s` : 'Activating now…'}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Current Active Subscription Status */}
+      {activeSub && (
+        <section aria-label="Active subscription" className="mb-8 rounded-2xl border bg-card p-6 shadow-sm">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-xs font-bold uppercase text-emerald-600 border border-emerald-500/20">
+                  Active Subscription
+                </span>
+                <h2 className="font-display text-xl font-extrabold">{activeSub.plans?.name}</h2>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Active since {new Date(activeSub.starts_at).toLocaleDateString()} · Renews / Expires:{' '}
+                <span className="font-semibold text-foreground">
+                  {new Date(activeSub.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+                </span>
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-lg font-extrabold text-primary">
+                {formatMoney(Number(activeSub.plans?.amount_monthly) || 0, activeSub.plans?.currency_code)}{' '}
+                <span className="text-xs font-normal text-muted-foreground">/ month</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Current Entitlements Grid */}
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {(activeSub.plans?.plan_entitlements ?? []).map((e: any) => (
+              <div key={e.key} className="rounded-lg bg-secondary/50 p-2.5">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {activeKeys.find(k => k.key === e.key)?.label ?? e.key}
+                </p>
+                <p className="mt-0.5 font-display text-base font-bold text-primary">{e.int_value}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Available Plans Grid */}
+      <h2 className="mb-4 font-display text-xl font-bold">Available Plans</h2>
+
+      {plansLoading ? (
+        <p className="text-sm text-muted-foreground">Loading available plans…</p>
+      ) : availablePlans.length === 0 ? (
+        <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+          No plans currently available for your business mode.
+        </div>
+      ) : (
+        <div className="grid gap-6 md:grid-cols-3">
+          {availablePlans.map((plan: any) => {
+            const isCurrent = activeSub?.plans?.id === plan.id;
+            const isFree = Number(plan.amount_monthly) === 0;
+
+            return (
+              <div
+                key={plan.id}
+                className={`relative flex flex-col justify-between rounded-2xl border bg-card p-6 transition-all hover:shadow-md ${
+                  isCurrent ? 'border-primary ring-2 ring-primary/20' : 'border-border'
+                }`}
+              >
+                {isCurrent && (
+                  <span className="absolute -top-3 right-6 rounded-full bg-primary px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-primary-foreground shadow">
+                    Current Plan
+                  </span>
+                )}
+
+                <div>
+                  <h3 className="font-display text-xl font-extrabold">{plan.name}</h3>
+                  <p className="mt-1 text-xs text-muted-foreground min-h-8">{plan.description}</p>
+
+                  <div className="mt-4 flex items-baseline gap-1">
+                    <span className="text-2xl font-black text-foreground">
+                      {isFree ? 'Free' : formatMoney(Number(plan.amount_monthly), plan.currency_code)}
+                    </span>
+                    {!isFree && <span className="text-xs text-muted-foreground">/ month</span>}
+                  </div>
+
+                  {/* Entitlement limits */}
+                  <div className="mt-6 space-y-2 border-t pt-4 text-xs">
+                    {(plan.plan_entitlements ?? []).map((e: any) => (
+                      <div key={e.key} className="flex items-center gap-2">
+                        <Check className="size-3.5 text-primary shrink-0" />
+                        <span>
+                          <strong className="text-foreground">{e.int_value}</strong>{' '}
+                          {activeKeys.find(k => k.key === e.key)?.label ?? e.key}
+                        </span>
+                      </div>
+                    ))}
+                    {(plan.benefits ?? []).map((b: string, i: number) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <Sparkles className="size-3.5 text-primary shrink-0" />
+                        <span>{b}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-8 pt-4 border-t">
+                  {isCurrent ? (
+                    <Button variant="outline" disabled className="w-full">
+                      Current Plan
+                    </Button>
+                  ) : isFree ? (
+                    <Button variant="outline" disabled className="w-full">
+                      Included
+                    </Button>
+                  ) : (
+                    <Button
+                      className="w-full"
+                      disabled={!!processingSub && processingSub.status === 'processing'}
+                      onClick={() => {
+                        setSelectedPlan(plan);
+                        setStep('details');
+                        setProofMediaId(null);
+                        setProofPreview(null);
+                      }}
+                    >
+                      Choose Plan
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Manual Checkout Flow Modal */}
+      {selectedPlan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="relative w-full max-w-lg rounded-2xl border bg-card p-6 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setSelectedPlan(null)}
+              className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
+            >
+              <X className="size-5" />
+            </button>
+
+            {/* STEP 1: Bank Transfer Instructions */}
+            {step === 'details' && (
+              <div className="space-y-4">
+                <div>
+                  <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-bold uppercase text-primary">
+                    Step 1 of 2 · Bank Transfer
+                  </span>
+                  <h2 className="mt-1 font-display text-xl font-bold">Pay with Bank Transfer</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Transfer the exact plan amount to our official receiving account below.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border bg-secondary/30 p-4 space-y-3">
+                  <div className="flex items-center justify-between border-b pb-2">
+                    <span className="text-xs text-muted-foreground">Plan Selected</span>
+                    <span className="font-bold">{selectedPlan.name}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-b pb-2">
+                    <span className="text-xs text-muted-foreground">Amount to Transfer</span>
+                    <span className="font-mono text-lg font-extrabold text-primary">
+                      {formatMoney(Number(selectedPlan.amount_monthly), selectedPlan.currency_code)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground">Bank Name</span>
+                    <p className="font-bold">{primaryAccount.bank_name}</p>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground">Account Name</span>
+                    <p className="font-bold">{primaryAccount.account_name}</p>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground">Account Number</span>
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xl font-black tracking-wider text-primary">
+                        {primaryAccount.account_number}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleCopy(primaryAccount.account_number)}
+                        className="text-xs"
+                      >
+                        {copied ? <Check className="mr-1 size-3.5 text-primary" /> : <Copy className="mr-1 size-3.5" />}
+                        {copied ? 'Copied' : 'Copy'}
+                      </Button>
+                    </div>
+                  </div>
+                  {primaryAccount.instructions && (
+                    <p className="text-xs italic text-muted-foreground border-t pt-2">
+                      {primaryAccount.instructions}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-lg bg-primary/5 border border-primary/20 p-3 text-xs text-primary font-medium">
+                  Important: Please make the transfer now and save a screenshot of your successful debit or transfer receipt before clicking Next.
+                </div>
+
+                <Button className="w-full" onClick={() => setStep('upload')}>
+                  Next: Upload Transfer Receipt →
+                </Button>
+              </div>
+            )}
+
+            {/* STEP 2: Upload Payment Proof */}
+            {step === 'upload' && (
+              <div className="space-y-4">
+                <div>
+                  <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-bold uppercase text-primary">
+                    Step 2 of 2 · Payment Evidence
+                  </span>
+                  <h2 className="mt-1 font-display text-xl font-bold">Upload Transfer Receipt</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Upload a clear screenshot of your successful bank transfer receipt. Make sure the transaction amount, date and payment details are visible.
+                  </p>
+                </div>
+
+                {proofPreview ? (
+                  <div className="space-y-3">
+                    <div className="relative max-h-56 overflow-hidden rounded-xl border bg-black/10">
+                      <img src={proofPreview} alt="Receipt Screenshot" className="size-full object-contain" />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full text-xs"
+                      onClick={() => {
+                        setProofPreview(null);
+                        setProofMediaId(null);
+                      }}
+                    >
+                      Remove and Select Different Image
+                    </Button>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-primary/40 bg-secondary/20 p-8 text-center cursor-pointer hover:bg-secondary/40 transition-colors">
+                    <UploadCloud className="size-10 text-primary mb-2" />
+                    <span className="text-sm font-bold">Click to select receipt screenshot</span>
+                    <span className="text-xs text-muted-foreground mt-1">PNG, JPG, or WEBP up to 5MB</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleFileUpload}
+                      disabled={uploading}
+                    />
+                    {uploading && <p className="mt-2 text-xs font-bold text-primary animate-pulse">Uploading to Cloudinary…</p>}
+                  </label>
+                )}
+
+                <div className="flex gap-2 pt-2">
+                  <Button variant="outline" className="w-1/3" onClick={() => setStep('details')}>
+                    ← Back
+                  </Button>
+                  <Button
+                    className="w-2/3"
+                    disabled={!proofMediaId || submitting}
+                    onClick={handleSubmitPayment}
+                  >
+                    {submitting ? 'Submitting…' : 'Submit Payment'}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: Immediate Processing Screen */}
+            {step === 'processing' && activeSubmission && (
+              <div className="text-center space-y-4 py-2">
+                <div className="mx-auto grid size-16 place-items-center rounded-full bg-amber-500/10 text-amber-500">
+                  <Clock className="size-8 animate-pulse" />
+                </div>
+                <div>
+                  <h2 className="font-display text-2xl font-extrabold">Payment Processing</h2>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    We are confirming your payment. Your subscription will be activated automatically once payment is verified.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border bg-secondary/30 p-4 text-left text-xs space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Selected Plan:</span>
+                    <span className="font-bold">{selectedPlan.name}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Amount:</span>
+                    <span className="font-bold">
+                      {formatMoney(Number(selectedPlan.amount_monthly), selectedPlan.currency_code)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Payment Reference:</span>
+                    <span className="font-mono font-bold text-primary">{activeSubmission.reference}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Current Status:</span>
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-500">
+                      Processing
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t pt-2">
+                    <span className="text-muted-foreground">Auto-Activation Countdown:</span>
+                    <span className="font-mono font-bold text-amber-500">
+                      {countdown > 0 ? `${Math.floor(countdown / 60)}m ${countdown % 60}s` : 'Activating…'}
+                    </span>
+                  </div>
+                </div>
+
+                <Button
+                  className="w-full"
+                  onClick={() => {
+                    setSelectedPlan(null);
+                    void refetchState();
+                  }}
+                >
+                  Return to Subscription Dashboard
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

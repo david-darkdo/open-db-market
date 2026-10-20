@@ -1,0 +1,273 @@
+import { createFileRoute } from '@tanstack/react-router';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Clock, ExternalLink, Filter, Search, XCircle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { AdminHeader } from '@/components/AdminUI';
+import { adminApproveSubmissionFn, adminGetPaymentSubmissionsFn, adminRejectSubmissionFn } from '@/lib/subscription.functions';
+import { formatMoney, publicMediaUrl } from '@/lib/format';
+import { pageHead } from '@/lib/seo';
+
+export const Route = createFileRoute('/admin/payments')({
+  head: () => pageHead('Payment Submissions', 'Review and reconcile seller subscription payments.', { noindex: true }),
+  component: PaymentsPage,
+});
+
+function PaymentsPage() {
+  const qc = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState<'all' | 'processing' | 'active' | 'rejected'>('all');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedProofUrl, setSelectedProofUrl] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const { data: submissions = [], isLoading } = useQuery({
+    queryKey: ['admin-payment-submissions', statusFilter, searchTerm],
+    queryFn: () => adminGetPaymentSubmissionsFn({ data: { status: statusFilter, search: searchTerm } }),
+    refetchInterval: 15_000, // Refresh automatically
+  });
+
+  const handleApprove = async (id: string) => {
+    if (!confirm('Are you sure you want to approve this payment and activate the subscription immediately?')) return;
+    setBusy(true);
+    try {
+      await adminApproveSubmissionFn({ data: { submissionId: id, reason: 'Manually approved by Administrator' } });
+      void qc.invalidateQueries({ queryKey: ['admin-payment-submissions'] });
+    } catch (e: any) {
+      alert(e?.message ?? 'Failed to approve payment');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReject = async (id: string) => {
+    if (!rejectReason.trim()) {
+      alert('Please enter a rejection reason.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await adminRejectSubmissionFn({ data: { submissionId: id, reason: rejectReason.trim() } });
+      setRejectingId(null);
+      setRejectReason('');
+      void qc.invalidateQueries({ queryKey: ['admin-payment-submissions'] });
+    } catch (e: any) {
+      alert(e?.message ?? 'Failed to reject payment');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main>
+      <AdminHeader
+        title="Payment Submissions"
+        description="Review seller manual bank transfer submissions, inspect receipt screenshots, and manage subscription activations."
+      />
+
+      {/* Filter and Search Bar */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex rounded-lg border bg-secondary/50 p-1 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('all')}
+            className={`rounded px-3 py-1.5 ${statusFilter === 'all' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground'}`}
+          >
+            All Submissions
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('processing')}
+            className={`flex items-center gap-1.5 rounded px-3 py-1.5 ${statusFilter === 'processing' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground'}`}
+          >
+            <Clock className="size-3" /> Processing
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('active')}
+            className={`flex items-center gap-1.5 rounded px-3 py-1.5 ${statusFilter === 'active' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground'}`}
+          >
+            <CheckCircle2 className="size-3" /> Active
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('rejected')}
+            className={`flex items-center gap-1.5 rounded px-3 py-1.5 ${statusFilter === 'rejected' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground'}`}
+          >
+            <XCircle className="size-3" /> Rejected
+          </button>
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+          <Input
+            placeholder="Search by reference…"
+            className="pl-9 text-xs"
+            value={searchTerm}
+            onChange={e => setSearchTerm(e.target.value)}
+          />
+        </div>
+      </div>
+
+      {isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading submissions…</p>
+      ) : submissions.length === 0 ? (
+        <div className="rounded-xl border border-dashed p-10 text-center">
+          <Filter className="mx-auto size-10 text-muted-foreground" />
+          <h3 className="mt-2 text-base font-bold">No Submissions Found</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {statusFilter !== 'all' ? `No submissions with status "${statusFilter}".` : 'No seller has submitted payment proof yet.'}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {submissions.map((sub: any) => {
+            const proofPath = sub.media_assets?.storage_path;
+            const proofUrl = proofPath ? publicMediaUrl(proofPath) : null;
+            const isProcessing = sub.status === 'processing';
+            const autoDueIn = sub.auto_activate_at ? Math.max(0, Math.round((new Date(sub.auto_activate_at).getTime() - Date.now()) / 1000)) : 0;
+
+            return (
+              <div
+                key={sub.id}
+                className="flex flex-col gap-4 rounded-xl border bg-card p-4 transition-colors hover:border-primary/50 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="space-y-1 sm:max-w-md">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-primary">{sub.reference}</span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                        sub.status === 'active'
+                          ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
+                          : sub.status === 'processing'
+                          ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20 animate-pulse'
+                          : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+                      }`}
+                    >
+                      {sub.status}
+                    </span>
+                    <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">
+                      {sub.sellers?.mode ?? 'Seller'}
+                    </span>
+                  </div>
+
+                  <p className="font-display text-sm font-bold">
+                    {sub.sellers?.storefronts?.display_name ?? 'Showroom'}{' '}
+                    <span className="text-xs font-normal text-muted-foreground">
+                      ({sub.plans?.name ?? 'Plan'})
+                    </span>
+                  </p>
+
+                  <p className="text-xs text-muted-foreground">
+                    Amount:{' '}
+                    <span className="font-semibold text-foreground">
+                      {formatMoney(Number(sub.amount), sub.currency_code)}
+                    </span>{' '}
+                    · Submitted: {new Date(sub.created_at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
+                  </p>
+
+                  {isProcessing && (
+                    <p className="text-xs text-amber-500 font-medium">
+                      ⏱ Auto-activates in: {autoDueIn > 0 ? `${autoDueIn}s` : 'Due for activation'}
+                    </p>
+                  )}
+
+                  {sub.review_note && (
+                    <p className="text-xs italic text-muted-foreground">Note: {sub.review_note}</p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  {/* Proof thumbnail */}
+                  {proofUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProofUrl(proofUrl)}
+                      className="group relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-secondary hover:border-primary"
+                      title="Click to view full receipt"
+                    >
+                      <img src={proofUrl} alt="Transfer Receipt" className="size-full object-cover" />
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
+                        <ExternalLink className="size-4 text-white" />
+                      </div>
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted-foreground italic">No receipt attached</span>
+                  )}
+
+                  {/* Actions */}
+                  {isProcessing && (
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => handleApprove(sub.id)}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-xs"
+                      >
+                        Approve Now
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={busy}
+                        onClick={() => setRejectingId(sub.id)}
+                        className="text-xs"
+                      >
+                        Reject
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Proof Viewer Modal */}
+      {selectedProofUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="relative max-h-[90vh] max-w-2xl overflow-hidden rounded-xl bg-card p-4 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-sm font-bold">Bank Transfer Receipt Screenshot</h3>
+              <Button variant="ghost" size="sm" onClick={() => setSelectedProofUrl(null)}>
+                Close
+              </Button>
+            </div>
+            <div className="max-h-[80vh] overflow-auto rounded border">
+              <img src={selectedProofUrl} alt="Transfer Proof" className="w-full object-contain" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rejection Modal */}
+      {rejectingId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-2xl">
+            <h3 className="font-display text-base font-bold text-destructive">Reject Payment Submission</h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Explain why this submission was rejected (e.g., incorrect amount, unreadable receipt).
+            </p>
+            <textarea
+              className="mt-3 min-h-24 w-full rounded-md border bg-secondary p-3 text-sm"
+              placeholder="Rejection reason…"
+              value={rejectReason}
+              onChange={e => setRejectReason(e.target.value)}
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => { setRejectingId(null); setRejectReason(''); }}>
+                Cancel
+              </Button>
+              <Button variant="destructive" size="sm" disabled={busy} onClick={() => handleReject(rejectingId)}>
+                Confirm Rejection
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

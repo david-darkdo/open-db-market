@@ -1,10 +1,11 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Heart, Home, LogOut, Menu, Moon, Plus, Search, Settings, ShieldCheck, ShoppingCart, Store, Sun, UserRound, X } from 'lucide-react';
+import { Bell, CreditCard, Heart, Home, LogOut, Menu, Moon, Plus, Search, Settings, ShieldCheck, ShoppingCart, Store, Sun, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { setTheme, useTheme } from '@/lib/theme';
 import { useMySeller } from '@/lib/seller';
+import { useIsAdmin } from '@/lib/admin';
 import { supabase } from '@/integrations/supabase/client';
 
 function useSignOut() {
@@ -30,7 +31,7 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const { data: seller } = useMySeller(user?.id);
   const theme = useTheme();
-  const { data: admin } = useQuery({ queryKey: ['menu-admin', user?.id], enabled: !!user, queryFn: async () => (await supabase.rpc('is_admin')).data === true });
+  const { data: isAdmin } = useIsAdmin(user?.id);
   const close = () => setOpen(false);
   return (
     <>
@@ -63,9 +64,10 @@ export function SiteHeader() {
             </div>
             {seller?.store && <Link to="/s/$slug" params={{ slug: seller.store.slug }} onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Store className="size-5 text-primary" />My Showroom</Link>}
             <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{seller ? 'Seller centre' : 'Become a seller'}</Link>
+            <Link to="/subscription" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><CreditCard className="size-5 text-primary" />Subscriptions</Link>
             <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Heart className="size-5 text-primary" />Saved Items</Link>
             <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Settings className="size-5 text-primary" />Settings</Link>
-            {admin && <Link to="/admin" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><ShieldCheck className="size-5 text-primary" />Command Center<span className="text-[9px] font-medium text-ink-muted">ADMIN ONLY</span></Link>}
+            {isAdmin && <Link to="/admin" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><ShieldCheck className="size-5 text-primary" />Command Center<span className="text-[9px] font-medium text-ink-muted">ADMIN ONLY</span></Link>}
             <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
               {theme === 'dark' ? <Sun className="size-5 text-primary" /> : <Moon className="size-5 text-primary" />}{theme === 'dark' ? 'Light mode' : 'Dark mode'}
             </button>
