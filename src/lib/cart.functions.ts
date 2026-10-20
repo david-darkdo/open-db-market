@@ -1,45 +1,73 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-/** One cart row with its listing, seller and storefront context. Grouping happens in the UI. */
+export type CartItemRow = {
+  item_id: string;
+  quantity: number;
+  listing_id: string;
+  slug: string;
+  title: string;
+  amount: number | string | null;
+  currency_code: string;
+  price_unit: string | null;
+  is_starting_price: boolean | null;
+  status: string;
+  city: string | null;
+  state: string | null;
+  primary_path: string | null;
+  seller_id: string;
+  seller_name: string;
+  seller_slug: string;
+  seller_verified: boolean;
+  whatsapp_e164: string;
+};
+
+export function mapCartItemRow(r: any): CartItemRow {
+  const l = r.listing;
+  const s = l?.seller;
+  const sf = Array.isArray(s?.storefronts) ? s.storefronts[0] : s?.storefronts;
+  const primaryMedia = (l?.listing_media ?? []).find((m: any) => m.role === "primary") ?? l?.listing_media?.[0];
+  return {
+    item_id: r.id,
+    quantity: Number(r.quantity ?? 1),
+    listing_id: l?.id ?? r.listing_id,
+    slug: l?.slug ?? "",
+    title: l?.title ?? "Product",
+    amount: l?.amount ?? null,
+    currency_code: l?.currency_code ?? "NGN",
+    price_unit: l?.price_unit ?? null,
+    is_starting_price: l?.is_starting_price ?? false,
+    status: l?.status ?? "draft",
+    city: l?.city ?? sf?.city ?? null,
+    state: l?.state ?? sf?.state ?? null,
+    primary_path: primaryMedia?.media?.storage_path ?? null,
+    seller_id: s?.id ?? l?.seller_id ?? "unknown",
+    seller_name: sf?.display_name ?? "Seller",
+    seller_slug: sf?.slug ?? "",
+    seller_verified: s?.is_verified ?? false,
+    whatsapp_e164: s?.whatsapp_e164 ?? "",
+  };
+}
+
+export const CART_SELECT =
+  "id,quantity,listing_id,listing:listings(id,slug,title,amount,currency_code,price_unit,is_starting_price,status,city,state,seller_id,listing_media(role,media:media_assets(storage_path)),seller:sellers(id,whatsapp_e164,is_verified,storefronts(display_name,slug,city,state)))";
+
+/** One cart row with its listing, primary media, seller and storefront context. Grouping happens in the UI. */
 export const getCartFn = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { data, error } = await context.supabase
       .from("cart_items")
-      .select(
-        "id,quantity,listing:listings(id,slug,title,amount,currency_code,price_unit,is_starting_price,status,city,seller_id,seller:sellers(id,whatsapp_e164,is_verified,storefronts(display_name,slug,city,state)))",
-      )
+      .select(CART_SELECT)
       .eq("user_id", context.userId)
       .order("created_at");
     if (error) throw new Error(error.message);
-    return (data ?? []).map((r: any) => {
-      const l = r.listing;
-      const s = l?.seller;
-      const sf = Array.isArray(s?.storefronts) ? s.storefronts[0] : s?.storefronts;
-      return {
-        item_id: r.id,
-        quantity: r.quantity,
-        listing_id: l?.id,
-        slug: l?.slug,
-        title: l?.title,
-        amount: l?.amount,
-        currency_code: l?.currency_code,
-        price_unit: l?.price_unit,
-        status: l?.status,
-        city: l?.city,
-        seller_id: s?.id,
-        seller_name: sf?.display_name ?? "Seller",
-        seller_slug: sf?.slug ?? "",
-        seller_verified: s?.is_verified ?? false,
-        whatsapp_e164: s?.whatsapp_e164 ?? "",
-      };
-    });
+    return (data ?? []).map(mapCartItemRow);
   });
 
 export const addToCartFn = createServerFn({ method: "POST" })
-  .inputValidator((i: { listingId: string }) => i)
   .middleware([requireSupabaseAuth])
+  .inputValidator((i: { listingId: string }) => i)
   .handler(async ({ context, data }) => {
     const sb = context.supabase;
     const { data: existing } = await sb
@@ -49,33 +77,41 @@ export const addToCartFn = createServerFn({ method: "POST" })
       .eq("listing_id", data.listingId)
       .maybeSingle();
     if (existing) {
-      const { error } = await sb.from("cart_items").update({ quantity: existing.quantity + 1 }).eq("id", existing.id);
+      const nextQty = Math.min(99, Number(existing.quantity) + 1);
+      const { error } = await sb.from("cart_items").update({ quantity: nextQty }).eq("id", existing.id);
       if (error) throw new Error(error.message);
+      return { ok: true, id: existing.id as string, quantity: nextQty };
     } else {
-      const { error } = await sb.from("cart_items").insert({ user_id: context.userId, listing_id: data.listingId, quantity: 1 });
+      const { data: inserted, error } = await sb
+        .from("cart_items")
+        .insert({ user_id: context.userId, listing_id: data.listingId, quantity: 1 })
+        .select("id,quantity")
+        .single();
       if (error) throw new Error(error.message);
+      return { ok: true, id: inserted.id as string, quantity: Number(inserted.quantity) };
     }
-    return { ok: true };
   });
 
 export const setCartQtyFn = createServerFn({ method: "POST" })
-  .inputValidator((i: { itemId: string; quantity: number }) => i)
   .middleware([requireSupabaseAuth])
+  .inputValidator((i: { itemId: string; quantity: number }) => i)
   .handler(async ({ context, data }) => {
     const qty = Math.floor(data.quantity);
     if (qty <= 0) {
       const { error } = await context.supabase.from("cart_items").delete().eq("id", data.itemId).eq("user_id", context.userId);
       if (error) throw new Error(error.message);
+      return { ok: true, quantity: 0 };
     } else {
-      const { error } = await context.supabase.from("cart_items").update({ quantity: Math.min(qty, 99) }).eq("id", data.itemId).eq("user_id", context.userId);
+      const nextQty = Math.min(qty, 99);
+      const { error } = await context.supabase.from("cart_items").update({ quantity: nextQty }).eq("id", data.itemId).eq("user_id", context.userId);
       if (error) throw new Error(error.message);
+      return { ok: true, quantity: nextQty };
     }
-    return { ok: true };
   });
 
 export const removeCartItemFn = createServerFn({ method: "POST" })
-  .inputValidator((i: { itemId: string }) => i)
   .middleware([requireSupabaseAuth])
+  .inputValidator((i: { itemId: string }) => i)
   .handler(async ({ context, data }) => {
     const { error } = await context.supabase.from("cart_items").delete().eq("id", data.itemId).eq("user_id", context.userId);
     if (error) throw new Error(error.message);
@@ -91,8 +127,8 @@ export const clearCartFn = createServerFn({ method: "POST" })
   });
 
 export const toggleSavedFn = createServerFn({ method: "POST" })
-  .inputValidator((i: { listingId: string }) => i)
   .middleware([requireSupabaseAuth])
+  .inputValidator((i: { listingId: string }) => i)
   .handler(async ({ context, data }) => {
     const sb = context.supabase;
     const { data: existing } = await sb

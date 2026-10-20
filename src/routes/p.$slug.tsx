@@ -4,7 +4,8 @@ import { BadgeCheck, Heart, MapPin, ShoppingCart } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { getListingFn } from '@/lib/public.functions';
-import { addToCartFn, toggleSavedFn } from '@/lib/cart.functions';
+import { toggleSavedFn } from '@/lib/cart.functions';
+import { useCartMembership } from '@/lib/cart';
 import { pageHead } from '@/lib/seo';
 import { priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { Button } from '@/components/ui/button';
@@ -92,29 +93,34 @@ function Product() {
 function ProductActions({ listingId, slug }: { listingId: string; slug: string }) {
   const { user } = useAuth();
   const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
+  const { inCart, quantity, pending, addOrIncrement } = useCartMembership(listingId);
+  const [saving, setSaving] = useState(false);
   const needAuth = () => { toast.info('Sign in to use this feature.'); };
-  const run = async (fn: () => Promise<unknown>, done: string) => {
+  const runSave = async () => {
     if (!user) return needAuth();
-    setBusy(true);
+    setSaving(true);
     try {
-      await fn();
-      toast.success(done);
-      void qc.invalidateQueries({ queryKey: ['cart'] });
-      void qc.invalidateQueries({ queryKey: ['cart-count'] });
+      await toggleSavedFn({ data: { listingId } });
+      toast.success('Saved list updated.');
       void qc.invalidateQueries({ queryKey: ['saved'] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Action failed');
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   };
   return (
     <div className="mt-6 flex gap-2">
-      <Button className="flex-1" disabled={busy} onClick={() => void run(() => addToCartFn({ data: { listingId } }), 'Added to your cart.')}>
-        <ShoppingCart className="size-4" />Add to cart
+      <Button
+        className="flex-1"
+        variant={inCart ? 'default' : 'default'}
+        disabled={pending}
+        onClick={() => void addOrIncrement()}
+      >
+        <ShoppingCart className="size-4" />
+        {pending ? 'Adding…' : inCart ? `In cart (${quantity}) · Add more` : 'Add to cart'}
       </Button>
-      <Button variant="outline" disabled={busy} aria-label="Save this product" onClick={() => void run(() => toggleSavedFn({ data: { listingId } }), 'Saved list updated.')}>
+      <Button variant="outline" disabled={saving} aria-label="Save this product" onClick={() => void runSave()}>
         <Heart className="size-4" />Save
       </Button>
       <span className="sr-only">{slug}</span>

@@ -25,6 +25,8 @@ const sampleRef: LocationReferenceData = {
   ],
   cities: [
     { id: 'city-ng-abuja', name: 'Abuja', region_id: 'reg-ng-fc' },
+    { id: 'd31d3100-c576-4a58-a22d-c45bd9e7fe36', name: 'Dei-Dei', region_id: 'reg-ng-fc' },
+    { id: '22b71702-9cb2-4ede-a77f-f2cc7474ca55', name: 'Madala', region_id: 'reg-ng-fc' },
     { id: 'city-ng-ikeja', name: 'Ikeja', region_id: 'reg-ng-la' },
     { id: 'city-cn-sz', name: 'Shenzhen', region_id: 'reg-cn-gd' },
     { id: 'city-us-la', name: 'Los Angeles', region_id: 'reg-us-ca' },
@@ -133,5 +135,28 @@ describe('seller experience & onboarding location hierarchy', () => {
     expect(parseDbError(new Error('CITY_REGION_MISMATCH: bad city')).message).toBe(
       'Selected city does not belong to the chosen state or region.'
     );
+  });
+
+  it('supports independent Dei-Dei and Madala city selections under Nigeria -> FCT', () => {
+    const fctCities = sampleRef.cities.filter((c) => c.region_id === 'reg-ng-fc');
+    expect(filterLocationOptions(fctCities, 'dei-dei').map((c) => c.name)).toEqual(['Dei-Dei']);
+    expect(filterLocationOptions(fctCities, 'madala').map((c) => c.name)).toEqual(['Madala']);
+    expect(
+      validateLocationSelection(
+        { country: 'NG', region: 'reg-ng-fc', city: 'd31d3100-c576-4a58-a22d-c45bd9e7fe36' },
+        sampleRef,
+        fctCities
+      )
+    ).toBeNull();
+    expect(
+      locationNames(sampleRef, {
+        country: 'NG',
+        region: 'reg-ng-fc',
+        city: 'd31d3100-c576-4a58-a22d-c45bd9e7fe36',
+      })
+    ).toEqual({
+      city: 'Dei-Dei',
+      region: 'Federal Capital Territory (FCT)',
+    });
   });
 });

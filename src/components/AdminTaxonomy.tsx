@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { parseDbError } from '@/lib/db-errors';
+import { publicMediaUrl } from '@/lib/format';
 import { uploadMedia } from '@/lib/seller';
 import { slugify } from '@/lib/seller';
 import { ATTR_TYPES, ATTR_TYPE_LABELS } from '@/lib/catalogue';
@@ -26,10 +27,10 @@ function useTaxonomy(mode: Mode) {
     queryFn: async () => {
       const [n, c, s, f, a, sellers, usage] = await Promise.all([
         supabase.from('niches').select('*').order('sort_order'),
-        supabase.from('categories').select('*').order('sort_order'),
+        supabase.from('categories').select('*, media:media_assets!categories_image_media_id_fkey(storage_path)').order('sort_order'),
         supabase.from('subcategories').select('*').order('sort_order'),
         supabase.from('catalogue_families').select('*').order('name'),
-        supabase.from('attribute_definitions').select('*').order('sort_order'),
+        supabase.from('attribute_definitions').select('*, media:media_assets!attribute_definitions_image_media_id_fkey(storage_path)').order('sort_order'),
         supabase.from('sellers').select('id, storefronts(display_name)'),
         supabase.rpc('admin_taxonomy_usage'),
       ]);
@@ -52,7 +53,11 @@ export function AdminTaxonomy({ mode = 'product' }: { mode?: Mode }) {
   const { data: raw, isLoading, error } = useTaxonomy(mode);
   const data = raw && q ? { ...raw, niches: raw.niches.filter(x => match(x.name, q)), categories: raw.categories.filter(x => match(x.name, q)), subcategories: raw.subcategories.filter(x => match(x.name, q)), families: raw.families.filter(x => match(x.name, q)), attributes: raw.attributes.filter(x => match(x.label, q)) } : raw;
   const qc = useQueryClient();
-  const refresh = () => qc.invalidateQueries({ queryKey: ['admin-taxonomy'] });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['admin-taxonomy'] });
+    void qc.invalidateQueries({ queryKey: ['taxonomy'] });
+    void qc.invalidateQueries({ queryKey: ['studio-taxonomy'] });
+  };
 
   if (isLoading) return <p className="py-8 text-sm text-muted-foreground">Loading taxonomy…</p>;
   if (error || !data) return <p role="alert" className="py-8 text-sm text-destructive">Taxonomy could not load.</p>;
@@ -143,8 +148,12 @@ function NichesPanel({ data, refresh }: { data: TaxData; refresh: () => void }) 
 
 function CategoriesPanel({ data, refresh }: { data: TaxData; refresh: () => void }) {
   const { busy, error, message, run } = usePanelAction(async (f) => {
-    const r = await supabase.from('categories').insert({ niche_id: get(f, 'niche_id'), name: get(f, 'name'), slug: slugify(get(f, 'name')), sort_order: data.categories.length + 1 });
+    const r = await supabase.from('categories').insert({ niche_id: get(f, 'niche_id'), name: get(f, 'name'), slug: slugify(get(f, 'name')), sort_order: data.categories.length + 1 }).select('id').single();
     if (r.error) throw r.error;
+    const imgFile = f.get('image');
+    if (imgFile instanceof File && imgFile.size > 0) {
+      await uploadMedia({ target: { kind: 'category', id: r.data.id }, file: imgFile });
+    }
   }, refresh);
   
   return (
@@ -152,6 +161,7 @@ function CategoriesPanel({ data, refresh }: { data: TaxData; refresh: () => void
       <Panel title="Create category" onSubmit={run} busy={busy} error={error} message={message} submitLabel="Create category">
         <div><Label htmlFor="niche_id">Niche</Label><select id="niche_id" name="niche_id" required className={selectClass}><option value="">Select niche</option>{data.niches.map(n => <option key={n.id} value={n.id}>{n.name} ({n.mode})</option>)}</select></div>
         <div><Label htmlFor="name">Name</Label><Input id="name" name="name" required /></div>
+        <div><Label htmlFor="new-category-image">Category photo (optional)</Label><Input id="new-category-image" name="image" type="file" accept="image/jpeg,image/png,image/webp" /></div>
       </Panel>
       <EditableRows table="categories" rows={data.categories} data={data} refresh={refresh} />
     </>
@@ -242,7 +252,10 @@ function EditableRows({ table,rows,data,refresh }: { table:EditableTable; rows:a
  const swap = async (a:any,b:any) => { if(!b) return; const ao=a.sort_order, bo=b.sort_order===ao ? ao+1 : b.sort_order; await update(a.id,{sort_order:bo}); await update(b.id,{sort_order:ao}); };
  const remove = async (r:any) => { if((data.usage[r.id] ?? 0) > 0) { setError('In use by listings — deactivate instead of deleting.'); return; } if(!confirm(`Delete ${r.name ?? r.label}?`)) return; setBusy(true); setError(''); const d = await supabase.from(table).delete().eq('id', r.id); setBusy(false); if(d.error) setError(parseDbError(d.error).message); else refresh(); };
  return <div className="mt-4 space-y-3">
- {rows.map((r,i)=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-3"><div className="min-w-0"><p className="font-semibold">{r.name ?? r.label}</p><p className="text-xs text-muted-foreground">{(data.usage[r.id] ?? 0)} listing{data.usage[r.id] === 1 ? '' : 's'} · {r.category_id ? data.categories.find(c=>c.id===r.category_id)?.name : r.niche_id ? data.niches.find(n=>n.id===r.niche_id)?.name : r.mode} · {r.is_active ? 'Active' : 'Inactive'}</p></div><div className="flex gap-2"><Button size="sm" variant="ghost" aria-label={`Move ${r.name ?? r.label} up`} disabled={busy || i===0} onClick={()=>void swap(r, rows[i-1])}>↑</Button><Button size="sm" variant="ghost" aria-label={`Move ${r.name ?? r.label} down`} disabled={busy || i===rows.length-1} onClick={()=>void swap(r, rows[i+1])}>↓</Button><Button size="sm" variant="outline" disabled={busy} onClick={()=>setSelected(r)}>Edit</Button><Button size="sm" variant="ghost" disabled={busy} onClick={()=>void update(r.id,{is_active:!r.is_active})}>{r.is_active ? 'Deactivate' : 'Activate'}</Button><Button size="sm" variant="ghost" disabled={busy || (data.usage[r.id] ?? 0) > 0} title={(data.usage[r.id] ?? 0) > 0 ? 'In use — cannot delete' : 'Delete'} onClick={()=>void remove(r)}>Delete</Button></div></div>)}
+ {rows.map((r,i)=>{
+  const thumbUrl = publicMediaUrl(r.media?.storage_path, 'thumb');
+  return <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-3"><div className="flex min-w-0 items-center gap-3">{(table === 'categories' || table === 'attribute_definitions') && <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full border bg-secondary text-[10px] font-bold text-muted-foreground">{thumbUrl ? <img src={thumbUrl} alt={r.name ?? r.label} className="h-full w-full object-cover" /> : 'No img'}</span>}<div className="min-w-0"><p className="font-semibold">{r.name ?? r.label}</p><p className="text-xs text-muted-foreground">{(data.usage[r.id] ?? 0)} listing{data.usage[r.id] === 1 ? '' : 's'} · {r.category_id ? data.categories.find(c=>c.id===r.category_id)?.name : r.niche_id ? data.niches.find(n=>n.id===r.niche_id)?.name : r.mode} · {r.is_active ? 'Active' : 'Inactive'}</p></div></div><div className="flex gap-2"><Button size="sm" variant="ghost" aria-label={`Move ${r.name ?? r.label} up`} disabled={busy || i===0} onClick={()=>void swap(r, rows[i-1])}>↑</Button><Button size="sm" variant="ghost" aria-label={`Move ${r.name ?? r.label} down`} disabled={busy || i===rows.length-1} onClick={()=>void swap(r, rows[i+1])}>↓</Button><Button size="sm" variant="outline" disabled={busy} onClick={()=>setSelected(r)}>Edit</Button><Button size="sm" variant="ghost" disabled={busy} onClick={()=>void update(r.id,{is_active:!r.is_active})}>{r.is_active ? 'Deactivate' : 'Activate'}</Button><Button size="sm" variant="ghost" disabled={busy || (data.usage[r.id] ?? 0) > 0} title={(data.usage[r.id] ?? 0) > 0 ? 'In use — cannot delete' : 'Delete'} onClick={()=>void remove(r)}>Delete</Button></div></div>;
+ })}
  {!rows.length && <p className="text-sm text-muted-foreground">None yet.</p>}
  {selected && <form key={selected.id} className="space-y-3 border-t py-4" onSubmit={async e=>{
  e.preventDefault();const f=new FormData(e.currentTarget);const payload:any={is_active:f.get('active')==='on',sort_order:Number(get(f,'order'))};
@@ -261,7 +274,22 @@ function EditableRows({ table,rows,data,refresh }: { table:EditableTable; rows:a
  {(table==='catalogue_families' || table==='attribute_definitions') && <><Label htmlFor="edit-sub">Subcategory</Label><select id="edit-sub" name="sub" className={selectClass} value={selected.subcategory_id ?? ''} onChange={e=>setSelected({...selected,subcategory_id:e.target.value})}><option value="">Whole category</option>{data.subcategories.filter(c=>c.category_id===selected.category_id).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></>}
  {table==='attribute_definitions' && <><Label htmlFor="edit-key">Stable key</Label><Input id="edit-key" name="key" defaultValue={selected.key} required /><Label htmlFor="edit-type">Input type</Label><select id="edit-type" name="type" className={selectClass} defaultValue={selected.data_type}>{ATTR_TYPES.map(t=><option key={t} value={t}>{ATTR_TYPE_LABELS[t]}</option>)}</select><Label htmlFor="edit-options">Options</Label><Input id="edit-options" name="options" defaultValue={selected.options?.join(', ') ?? ''} /><Label htmlFor="edit-unit">Unit</Label><Input id="edit-unit" name="unit" defaultValue={selected.unit ?? ''} /><div className="grid grid-cols-2 gap-3"><Input aria-label="Minimum" name="min" type="number" step="any" defaultValue={selected.min_value ?? ''} /><Input aria-label="Maximum" name="max" type="number" step="any" defaultValue={selected.max_value ?? ''} /></div><label className="flex items-center gap-2 text-sm"><input name="required" type="checkbox" defaultChecked={selected.is_required} />Required to publish</label><label className="flex items-center gap-2 text-sm"><input name="filterable" type="checkbox" defaultChecked={selected.is_filterable} />Filterable</label><label className="flex items-center gap-2 text-sm"><input name="searchable" type="checkbox" defaultChecked={selected.is_searchable} />Searchable</label><Label htmlFor="edit-description">Description</Label><Input id="edit-description" name="description" defaultValue={selected.description ?? ''} />{data.mode==='product' && <><Label htmlFor="edit-family">Product family</Label><select id="edit-family" name="family" className={selectClass} defaultValue={selected.family_id ?? ''}><option value="">All families</option>{data.families.filter(x=>x.category_id===selected.category_id).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></>}</>}
  <Label htmlFor="edit-order">Display order</Label><Input id="edit-order" name="order" type="number" defaultValue={selected.sort_order} /><label className="flex items-center gap-2 text-sm"><input name="active" type="checkbox" defaultChecked={selected.is_active} />Active</label>
- {(table==='categories' || table==='attribute_definitions') && <><Label htmlFor="catalogue-image">Catalogue image</Label><Input id="catalogue-image" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;setBusy(true);setError('');try {await uploadMedia({target:{kind:table==='categories'?'category':'attribute',id:selected.id},file});refresh();}catch(x){setError(parseDbError(x).message);}finally{setBusy(false);e.target.value='';}}} /></>}
+ {(table==='categories' || table==='attribute_definitions') && (() => {
+   const currentRow = rows.find(r => r.id === selected.id) ?? selected;
+   const previewUrl = publicMediaUrl(currentRow.media?.storage_path, 'thumb');
+   return <div className="space-y-2 rounded-lg border bg-card/50 p-3">
+     <Label htmlFor="catalogue-image">{table === 'categories' ? 'Category circular photo' : 'Attribute image'}</Label>
+     <div className="flex flex-wrap items-center gap-3">
+       <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-primary/40 bg-secondary text-xs font-semibold text-muted-foreground">
+         {previewUrl ? <img src={previewUrl} alt={currentRow.name ?? currentRow.label} className="h-full w-full object-cover" /> : 'None'}
+       </span>
+       <div className="flex flex-1 flex-wrap items-center gap-2">
+         <Input id="catalogue-image" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} className="max-w-xs" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;setBusy(true);setError('');try {const up = await uploadMedia({target:{kind:table==='categories'?'category':'attribute',id:selected.id},file});setSelected((prev: any) => prev ? { ...prev, image_media_id: up.mediaId, media: { storage_path: up.storagePath } } : prev);refresh();}catch(x){setError(parseDbError(x).message);}finally{setBusy(false);e.target.value='';}}} />
+         {currentRow.image_media_id && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={async () => { await update(selected.id, { image_media_id: null }); setSelected((prev: any) => prev ? { ...prev, image_media_id: null, media: null } : prev); }}>Remove photo</Button>}
+       </div>
+     </div>
+   </div>;
+ })()}
  <div className="flex gap-2"><Button type="submit" disabled={busy}>Save changes</Button><Button variant="ghost" type="button" onClick={()=>setSelected(null)}>Close editor</Button></div>
  </form>}
  {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

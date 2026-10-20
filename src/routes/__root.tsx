@@ -82,8 +82,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { property: "og:site_name", content: "Open Markets" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "theme-color", content: "#0c1017" },
+      { name: "application-name", content: "OpenMarket" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      { name: "apple-mobile-web-app-title", content: "OpenMarket" },
+      { property: "og:site_name", content: "OpenMarket" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -92,7 +97,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/favicon.ico", sizes: "any" },
+      { rel: "icon", href: "/favicon-32x32.png", type: "image/png", sizes: "32x32" },
+      { rel: "icon", href: "/favicon-16x16.png", type: "image/png", sizes: "16x16" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" },
     ],
   }),
@@ -124,14 +133,18 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
-  useEffect(() => { initTheme(); }, []);
+  useEffect(() => {
+    initTheme();
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+    }
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}><AuthProvider onChange={(ev) => { router.invalidate(); if (ev !== "SIGNED_OUT") queryClient.invalidateQueries(); }}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground">Skip to content</a>
       <SiteHeader />
       <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0"><Outlet /></div>
-      <footer className="bg-ink text-ink-foreground"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8"><Link to="/" search={{ category: '' }} className="font-display text-lg font-bold">Open Markets</Link><p className="text-xs text-ink-muted">Global marketplace</p><p className="text-xs text-ink-muted">Independent sellers · Contact sellers directly on WhatsApp</p></div></footer>
       <BottomNav /><Toaster />
     </AuthProvider></QueryClientProvider>
   );

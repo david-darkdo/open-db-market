@@ -63,7 +63,10 @@ function AuthPage() {
   if (user && mode !== 'code') return <main className="mx-auto max-w-md px-5 py-20"><h1 className="text-3xl font-bold">You're signed in.</h1><p className="mt-3 text-muted-foreground">{user.email}</p><div className="mt-6 flex gap-3"><Button asChild><Link to="/sell">Seller centre</Link></Button><Button asChild variant="outline"><Link to="/search" search={{ q: '', category: '', niche: '', city: '', scope: 'all' }}>Explore</Link></Button></div></main>;
 
   return <main className="mx-auto min-h-[70vh] max-w-md px-5 py-14">
-    <p className="mb-3 text-xs font-bold uppercase text-primary">Open Markets account</p>
+    <div className="mb-4 flex items-center gap-2.5">
+      <img src="/logo.png" alt="OpenMarket logo" width={40} height={40} className="size-10 shrink-0 object-contain" />
+      <span className="text-xs font-bold uppercase tracking-wider text-primary">OpenMarket Account</span>
+    </div>
     <h1 className="text-3xl font-bold">{mode === 'in' ? 'Welcome back.' : mode === 'up' ? 'Create your account.' : 'Verify your email.'}</h1>
     <p className="mt-2 text-sm text-muted-foreground">{mode === 'code' ? 'Enter the 6-digit code from your email to continue.' : 'Browse freely as a guest. An account lets you open a seller showroom.'}</p>
     {mode === 'code' ? <form onSubmit={verify} className="mt-8 space-y-4">

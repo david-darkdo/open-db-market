@@ -50,6 +50,21 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   const families = (tax?.families ?? []).filter(f => validFamily(f, category, sub));
   const labels = Object.fromEntries(attrs.map(a => [a.key, a.label]));
 
+  // Auto-sync dimensional family (e.g., "60 × 60" / slug "60x60") to the "size" attribute when present
+  const selectedFamilyObj = families.find(f => f.id === family);
+  const sizeAttr = attrs.find(a => a.key === 'size' && a.data_type === 'select');
+  const familyMatchedSize = useMemo(() => {
+    if (!selectedFamilyObj || !sizeAttr?.options) return null;
+    const norm = selectedFamilyObj.slug.replace(/[^0-9x]/gi, '').toLowerCase();
+    return sizeAttr.options.find(o => o.toLowerCase() === norm) ?? null;
+  }, [selectedFamilyObj, sizeAttr]);
+
+  useEffect(() => {
+    if (sizeAttr && familyMatchedSize && values[sizeAttr.id] !== familyMatchedSize) {
+      setValues(prev => ({ ...prev, [sizeAttr.id]: familyMatchedSize }));
+    }
+  }, [sizeAttr, familyMatchedSize, values]);
+
   const validate = (s: number, forPublish = false) => {
     const e: Record<string, string> = {};
     if (s >= 0) { if (!category) e['category'] = 'Choose a category.'; }
@@ -136,7 +151,12 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
 
     {step === 1 && <section className="space-y-4">
       {!attrs.length && <p className="text-sm text-muted-foreground">No specifications are defined for this selection. Continue to the next step.</p>}
-      {attrs.map(a => { const id = `attr:${a.id}`; const v = values[a.id] ?? ''; const set = (x: string) => setValues(s => ({ ...s, [a.id]: x }));
+      {familyMatchedSize && sizeAttr && (
+        <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
+          <span className="font-semibold text-primary">{sizeAttr.label}:</span> Locked to <span className="font-bold">{selectedFamilyObj?.name}</span> from your selected product family.
+        </div>
+      )}
+      {attrs.filter(a => !(familyMatchedSize && sizeAttr && a.id === sizeAttr.id)).map(a => { const id = `attr:${a.id}`; const v = values[a.id] ?? ''; const set = (x: string) => setValues(s => ({ ...s, [a.id]: x }));
         return <div key={a.id}><Label htmlFor={id}>{a.label}{a.unit ? ` (${a.unit})` : ''}{a.is_required && <span className="text-primary"> *</span>}</Label>
           {a.data_type === 'select' || a.data_type === 'boolean' ? <select id={id} className={selectClass} value={v} onChange={e => set(e.target.value)} aria-invalid={!!errs[id]}><option value="">Not specified</option>{(a.data_type === 'boolean' ? [['true', 'Yes'], ['false', 'No']] : (a.options ?? []).map(o => [o, o])).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           : a.data_type === 'multiselect' ? <div className="flex flex-wrap gap-2" role="group" aria-label={a.label}>{(a.options ?? []).map(o => { const on = v.split(/[|,]/).map(x => x.trim()).includes(o); return <button type="button" key={o} aria-pressed={on} onClick={() => { const cur = v.split(/[|,]/).map(x => x.trim()).filter(Boolean); set((on ? cur.filter(x => x !== o) : [...cur, o]).join(', ')); }} className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-primary bg-primary/15 text-primary' : ''}`}>{o}</button>; })}</div>

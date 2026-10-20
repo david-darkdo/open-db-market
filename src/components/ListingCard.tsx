@@ -1,9 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { BadgeCheck, MapPin } from "lucide-react";
+import { BadgeCheck, Loader2, MapPin, ShoppingCart } from "lucide-react";
 import { memo } from "react";
+import { useCartMembership } from "@/lib/cart";
 import { priceLabel, publicMediaUrl } from "@/lib/format";
 
 export type CardListing = {
+  id?: string | null;
+  listing_id?: string | null;
   slug: string;
   title: string;
   amount: number | string | null;
@@ -23,6 +26,8 @@ export type CardListing = {
 
 /** Product card: product area links to the product; the seller row links to the seller's showroom. */
 export const ListingCard = memo(function ListingCard({ l, href }: { l: CardListing; href?: { to: string; params?: Record<string, string> } }) {
+  const listingId = (l.id ?? l.listing_id) || undefined;
+  const { inCart, pending, addOrIncrement } = useCartMembership(listingId);
   const img = l.image_url ?? publicMediaUrl(l.primary_path, "card");
   const avatar = publicMediaUrl(l.seller_avatar_path, "thumb");
   const body = (
@@ -37,7 +42,29 @@ export const ListingCard = memo(function ListingCard({ l, href }: { l: CardListi
       </div>
       <div className="space-y-1 px-3 pt-3">
         <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground" style={{ fontFamily: "var(--font-sans)" }}>{l.title}</h3>
-        <p className="font-display text-base font-bold text-primary">{priceLabel(l)}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="min-w-0 truncate font-display text-base font-bold text-primary">{priceLabel(l)}</p>
+          {listingId && (
+            <button
+              type="button"
+              aria-label={inCart ? `In cart: ${l.title} (add another)` : `Add ${l.title} to cart`}
+              aria-pressed={inCart}
+              disabled={pending}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void addOrIncrement();
+              }}
+              className={`grid size-7 shrink-0 place-items-center rounded-full border transition-all focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60 ${
+                inCart
+                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                  : "border-border bg-secondary/70 text-muted-foreground hover:border-primary/60 hover:text-primary"
+              }`}
+            >
+              {pending ? <Loader2 className="size-3.5 animate-spin" /> : <ShoppingCart className="size-3.5" />}
+            </button>
+          )}
+        </div>
         {(l.city || l.state) && <p className="flex items-center gap-0.5 text-[11px] text-muted-foreground"><MapPin className="h-3 w-3" />{l.city || l.state}</p>}
       </div>
     </>

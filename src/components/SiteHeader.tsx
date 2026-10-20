@@ -36,8 +36,9 @@ export function SiteHeader() {
     <>
       <header className="sticky top-0 z-40 border-b border-ink-border bg-ink text-ink-foreground">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <Link to="/" search={{ category: '' }} aria-label="Open Markets home" className="font-display text-lg font-extrabold tracking-wide">
-            OPEN <span className="text-primary">MARKETS</span>
+          <Link to="/" search={{ category: '' }} aria-label="OpenMarket home" className="flex items-center gap-2 font-display text-lg font-extrabold tracking-wide">
+            <img src="/logo.png" alt="OpenMarket logo" width={34} height={34} className="size-8 shrink-0 object-contain" />
+            <span>OPEN<span className="text-primary">MARKET</span></span>
           </Link>
           <div className="flex items-center gap-1">
             <Link to="/profile" aria-label="Notifications" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
@@ -54,7 +55,10 @@ export function SiteHeader() {
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/70" onClick={close} />
           <div className="absolute right-0 top-0 flex h-full w-72 flex-col gap-1 border-l border-ink-border bg-ink p-5 text-ink-foreground">
             <div className="mb-4 flex items-center justify-between">
-              <span className="font-display text-base font-extrabold">OPEN <span className="text-primary">MARKETS</span></span>
+              <span className="flex items-center gap-2 font-display text-base font-extrabold">
+                <img src="/logo.png" alt="" width={28} height={28} className="size-7 shrink-0 object-contain" />
+                <span>OPEN<span className="text-primary">MARKET</span></span>
+              </span>
               <button type="button" aria-label="Close menu" onClick={close} className="grid size-9 place-items-center rounded-full hover:text-primary"><X className="size-5" /></button>
             </div>
             {seller?.store && <Link to="/s/$slug" params={{ slug: seller.store.slug }} onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Store className="size-5 text-primary" />My Showroom</Link>}

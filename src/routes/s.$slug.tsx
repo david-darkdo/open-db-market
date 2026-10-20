@@ -20,11 +20,32 @@ const showroomQuery = (slug: string) => queryOptions({
 
 export const Route = createFileRoute('/s/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(showroomQuery(params.slug)),
-  head: ({ loaderData }) => pageHead(loaderData?.store.display_name ?? 'Showroom unavailable', loaderData?.store.bio ?? 'Explore this Open Markets seller showroom.'),
+  head: ({ loaderData }) => pageHead(loaderData?.store.display_name ?? 'Showroom unavailable', loaderData?.store.bio ?? 'Explore this OpenMarket seller showroom.'),
+  pendingComponent: ShowroomSkeleton,
   errorComponent: () => <p role="alert" className="p-10">Showroom could not load.</p>,
   notFoundComponent: () => <p className="p-10">Showroom not found.</p>,
   component: Showroom,
 });
+
+function ShowroomSkeleton() {
+  return (
+    <main className="mx-auto max-w-4xl pb-24" aria-busy="true" aria-label="Loading showroom">
+      <div className="h-40 w-full animate-pulse bg-secondary md:h-56" />
+      <div className="px-4">
+        <div className="relative z-10 -mt-12 mb-3 flex items-end justify-center">
+          <div className="size-24 animate-pulse rounded-full border-4 border-background bg-secondary md:size-28" />
+        </div>
+        <div className="h-7 w-56 animate-pulse rounded bg-secondary" />
+        <div className="mt-3 h-4 w-80 max-w-full animate-pulse rounded bg-secondary/70" />
+        <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="aspect-square animate-pulse rounded-lg border bg-card" />
+          ))}
+        </div>
+      </div>
+    </main>
+  );
+}
 
 function Showroom() {
   const { slug } = Route.useParams();
@@ -96,7 +117,7 @@ function Showroom() {
 
         {/* Showroom grid */}
         {seller.mode === 'service' && <section aria-label="Service portfolio" className="space-y-6">{data.services.map(s=><article key={s.id} className="border-b pb-5"><h2 className="text-lg font-bold">{s.title}</h2><p className="my-2 text-sm">{s.description}</p><div className="grid grid-cols-2 gap-3">{s.service_media.map((m,i)=>m.media?.kind==='video' ? <video key={i} controls className="col-span-2 w-full" src={publicMediaUrl(m.media.storage_path) ?? ''} /> : m.media && <img key={i} alt={s.title} className="aspect-square w-full object-cover" src={publicMediaUrl(m.media.storage_path) ?? ''} />)}</div><Button asChild variant="whatsapp" className="mt-3"><a href={whatsappLink(seller.whatsapp_e164,s.title,[])} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4" />Enquire on WhatsApp</a></Button></article>)}{!data.services.length && <p className="py-8 text-muted-foreground">No published services yet.</p>}</section>}
-        {seller.mode === 'product' && <ShowroomProducts sellerId={seller.id} facets={data.facets} total={data.productCount} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
+        {seller.mode === 'product' && <ShowroomProducts sellerId={seller.id} facets={data.facets} total={data.productCount} initialListings={data.initialListings} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
       </div>
     </main>
   );
@@ -104,14 +125,17 @@ function Showroom() {
 
 
 type Facet = { category_id: string; category_name: string; category_slug: string; subcategory_id: string | null; subcategory_name: string | null; listings: number };
-function ShowroomProducts({ sellerId, facets, total, isOwner, card, label }: { sellerId: string; facets: Facet[]; total: number; isOwner: boolean; card: { seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean }; label: string }) {
+type InitialShowroomItem = Awaited<ReturnType<typeof getShowroomListingsFn>>[number];
+function ShowroomProducts({ sellerId, facets, total, initialListings, isOwner, card, label }: { sellerId: string; facets: Facet[]; total: number; initialListings?: InitialShowroomItem[]; isOwner: boolean; card: { seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean }; label: string }) {
   const [cat, setCat] = useState(''); const [sub, setSub] = useState('');
   const cats = [...new Map(facets.map(f => [f.category_id, { id: f.category_id, name: f.category_name, n: 0 }])).values()];
   for (const f of facets) { const c = cats.find(x => x.id === f.category_id); if (c) c.n += Number(f.listings); }
   const subs = facets.filter(f => f.category_id === cat && f.subcategory_id);
+  const isUnfiltered = !cat && !sub;
   const q = useInfiniteQuery({
     queryKey: ['showroom-listings', sellerId, cat, sub],
     initialPageParam: 0,
+    ...(isUnfiltered && initialListings ? { initialData: { pages: [initialListings], pageParams: [0] } } : {}),
     queryFn: ({ pageParam }) => getShowroomListingsFn({ data: { sellerId, category: cat, subcategory: sub, offset: pageParam } }),
     getNextPageParam: (last, all) => (last.length === SHOWROOM_PAGE ? all.length * SHOWROOM_PAGE : undefined),
   });

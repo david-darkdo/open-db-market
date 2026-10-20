@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
 import { whatsappLink, formatMoney, priceLabel } from '@/lib/format';
+import { mapCartItemRow } from '@/lib/cart.functions';
 
 describe('seller-grouped WhatsApp checkout', () => {
   it('targets the seller-owned number only, never a central one', () => {
@@ -32,5 +34,74 @@ describe('canonical money display', () => {
   it('respects starting-price and unit labels', () => {
     expect(priceLabel({ amount: 28, currency_code: 'USD', price_unit: 'm²', is_starting_price: false })).toBe('$28 / m²');
     expect(priceLabel({ amount: 100, currency_code: 'NGN', price_unit: null, is_starting_price: true })).toBe('From ₦100');
+  });
+});
+
+describe('cart row mapping, brand assets, and PWA manifest', () => {
+  it('extracts primary image path, seller identity, and Dei-Dei location from cart item rows', () => {
+    const mapped = mapCartItemRow({
+      id: 'item-1',
+      quantity: 3,
+      listing_id: 'listing-1',
+      listing: {
+        id: 'listing-1',
+        slug: 'floor-tiles-a88317',
+        title: 'Floor tiles',
+        amount: 9000,
+        currency_code: 'NGN',
+        price_unit: 'carton',
+        is_starting_price: false,
+        status: 'published',
+        city: 'Dei-Dei',
+        state: 'Federal Capital Territory (FCT)',
+        seller_id: 'seller-1',
+        listing_media: [
+          { role: 'installation', media: { storage_path: 'seller-1/cloudinary/openmarkets/seller-1/inst' } },
+          { role: 'primary', media: { storage_path: 'seller-1/cloudinary/openmarkets/seller-1/prim' } },
+        ],
+        seller: {
+          id: 'seller-1',
+          whatsapp_e164: '+2347081593438',
+          is_verified: true,
+          storefronts: [
+            {
+              display_name: 'DE ENREACH CONCEPT',
+              slug: 'de-enreach-concept',
+              city: 'Dei-Dei',
+              state: 'Federal Capital Territory (FCT)',
+            },
+          ],
+        },
+      },
+    });
+    expect(mapped.primary_path).toBe('seller-1/cloudinary/openmarkets/seller-1/prim');
+    expect(mapped.seller_name).toBe('DE ENREACH CONCEPT');
+    expect(mapped.city).toBe('Dei-Dei');
+    expect(mapped.quantity).toBe(3);
+  });
+
+  it('ships complete OpenMarket brand icons, manifest, and service worker without a global footer', () => {
+    for (const f of [
+      'public/logo.png',
+      'public/favicon.ico',
+      'public/favicon-16x16.png',
+      'public/favicon-32x32.png',
+      'public/apple-touch-icon.png',
+      'public/icon-192.png',
+      'public/icon-512.png',
+      'public/icon-maskable-512.png',
+      'public/manifest.webmanifest',
+      'public/sw.js',
+    ]) {
+      expect(existsSync(f)).toBe(true);
+    }
+    const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'));
+    expect(manifest.name).toBe('OpenMarket');
+    expect(manifest.short_name).toBe('OpenMarket');
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+
+    const rootSrc = readFileSync('src/routes/__root.tsx', 'utf8');
+    expect(rootSrc).not.toContain('<footer');
   });
 });

@@ -28,10 +28,18 @@ export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () 
   const sb = await db();
   const [n, c, s] = await Promise.all([
     sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
-    sb.from("categories").select("id,name,slug,niche_id").eq("is_active", true).order("sort_order"),
+    sb.from("categories").select("id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path)").eq("is_active", true).order("sort_order"),
     sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
   ]);
-  return { niches: n.data ?? [], categories: c.data ?? [], subcategories: s.data ?? [] };
+  const categories = (c.data ?? []).map((cat: any) => ({
+    id: cat.id as string,
+    name: cat.name as string,
+    slug: cat.slug as string,
+    niche_id: cat.niche_id as string,
+    image_media_id: (cat.image_media_id as string | null) ?? null,
+    image_path: (cat.media?.storage_path as string | null) ?? null,
+  }));
+  return { niches: n.data ?? [], categories, subcategories: s.data ?? [] };
 });
 
 export const getListingFn = createServerFn({ method: "GET" })
@@ -116,15 +124,41 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       .eq("slug", data.slug)
       .maybeSingle();
     if (!store) return null;
-    const [{ data: seller }, facets, count] = await Promise.all([
+    const [{ data: seller }, facets, count, services, followers, initialListings] = await Promise.all([
       sb.from("sellers").select("id,mode,whatsapp_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
       sb.rpc("showroom_facets", { p_seller: store.seller_id }),
       sb.from("listings").select("id", { count: "exact", head: true }).eq("seller_id", store.seller_id).eq("status", "published"),
+      sb.from("services").select("id,title,description,amount,currency_code,service_media(media:media_assets(storage_path,kind))").eq("seller_id", store.seller_id).eq("status", "published"),
+      sb.rpc("showroom_follower_count", { p_seller: store.seller_id }),
+      sb.from("listings")
+        .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
+        .eq("seller_id", store.seller_id)
+        .eq("status", "published")
+        .order("published_at", { ascending: false })
+        .range(0, SHOWROOM_PAGE - 1),
     ]);
     if (!seller) return null;
-    const services = await sb.from('services').select('id,title,description,amount,currency_code,service_media(media:media_assets(storage_path,kind))').eq('seller_id',seller.id).eq('status','published');
-    const followers = await sb.rpc("showroom_follower_count", { p_seller: seller.id });
-    return { store, seller, facets: facets.data ?? [], productCount: count.count ?? 0, followerCount: Number(followers.data ?? 0), services:services.data ?? [] };
+    const firstPageListings = (initialListings.data ?? []).map((r: any) => ({
+      id: r.id as string,
+      slug: r.slug as string,
+      title: r.title as string,
+      amount: r.amount,
+      currency_code: r.currency_code as string,
+      price_unit: r.price_unit as string | null,
+      is_starting_price: r.is_starting_price as boolean | null,
+      city: r.city as string | null,
+      state: r.state as string | null,
+      primary_path: (r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path as string | null) ?? null,
+    }));
+    return {
+      store,
+      seller,
+      facets: facets.data ?? [],
+      productCount: count.count ?? 0,
+      followerCount: Number(followers.data ?? 0),
+      services: services.data ?? [],
+      initialListings: firstPageListings,
+    };
   });
 
 export const searchDirectoryFn = createServerFn({ method: 'GET' })
