@@ -39,3 +39,4 @@ Nadiko Technology/
 *.njsproj
 *.sln
 *.sw?
+.vercel
