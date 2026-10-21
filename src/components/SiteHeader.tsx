@@ -96,7 +96,9 @@ export function SiteHeader() {
             <div className="mb-4 flex items-center justify-between">
               <span className="flex items-center gap-2 font-display text-base font-extrabold">
                 <img src="/logo.png" alt="" width={28} height={28} className="size-7 shrink-0 object-contain" />
-                <span>OPEN<span className="text-primary">MARKET</span></span>
+                <span className="flex flex-col leading-none">OPEN<span className="text-primary">MARKET</span>
+                  {activePlan && <span aria-label="Active subscription plan" className="mt-2 flex flex-col items-center gap-0.5 self-center text-emerald-400"><PlanIcon iconKey={activePlan.icon_key} className="size-6" /><span className="text-[9px] font-extrabold uppercase tracking-wider">Active</span></span>}
+                </span>
               </span>
               <button type="button" aria-label="Close menu" onClick={close} className="grid size-9 place-items-center rounded-full hover:text-primary"><X className="size-5" /></button>
             </div>
