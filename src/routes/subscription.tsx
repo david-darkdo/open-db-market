@@ -11,8 +11,8 @@ import {
   createPaymentSubmissionFn,
   getAvailablePlansFn,
   getReceivingAccountsFn,
-  getSellerSubscriptionStateFn,
 } from '@/lib/subscription.functions';
+import { useSubscriptionState } from '@/lib/use-subscription-state';
 import { finalizeMediaUpload, signMediaUpload } from '@/lib/media.functions';
 import { PRODUCT_ENTITLEMENT_KEYS, SERVICE_ENTITLEMENT_KEYS } from '@/lib/admin';
 import { PlanIcon } from '@/components/PlanIcon';
@@ -46,19 +46,16 @@ function SubscriptionPage() {
   const [countdown, setCountdown] = useState<number>(120);
 
   // 1. Fetch Subscription State
-  const { data: subState, refetch: refetchState } = useQuery({
-    queryKey: ['seller-subscription-state', seller?.id],
-    enabled: !!seller?.id,
-    queryFn: () => getSellerSubscriptionStateFn({ data: { sellerId: seller?.id } }),
-    refetchInterval: (query) => (query.state.data?.processingSubmission ? 4000 : 60_000),
-    staleTime: 0,
-  });
+  const { data: subState, refetch: refetchState, activeSubscription: activeSub, activePlan, activePlanId, isPending: subscriptionLoading } = useSubscriptionState(user?.id, seller?.id);
 
   // 2. Fetch Available Plans matching mode
   const { data: availablePlans = [], isLoading: plansLoading } = useQuery({
     queryKey: ['available-plans', seller?.mode],
     enabled: !!seller?.mode,
-    queryFn: () => getAvailablePlansFn({ data: { mode: seller.mode as 'product' | 'service' } }),
+    queryFn: () => {
+      if (!seller) return [];
+      return getAvailablePlansFn({ data: { mode: seller.mode } });
+    },
   });
 
   // 3. Fetch Receiving Bank Accounts
@@ -66,16 +63,6 @@ function SubscriptionPage() {
     queryKey: ['receiving-bank-accounts'],
     queryFn: () => getReceivingAccountsFn({ data: { currencyCode: 'NGN' } }),
   });
-
-  const activeSub = subState?.activeSubscription;
-  // The active subscription row is the single source of truth for plan-card locks.
-  // Never infer eligibility from the card click or from a stale cached plan object.
-  const activePlan = (activeSub?.plans ? (Array.isArray(activeSub.plans) ? activeSub.plans[0] : activeSub.plans) : null) ?? (subState?.activePlan as any) ?? null;
-
-
-  const activePlanId = subState?.activePlanId ?? activeSub?.plan_id ?? activePlan?.id ?? null;
-
-
 
   const processingSub = subState?.processingSubmission || activeSubmission;
 
@@ -105,13 +92,14 @@ function SubscriptionPage() {
 
   // If a pending checkout was open when the plan activated elsewhere, close it immediately.
   useEffect(() => {
-    if (selectedPlan && subState?.activePlanId === selectedPlan.id) {
+    if (selectedPlan && activePlanId === selectedPlan.id) {
       setSelectedPlan(null);
       setStep('method');
       setProofMediaId(null);
       setProofPreview(null);
+      setActiveSubmission(null);
     }
-  }, [selectedPlan, subState?.activePlanId]);
+  }, [selectedPlan, activePlanId]);
 
   // Auth & Seller Checks
   if (authLoading || sellerLoading) {
@@ -264,18 +252,18 @@ function SubscriptionPage() {
                 <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-xs font-bold uppercase text-emerald-600 border border-emerald-500/20">
                   Active Subscription
                 </span>
-                <h2 className="font-display text-xl font-extrabold">{activeSub.plans?.name}</h2>
+                <h2 className="font-display text-xl font-extrabold">{activePlan?.name}</h2>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 Active since {new Date(activeSub.starts_at).toLocaleDateString()} · Renews / Expires:{' '}
                 <span className="font-semibold text-foreground">
-                  {new Date(activeSub.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+                  {activeSub.expires_at ? new Date(activeSub.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'No expiry'}
                 </span>
               </p>
             </div>
             <div className="text-right">
               <p className="text-lg font-extrabold text-primary">
-                {formatMoney(Number(activeSub.plans?.amount_monthly) || 0, activeSub.plans?.currency_code)}{' '}
+                {formatMoney(Number(activePlan?.amount_monthly) || 0, activePlan?.currency_code)}{' '}
                 <span className="text-xs font-normal text-muted-foreground">/ month</span>
               </p>
             </div>
@@ -283,7 +271,7 @@ function SubscriptionPage() {
 
           {/* Current Entitlements Grid */}
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {(activeSub.plans?.plan_entitlements ?? []).map((e: any) => (
+            {(activePlan?.plan_entitlements ?? []).map((e: any) => (
               <div key={e.key} className="rounded-lg bg-secondary/50 p-2.5">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
                   {activeKeys.find(k => k.key === e.key)?.label ?? e.key}
@@ -322,18 +310,18 @@ function SubscriptionPage() {
                 && candidateCapacity > currentCapacity
                 && Number(plan.amount_monthly) > currentAmount;
             const isLowerOrSameTier = !isCurrent && !isFree && Boolean(activePlanId && activePlan) && !canUpgrade;
-            const isPurchaseBlocked = isCurrent || isLowerOrSameTier || isFree || (!!processingSub && processingSub.status === 'processing');
+            const isPurchaseBlocked = subscriptionLoading || isCurrent || isLowerOrSameTier || isFree || (!!processingSub && processingSub.status === 'processing');
 
             return (
               <div
                 key={plan.id}
                 className={`relative flex flex-col justify-between rounded-2xl border bg-card p-6 transition-all hover:shadow-md ${
-                  isCurrent ? 'border-primary ring-2 ring-primary/20' : 'border-border'
+                  isCurrent ? 'border-success ring-2 ring-success/20' : 'border-border'
                 }`}
               >
                 {isCurrent && (
-                  <span className="absolute -top-3 right-6 rounded-full bg-primary px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-primary-foreground shadow">
-                    Current Plan
+                  <span className="absolute -top-3 right-6 rounded-full border border-success bg-card px-3 py-0.5 text-[10px] font-extrabold text-success shadow">
+                    ACTIVE
                   </span>
                 )}
 
@@ -370,7 +358,7 @@ function SubscriptionPage() {
 
                 <div className="mt-8 pt-4 border-t">
                   {isCurrent ? (
-                    <Button type="button" variant="ghost" disabled aria-disabled="true" tabIndex={-1} className="pointer-events-none w-full cursor-not-allowed border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 opacity-100 shadow-none hover:bg-emerald-500/10 hover:text-emerald-500 font-bold">
+                    <Button type="button" variant="ghost" disabled aria-disabled="true" tabIndex={-1} className="pointer-events-none w-full cursor-not-allowed border border-success/30 bg-success/10 text-success disabled:opacity-100 shadow-none hover:bg-success/10 hover:text-success font-bold">
                       ACTIVE
                     </Button>
                   ) : isFree ? (
@@ -379,7 +367,7 @@ function SubscriptionPage() {
                     </Button>
                   ) : isLowerOrSameTier ? (
                     <Button variant="outline" disabled className="w-full">
-                      {plan.currency_code !== activeSub?.plans?.currency_code ? 'Unavailable' : candidateCapacity === null ? 'Plan limit not configured' : 'Unavailable'}
+                      {plan.currency_code !== activePlan?.currency_code ? 'Unavailable' : candidateCapacity === null ? 'Plan limit not configured' : 'Unavailable'}
                     </Button>
                   ) : (
                     <Button
