@@ -38,7 +38,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
     // This keeps the two-minute workflow running even when the seller is offline.
 
     // Fetch active subscription
-    const { data: activeSubs } = await supabase
+    const { data: activeSubs, error: activeSubsError } = await supabase
       .from('seller_subscriptions')
        .select('id, plan_id, status, starts_at, expires_at, plans(*, plan_entitlements(*))')
       .eq('seller_id', seller.id)
@@ -48,6 +48,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
       .order('expires_at', { ascending: false })
       .limit(1);
 
+    if (activeSubsError) throw new Error(`ACTIVE_SUBSCRIPTION_LOOKUP_FAILED: ${activeSubsError.message}`);
     const activeSubscription = activeSubs?.[0] ?? null;
     const relatedPlan = (activeSubscription as any)?.plans;
     const activePlan = Array.isArray(relatedPlan) ? relatedPlan[0] ?? null : relatedPlan ?? null;
