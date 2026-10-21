@@ -68,6 +68,12 @@ function SubscriptionPage() {
   });
 
   const activeSub = subState?.activeSubscription;
+  // The active subscription row is the single source of truth for plan-card locks.
+  // Never infer eligibility from the card click or from a stale cached plan object.
+  const activePlanId = activeSub?.plan_id ?? subState?.activePlanId ?? null;
+  const activePlan = activeSub?.plans
+    ? (Array.isArray(activeSub.plans) ? activeSub.plans[0] : activeSub.plans)
+    : null;
   const processingSub = subState?.processingSubmission || activeSubmission;
 
   // Handle countdown timer for processing submission
@@ -298,7 +304,7 @@ function SubscriptionPage() {
       ) : (
         <div className="grid gap-6 md:grid-cols-3">
           {availablePlans.map((plan: any) => {
-            const isCurrent = subState?.activePlanId === plan.id || activeSub?.plan_id === plan.id;
+            const isCurrent = Boolean(activePlanId && activePlanId === plan.id);
             const isFree = Number(plan.amount_monthly) === 0;
             const currentAmount = Number(activeSub?.plans?.amount_monthly ?? 0);
             const currentCapacity = planCapacity(activeSub?.plans, seller.mode);
@@ -312,7 +318,8 @@ function SubscriptionPage() {
                 && currentCapacity !== null
                 && candidateCapacity > currentCapacity
                 && Number(plan.amount_monthly) > currentAmount;
-            const isLowerOrSameTier = !isCurrent && !isFree && !canUpgrade;
+            const isLowerOrSameTier = !isCurrent && !isFree && Boolean(activeSub) && !canUpgrade;
+            const isPurchaseBlocked = isCurrent || isLowerOrSameTier || isFree || (!!processingSub && processingSub.status === 'processing');
 
             return (
               <div
@@ -360,7 +367,7 @@ function SubscriptionPage() {
 
                 <div className="mt-8 pt-4 border-t">
                   {isCurrent ? (
-                    <Button variant="ghost" disabled aria-disabled="true" className="w-full cursor-not-allowed border border-emerald-500/30 bg-transparent text-emerald-500 opacity-75 shadow-none hover:bg-transparent hover:text-emerald-500">
+                    <Button type="button" variant="ghost" disabled aria-disabled="true" tabIndex={-1} className="pointer-events-none w-full cursor-not-allowed border border-emerald-500/30 bg-transparent text-emerald-500 opacity-100 shadow-none hover:bg-transparent hover:text-emerald-500">
                       Active
                     </Button>
                   ) : isFree ? (
@@ -374,8 +381,12 @@ function SubscriptionPage() {
                   ) : (
                     <Button
                       className="w-full"
-                      disabled={!!processingSub && processingSub.status === 'processing'}
+                      disabled={isPurchaseBlocked}
+                      aria-disabled={isPurchaseBlocked}
                       onClick={() => {
+                        if (isPurchaseBlocked) return;
+                        // Recheck against the latest subscription state before opening checkout.
+                        void refetchState();
                         setSelectedPlan(plan);
                         setStep('method');
                         setProofMediaId(null);
@@ -394,7 +405,7 @@ function SubscriptionPage() {
       )}
 
       {/* Manual Checkout Flow Modal */}
-      {selectedPlan && (
+      {selectedPlan && !availablePlans.some((p: any) => p.id === activePlanId && p.id === selectedPlan.id) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="relative w-full max-w-lg rounded-2xl border bg-card p-6 shadow-2xl">
             <button
