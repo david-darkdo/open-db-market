@@ -159,18 +159,18 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     ]);
 
     const requiredErrors = [
-      ["seller", sellerResult.error],
-      ["published product count", countResult.error],
-      ["published services", servicesResult.error],
-      ["initial published products", listingsResult.error],
-    ].filter((entry): entry is [string, NonNullable<typeof entry[1]>] => !!entry[1]);
+      { query: "seller", error: sellerResult.error },
+      { query: "published product count", error: countResult.error },
+      { query: "published services", error: servicesResult.error },
+      { query: "initial published products", error: listingsResult.error },
+    ].filter((entry) => entry.error !== null);
     if (requiredErrors.length) {
       console.error("[showroom] required data query failed", {
         slug: data.slug,
         sellerId: store.seller_id,
-        failures: requiredErrors.map(([query, error]) => ({ query, code: error.code, message: error.message, details: error.details, hint: error.hint })),
+        failures: requiredErrors.map(({ query, error }) => ({ query, code: error!.code, message: error!.message, details: error!.details, hint: error!.hint })),
       });
-      throw new Error(`SHOWROOM_DATA_QUERY_FAILED: ${requiredErrors.map(([query, error]) => `${query}: ${error.message}`).join("; ")}`);
+      throw new Error(`SHOWROOM_DATA_QUERY_FAILED: ${requiredErrors.map(({ query, error }) => `${query}: ${error!.message}`).join("; ")}`);
     }
     if (!sellerResult.data) {
       console.error("[showroom] storefront exists but seller row is not visible", { slug: data.slug, sellerId: store.seller_id });
