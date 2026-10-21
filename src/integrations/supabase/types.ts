@@ -897,7 +897,6 @@ export type Database = {
           description: string | null
           features: Json
           id: string
-          icon_key: string
           is_active: boolean
           is_default: boolean
           name: string
@@ -914,7 +913,6 @@ export type Database = {
           description?: string | null
           features?: Json
           id?: string
-          icon_key?: string
           is_active?: boolean
           is_default?: boolean
           name: string
@@ -1175,7 +1173,6 @@ export type Database = {
       }
       sellers: {
         Row: {
-          city_id: string | null
           country_code: string
           created_at: string
           id: string
@@ -1184,13 +1181,11 @@ export type Database = {
           niche_id: string
           owner_id: string
           plan_id: string | null
-          region_id: string | null
           status: Database["public"]["Enums"]["seller_status"]
           updated_at: string
           whatsapp_e164: string
         }
         Insert: {
-          city_id?: string | null
           country_code?: string
           created_at?: string
           id?: string
@@ -1199,13 +1194,11 @@ export type Database = {
           niche_id: string
           owner_id: string
           plan_id?: string | null
-          region_id?: string | null
           status?: Database["public"]["Enums"]["seller_status"]
           updated_at?: string
           whatsapp_e164: string
         }
         Update: {
-          city_id?: string | null
           country_code?: string
           created_at?: string
           id?: string
@@ -1214,7 +1207,6 @@ export type Database = {
           niche_id?: string
           owner_id?: string
           plan_id?: string | null
-          region_id?: string | null
           status?: Database["public"]["Enums"]["seller_status"]
           updated_at?: string
           whatsapp_e164?: string
@@ -1484,7 +1476,6 @@ export type Database = {
           id: string
           identity_type: string
           logo_path: string | null
-          region_id: string | null
           seller_id: string
           slug: string
           state: string | null
@@ -1504,7 +1495,6 @@ export type Database = {
           id?: string
           identity_type?: string
           logo_path?: string | null
-          region_id?: string | null
           seller_id: string
           slug: string
           state?: string | null
@@ -1524,7 +1514,6 @@ export type Database = {
           id?: string
           identity_type?: string
           logo_path?: string | null
-          region_id?: string | null
           seller_id?: string
           slug?: string
           state?: string | null
@@ -1780,10 +1769,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      public_active_seller_plan_marks: {
-        Args: { p_seller_ids: string[] }
-        Returns: { seller_id: string; plan_name: string; icon_key: string }[]
-      }
       admin_list_accounts: {
         Args: { p_limit?: number; p_offset?: number; p_q?: string }
         Returns: {
@@ -1836,13 +1821,11 @@ export type Database = {
         Args: {
           p_bio?: string
           p_city: string
-          p_city_id?: string
           p_country: string
           p_display_name: string
           p_identity: string
           p_mode: Database["public"]["Enums"]["seller_mode"]
           p_niche_id: string
-          p_region_id?: string
           p_slug: string
           p_state: string
           p_tagline?: string
@@ -1996,7 +1979,6 @@ export type Database = {
           p_city?: string
           p_country: string
           p_name: string
-          p_region?: string
           p_seller: string
           p_whatsapp: string
         }
