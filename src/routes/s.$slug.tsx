@@ -62,9 +62,10 @@ function Showroom() {
   const cover = store.cover?.storage_path;
   const avatar = publicMediaUrl(store.avatar?.storage_path, 'thumb');
   const location = [store.city, store.state].filter(Boolean).join(', ');
+  const subscriptionActive = data.subscriptionActive !== false;
 
   return (
-    <main className="mx-auto max-w-4xl pb-24">
+    <main className={`mx-auto max-w-4xl pb-24 ${subscriptionActive ? '' : 'grayscale-[0.35]'}`}>
       {/* Cover */}
       <div className="relative h-40 w-full overflow-hidden bg-secondary md:h-56">
         {cover ? (
@@ -96,15 +97,22 @@ function Showroom() {
           )}
         </div>
 
+        {!subscriptionActive && (
+          <section role="status" className="my-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+            <p className="font-semibold text-amber-600">Showroom inactive</p>
+            <p className="mt-1 text-sm text-muted-foreground">This seller’s subscription has expired. Products and services are hidden until a plan is activated.</p>
+            {isOwner && <Button asChild size="sm" className="mt-3"><Link to="/subscription">Reactivate subscription</Link></Button>}
+          </section>
+        )}
         {/* Actions: owner vs visitor */}
         <div className="mt-4 flex flex-wrap gap-2">
           {isOwner ? (
             <>
               <Button onClick={() => setEditing(e => !e)}><Pencil className="size-4" />{editing ? 'Close editor' : 'Edit Profile'}</Button>
               {seller.mode === 'product' ? (
-                <Button asChild variant="outline"><Link to="/create"><Plus className="size-4" />Add Product</Link></Button>
+                <Button asChild variant="outline"><Link to={subscriptionActive ? '/create' : '/subscription'}><Plus className="size-4" />{subscriptionActive ? 'Add Product' : 'Choose a Plan'}</Link></Button>
               ) : (
-                <Button asChild variant="outline"><Link to="/sell" search={{ new: true }}><Plus className="size-4" />Add Service</Link></Button>
+                <Button asChild variant="outline"><Link to={subscriptionActive ? '/sell' : '/subscription'} search={subscriptionActive ? { new: true } : undefined}><Plus className="size-4" />{subscriptionActive ? 'Add Service' : 'Choose a Plan'}</Link></Button>
               )}
               <Button asChild variant="outline"><Link to="/sell"><Store className="size-4" />Seller Centre</Link></Button>
               <Button asChild variant="outline"><Link to="/subscription"><CreditCard className="size-4" />Subscription</Link></Button>
@@ -124,7 +132,7 @@ function Showroom() {
         <hr className="my-6 border-border" />
 
         {/* Showroom grid */}
-        {seller.mode === 'service' && (
+        {seller.mode === 'service' && subscriptionActive && (
           <section aria-label="Service portfolio" className="space-y-6">
             {data.services.map(s => (
               <article key={s.id} className="border-b pb-5">
@@ -163,7 +171,7 @@ function Showroom() {
             {!data.services.length && <p className="py-8 text-muted-foreground">No published services yet.</p>}
           </section>
         )}
-        {seller.mode === 'product' && <ShowroomProducts sellerId={seller.id} facets={data.facets} total={data.productCount} initialListings={data.initialListings} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
+        {seller.mode === 'product' && subscriptionActive && <ShowroomProducts sellerId={seller.id} facets={data.facets} total={data.productCount} initialListings={data.initialListings} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
       </div>
     </main>
   );
