@@ -157,6 +157,39 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
       throw new Error(`MODE_MISMATCH: Plan is for ${plan.target_mode} sellers, but your showroom is ${seller.mode}.`);
     }
 
+    // Enforce upgrades on the server, not only in the plan-card UI.
+    const quotaKey = seller.mode === 'service' ? 'max_active_services' : 'max_active_listings';
+    const { data: requestedQuota, error: requestedQuotaError } = await supabase
+      .from('plan_entitlements').select('int_value').eq('plan_id', plan.id).eq('key', quotaKey).maybeSingle();
+    if (requestedQuotaError) throw requestedQuotaError;
+    const requestedLimit = requestedQuota?.int_value;
+    if (typeof requestedLimit !== 'number' || requestedLimit <= 0) {
+      throw new Error('PLAN_LIMIT_NOT_CONFIGURED: This plan does not have a valid active listing/service limit yet.');
+    }
+
+    const { data: currentSubscriptions, error: currentSubscriptionError } = await supabase
+      .from('seller_subscriptions')
+      .select('id, plan_id, plans(id, name, amount_monthly, currency_code, plan_entitlements(int_value,key))')
+      .eq('seller_id', seller.id).eq('status', 'active').gt('expires_at', new Date().toISOString())
+      .order('expires_at', { ascending: false }).limit(1);
+    if (currentSubscriptionError) throw currentSubscriptionError;
+    const currentSubscription = currentSubscriptions?.[0] as any;
+    if (currentSubscription) {
+      if (currentSubscription.plan_id === plan.id) {
+        throw new Error('PLAN_ALREADY_ACTIVE: Your current plan is already activated.');
+      }
+      const currentPlan = currentSubscription.plans;
+      const currentLimit = (currentPlan?.plan_entitlements ?? []).find((item: any) => item.key === quotaKey)?.int_value;
+      if (plan.currency_code !== currentPlan?.currency_code || typeof currentLimit !== 'number' || requestedLimit <= currentLimit || Number(plan.amount_monthly) <= Number(currentPlan.amount_monthly)) {
+        throw new Error('UPGRADE_REQUIRED: You can only purchase a higher plan than your currently active plan.');
+      }
+    }
+
+    const { data: pendingSubmissions, error: pendingError } = await supabase
+      .from('payment_submissions').select('id').eq('seller_id', seller.id).in('status', ['pending', 'processing']).limit(1);
+    if (pendingError) throw pendingError;
+    if (pendingSubmissions?.length) throw new Error('SUBMISSION_ALREADY_PROCESSING: Your current plan submission is still processing.');
+
     const ref = `OM-SUB-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
     const autoActivateAt = new Date(Date.now() + input.delayMinutes * 60 * 1000).toISOString();
 
