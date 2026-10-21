@@ -6,7 +6,7 @@ import { fmtDate } from '@/lib/admin';
 import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/admin/')({
-  head: () => pageHead('Command Center overview', 'Open Markets administration overview.', { noindex: true }),
+  head: () => pageHead('Command Center overview', 'Zitro Market administration overview.', { noindex: true }),
   component: Overview,
 });
 

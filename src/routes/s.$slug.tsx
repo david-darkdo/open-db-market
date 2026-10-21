@@ -22,7 +22,7 @@ const showroomQuery = (slug: string) => queryOptions({
 
 export const Route = createFileRoute('/s/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(showroomQuery(params.slug)),
-  head: ({ loaderData }) => pageHead(loaderData?.store.display_name ?? 'Showroom unavailable', loaderData?.store.bio ?? 'Explore this OpenMarket seller showroom.'),
+  head: ({ loaderData }) => pageHead(loaderData?.store.display_name ?? 'Showroom unavailable', loaderData?.store.bio ?? 'Explore this Zitro Market seller showroom.'),
   pendingComponent: ShowroomSkeleton,
   errorComponent: () => <p role="alert" className="p-10">Showroom could not load.</p>,
   notFoundComponent: () => <p className="p-10">Showroom not found.</p>,

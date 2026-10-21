@@ -10,13 +10,22 @@ import { Label } from '@/components/ui/label';
 
 export const Route = createFileRoute('/auth')({
   validateSearch: (s: Record<string, unknown>): { redirect?: string } => (typeof s['redirect'] === 'string' ? { redirect: s['redirect'] } : {}),
-  head: () => pageHead('Sign in', 'Sign in or create your Open Markets account to save items and sell.', { noindex: true }),
+  head: () => pageHead('Sign in', 'Sign in or create your Zitro Market account to save items and sell.', { noindex: true }),
   component: AuthPage,
 });
 
 function AuthPage() {
+  const { redirect } = Route.useSearch();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const postAuthTarget = (redirect && redirect.startsWith('/') && !redirect.startsWith('//')) ? redirect : '/';
+  const postAuthNavigate = () => {
+    if (postAuthTarget === '/') {
+      postAuthNavigate();
+    } else {
+      navigate({ to: postAuthTarget as any, replace: true });
+    }
+  };
   const [mode, setMode] = useState<'in' | 'up' | 'code'>('in');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -35,14 +44,14 @@ function AuthPage() {
         if (error) throw error;
         if (!data.session) { setMode('code'); setInfo(`We sent a verification code to ${email}.`); return; }
         toast.success('Account created');
-        navigate({ to: '/', search: { category: '' }, replace: true });
+        postAuthNavigate();
         return;
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) { if (/confirm/i.test(error.message)) { setMode('code'); setInfo('Your email is not verified yet. Enter the code we sent, or request a new one.'); return; } throw error; }
       }
       toast.success('Signed in');
-      navigate({ to: '/', search: { category: '' }, replace: true });
+      postAuthNavigate();
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   }
 
@@ -61,12 +70,12 @@ function AuthPage() {
     if (error) setErr(error.message); else setInfo(`A new code was sent to ${email}.`);
   }
 
-  if (user && mode !== 'code') return <Navigate to="/" search={{ category: '' }} replace />;
+  if (user && mode !== 'code') return <Navigate to={postAuthTarget as any} search={postAuthTarget === '/' ? { category: '' } : undefined} replace />;
 
   return <main className="mx-auto min-h-[70vh] max-w-md px-5 py-14">
     <div className="mb-4 flex items-center gap-2.5">
-      <img src="/logo.png" alt="OpenMarket logo" width={40} height={40} className="size-10 shrink-0 object-contain" />
-      <span className="text-xs font-bold uppercase tracking-wider text-primary">OpenMarket Account</span>
+      <img src="/logo.png" alt="Zitro Market logo" width={40} height={40} className="size-10 shrink-0 object-contain" />
+      <span className="text-xs font-bold uppercase tracking-wider text-primary">Zitro Market Account</span>
     </div>
     <h1 className="text-3xl font-bold">{mode === 'in' ? 'Welcome back.' : mode === 'up' ? 'Create your account.' : 'Verify your email.'}</h1>
     <p className="mt-2 text-sm text-muted-foreground">{mode === 'code' ? 'Enter the 6-digit code from your email to continue.' : 'Browse freely as a guest. An account lets you open a seller showroom.'}</p>

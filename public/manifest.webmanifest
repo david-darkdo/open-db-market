@@ -1,7 +1,7 @@
 {
-  "name": "OpenMarket",
-  "short_name": "OpenMarket",
-  "description": "Discover products and services from independent sellers and showrooms on OpenMarket.",
+  "name": "Zitro Market",
+  "short_name": "Zitro Market",
+  "description": "Discover products and services from independent sellers and showrooms on Zitro Market.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

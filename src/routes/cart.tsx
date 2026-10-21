@@ -9,7 +9,7 @@ import { formatMoney, priceLabel, publicMediaUrl, whatsappLink } from '@/lib/for
 import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/cart')({
-  head: () => pageHead('My Cart', 'Your OpenMarket cart, grouped by seller.', { noindex: true }),
+  head: () => pageHead('My Cart', 'Your Zitro Market cart, grouped by seller.', { noindex: true }),
   errorComponent: () => <p role="alert" className="p-10">Your cart could not load.</p>,
   component: CartPage,
 });

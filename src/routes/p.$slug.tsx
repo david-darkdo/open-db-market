@@ -21,7 +21,7 @@ const productQuery = (slug: string) => queryOptions({
 
 export const Route = createFileRoute('/p/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(productQuery(params.slug)),
-  head: ({ loaderData }) => pageHead(loaderData?.listing.title ?? 'Product unavailable', loaderData?.listing.description ?? 'Explore Open Markets products.'),
+  head: ({ loaderData }) => pageHead(loaderData?.listing.title ?? 'Product unavailable', loaderData?.listing.description ?? 'Explore Zitro Market products.'),
   errorComponent: () => <p role="alert" className="p-10">Product could not load.</p>,
   notFoundComponent: () => <p className="p-10">Product not found.</p>,
   component: Product,

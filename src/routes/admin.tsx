@@ -6,7 +6,7 @@ import { pageHead } from '@/lib/seo';
 import { ADMIN_NAV, useIsAdmin } from '@/lib/admin';
 
 export const Route = createFileRoute('/admin')({
-  head: () => pageHead('Command Center', 'Open Markets administration.', { noindex: true }),
+  head: () => pageHead('Command Center', 'Zitro Market administration.', { noindex: true }),
   component: AdminLayout,
 });
 

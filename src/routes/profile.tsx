@@ -9,7 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/profile')({
-  head: () => pageHead('Profile', 'Your Open Markets account.', { noindex: true }),
+  head: () => pageHead('Profile', 'Your Zitro Market account.', { noindex: true }),
   component: ProfilePage,
 });
 

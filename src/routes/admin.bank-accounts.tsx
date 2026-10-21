@@ -248,7 +248,7 @@ function BankAccountsPage() {
                 <Input
                   id="account-name"
                   required
-                  placeholder="e.g. OpenMarket Global Ltd"
+                  placeholder="e.g. Zitro Market Global Ltd"
                   value={d.accountName}
                   onChange={e => setD({ ...d, accountName: e.target.value })}
                 />

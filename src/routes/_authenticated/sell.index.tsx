@@ -7,7 +7,7 @@ import { ProductStudio } from '@/components/ProductSeller';
 import { ServiceStudio } from '@/components/ServiceStudio';
 import { SellerOnboarding } from '@/components/SellerOnboarding';
 import { useQueryClient } from '@tanstack/react-query';
-export const Route = createFileRoute('/_authenticated/sell/')({ validateSearch: (s: Record<string, unknown>)  : { new?: boolean; listing?: string } => ({ new: s['new'] === true || s['new'] === 'true', listing: typeof s['listing'] === 'string' ? s['listing'] : '' }), head: () => ({ meta: [{ title: 'Seller centre | Open Markets' }, { name: 'description', content: 'Manage your Open Markets showroom.' }, { property: 'og:title', content: 'Seller centre | Open Markets' }, { property: 'og:description', content: 'Manage your Open Markets showroom.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }, { name: 'robots', content: 'noindex' }] }), component: SellerCentre });
+export const Route = createFileRoute('/_authenticated/sell/')({ validateSearch: (s: Record<string, unknown>)  : { new?: boolean; listing?: string } => ({ new: s['new'] === true || s['new'] === 'true', listing: typeof s['listing'] === 'string' ? s['listing'] : '' }), head: () => ({ meta: [{ title: 'Seller centre | Zitro Market' }, { name: 'description', content: 'Manage your Zitro Market showroom.' }, { property: 'og:title', content: 'Seller centre | Zitro Market' }, { property: 'og:description', content: 'Manage your Zitro Market showroom.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }, { name: 'robots', content: 'noindex' }] }), component: SellerCentre });
 function SellerCentre() {
   const intent = Route.useSearch();
   const { user } = useAuth();

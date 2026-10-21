@@ -36,12 +36,13 @@ type OnboardingDraft = {
   loc: LocationValue;
 };
 
-const DRAFT_PREFIX = 'openmarket:onboarding-draft:';
+const DRAFT_PREFIX = 'zitromarket:onboarding-draft:';
+const LEGACY_DRAFT_PREFIX = 'openmarket:onboarding-draft:';
 
 function readOnboardingDraft(userId?: string): OnboardingDraft | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(`${DRAFT_PREFIX}${userId ?? 'anon'}`);
+    const raw = window.localStorage.getItem(`${DRAFT_PREFIX}${userId ?? 'anon'}`) ?? window.localStorage.getItem(`${LEGACY_DRAFT_PREFIX}${userId ?? 'anon'}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<OnboardingDraft>;
     return {

@@ -66,10 +66,10 @@ export function SiteHeader() {
     <>
       <header className="sticky top-0 z-40 border-b border-ink-border bg-ink text-ink-foreground">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <Link to="/" search={{ category: '' }} aria-label="OpenMarket home" className="flex min-w-0 items-center gap-2 font-display text-lg font-extrabold tracking-wide">
-            <img src="/logo.png" alt="OpenMarket logo" width={34} height={34} className="size-8 shrink-0 object-contain" />
+          <Link to="/" search={{ category: '' }} aria-label="Zitro Market home" className="flex min-w-0 items-center gap-2 font-display text-lg font-extrabold tracking-wide">
+            <img src="/logo.png" alt="Zitro Market logo" width={34} height={34} className="size-8 shrink-0 object-contain" />
             <span className="flex min-w-0 flex-col leading-none">
-              <span>OPEN<span className="text-primary">MARKET</span></span>
+              <span>ZITRO<span className="text-primary"> MARKET</span></span>
             </span>
           </Link>
           <div className="flex items-center gap-1">
@@ -89,7 +89,7 @@ export function SiteHeader() {
             <div className="mb-4 flex items-center justify-between gap-3">
               <span className="flex min-w-0 items-center gap-2 font-display text-base font-extrabold">
                 <img src="/logo.png" alt="" width={28} height={28} className="size-7 shrink-0 object-contain" />
-                <span className="flex min-w-0 flex-col leading-none">OPEN<span className="text-primary">MARKET</span></span>
+                <span className="flex min-w-0 flex-col leading-none">ZITRO<span className="text-primary"> MARKET</span></span>
               </span>
               {activePlan?.icon_key && (
                 <span aria-label="Active subscription plan" className="flex shrink-0 flex-col items-center gap-0.5 text-emerald-400">
@@ -99,7 +99,7 @@ export function SiteHeader() {
               )}
               <button type="button" aria-label="Close menu" onClick={close} className="grid size-9 shrink-0 place-items-center rounded-full hover:text-primary"><X className="size-5" /></button>
             </div>
-            <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Profile</Link>
+            <Link to={seller?.store?.slug ? `/s/${seller.store.slug}` : '/profile'} onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Profile</Link>
             <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{user ? 'Seller centre' : 'Become a seller'}</Link>
             {user && seller?.store?.slug && (
               <button type="button" onClick={() => void copyShowroomLink()} className="flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold hover:bg-secondary">
@@ -131,6 +131,7 @@ export function SiteHeader() {
 export function BottomNav() {
   const { user } = useAuth();
   const { data: cartCount } = useCartCount(user?.id);
+  const { data: seller } = useMySeller(user?.id);
   const item = 'flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold text-ink-muted [&.active]:text-primary';
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-ink-border bg-ink pb-[env(safe-area-inset-bottom)]">
@@ -143,7 +144,11 @@ export function BottomNav() {
       <Link to="/cart" className={item} aria-label={cartCount ? `Cart, ${cartCount} items` : 'Cart'}>
         <span className="relative"><ShoppingCart className="size-5" />{!!cartCount && <span className="absolute -right-2 -top-1.5 grid min size-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 text-[9px] font-bold text-primary-foreground">{cartCount}</span>}</span>Cart
       </Link>
-      <Link to="/profile" className={item}><UserRound className="size-5" />Profile</Link>
+      {seller?.store ? (
+        <Link to="/s/$slug" params={{ slug: seller.store.slug }} className={item}><Store className="size-5" />Showroom</Link>
+      ) : (
+        <Link to="/profile" className={item}><UserRound className="size-5" />Profile</Link>
+      )}
     </nav>
   );
 }

@@ -62,7 +62,7 @@ describe('Subscription Manual Workflow & Architecture', () => {
   it('validates receiving bank account configuration structure', () => {
     const account = {
       bankName: 'Zenith Bank',
-      accountName: 'OpenMarket Global Ltd',
+      accountName: 'Zitro Market Global Ltd',
       accountNumber: '1012345678',
       currencyCode: 'NGN',
       countryCode: 'NG',

@@ -18,7 +18,7 @@ import { PRODUCT_ENTITLEMENT_KEYS, SERVICE_ENTITLEMENT_KEYS } from '@/lib/admin'
 import { PlanIcon } from '@/components/PlanIcon';
 
 export const Route = createFileRoute('/subscription')({
-  head: () => pageHead('Subscriptions', 'Upgrade your OpenMarket showroom plan.', { noindex: true }),
+  head: () => pageHead('Subscriptions', 'Upgrade your Zitro Market showroom plan.', { noindex: true }),
   component: SubscriptionPage,
 });
 
@@ -120,7 +120,7 @@ function SubscriptionPage() {
       <main className="mx-auto max-w-md px-5 py-20 text-center">
         <CreditCard className="mx-auto size-12 text-primary" />
         <h1 className="mt-4 text-2xl font-bold">Seller Subscriptions</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Sign in to your OpenMarket account to manage or upgrade your showroom plan.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Sign in to your Zitro Market account to manage or upgrade your showroom plan.</p>
         <Button asChild className="mt-6">
           <Link to="/auth" search={{ redirect: '/subscription' }}>Sign in</Link>
         </Button>
@@ -143,7 +143,7 @@ function SubscriptionPage() {
 
   const primaryAccount = receivingAccounts[0] ?? {
     bank_name: 'Zenith Bank',
-    account_name: 'OpenMarket Global Ltd',
+    account_name: 'Zitro Market Global Ltd',
     account_number: '1012345678',
     instructions: 'Include your showroom name in narration and upload your transfer receipt.',
   };
@@ -368,7 +368,7 @@ function SubscriptionPage() {
                 <div className="mt-8 pt-4 border-t">
                   {isCurrent ? (
                     <Button type="button" variant="ghost" disabled aria-disabled="true" tabIndex={-1} className="pointer-events-none w-full cursor-not-allowed border border-emerald-500/30 bg-transparent text-emerald-500 opacity-100 shadow-none hover:bg-transparent hover:text-emerald-500">
-                      Active
+                      ACTIVE
                     </Button>
                   ) : isFree ? (
                     <Button variant="outline" disabled className="w-full">

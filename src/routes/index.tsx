@@ -62,7 +62,7 @@ export const Route = createFileRoute('/')({
   pendingComponent: HomeSkeleton,
   errorComponent: HomeError,
   notFoundComponent: () => <p className="p-10 text-center text-muted-foreground">Page not found.</p>,
-  head: () => pageHead('Materials. Makers. Possibilities.', 'Discover products and services from independent sellers worldwide on Open Markets, a global marketplace.'),
+  head: () => pageHead('Materials. Makers. Possibilities.', 'Discover products and services from independent sellers worldwide on Zitro Market, a global marketplace.'),
   component: Home,
 });
 

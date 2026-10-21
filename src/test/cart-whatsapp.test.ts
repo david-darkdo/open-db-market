@@ -96,8 +96,8 @@ describe('cart row mapping, brand assets, and PWA manifest', () => {
       expect(existsSync(f)).toBe(true);
     }
     const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'));
-    expect(manifest.name).toBe('OpenMarket');
-    expect(manifest.short_name).toBe('OpenMarket');
+    expect(manifest.name).toBe('Zitro Market');
+    expect(manifest.short_name).toBe('Zitro Market');
     expect(manifest.display).toBe('standalone');
     expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 

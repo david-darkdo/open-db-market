@@ -9,7 +9,7 @@ import { pageHead } from '@/lib/seo';
 const savedQuery = queryOptions({ queryKey: ['saved'], queryFn: () => getSavedFn() });
 
 export const Route = createFileRoute('/saved')({
-  head: () => pageHead('Saved Items', 'Products you saved on Open Markets.', { noindex: true }),
+  head: () => pageHead('Saved Items', 'Products you saved on Zitro Market.', { noindex: true }),
   errorComponent: () => <p role="alert" className="p-10">Saved items could not load.</p>,
   component: SavedPage,
 });

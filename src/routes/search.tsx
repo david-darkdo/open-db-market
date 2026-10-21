@@ -41,7 +41,7 @@ export const Route = createFileRoute('/search')({
     context.queryClient.ensureQueryData(directoryQuery(deps.q,deps.category,deps.niche,deps.city)),
     deps.scope === 'sellers' || deps.scope === 'all' ? context.queryClient.ensureQueryData(sellersQuery(deps.q)) : Promise.resolve(),
   ]),
-  head: () => pageHead('Search', 'Search products, services and sellers on Open Markets.'),
+  head: () => pageHead('Search', 'Search products, services and sellers on Zitro Market.'),
   errorComponent: () => <p role="alert" className="p-10">Search could not load.</p>,
   notFoundComponent: () => <p>Search unavailable.</p>,
   component: SearchPage,
@@ -132,7 +132,7 @@ function SellerResults({ q }: { q: string }) {
           <span className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary font-display text-sm font-bold text-primary">{s.display_name.slice(0, 2).toUpperCase()}</span>
           <span className="min-w-0">
             <span className="block truncate text-sm font-semibold">{s.display_name}</span>
-            <span className="block truncate text-xs text-muted-foreground">{[s.city, s.state].filter(Boolean).join(', ') || s.tagline || 'Open Markets seller'}</span>
+            <span className="block truncate text-xs text-muted-foreground">{[s.city, s.state].filter(Boolean).join(', ') || s.tagline || 'Zitro Market seller'}</span>
           </span>
         </Link>
       ))}
