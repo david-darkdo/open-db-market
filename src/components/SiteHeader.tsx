@@ -45,10 +45,10 @@ export function SiteHeader() {
     queryKey: ['header-active-subscription', seller?.id],
     enabled: !!seller?.id,
     queryFn: () => getSellerSubscriptionStateFn({ data: { sellerId: seller!.id } }),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    staleTime: 0,
+    refetchInterval: 30_000,
   });
-  const activePlan = subscriptionState?.activeSubscription?.plans as any;
+  const activePlan = subscriptionState?.activePlan as any;
   const close = () => setOpen(false);
   const copyShowroomLink = async () => {
     const slug = seller?.store?.slug;
