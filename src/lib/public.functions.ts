@@ -13,7 +13,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     try {
       const sb = await db();
-      const { data: rows, error } = await sb.rpc("search_listings", searchRpcArgs(data ?? {}));
+      const { data: rows, error } = await (sb as any).rpc("search_listings_active", searchRpcArgs(data ?? {}));
       if (error) {
         console.error("search_listings RPC error:", error);
         return { rows: [], total: 0 };
@@ -79,6 +79,12 @@ export const getListingFn = createServerFn({ method: "GET" })
       .eq("status", "published")
       .maybeSingle();
     if (!l) return null;
+    const { data: activeQuota, error: quotaError } = await sb.rpc('seller_entitlement', {
+      _seller: l.seller_id,
+      _key: 'max_active_listings',
+    });
+    if (quotaError) throw new Error(quotaError.message);
+    if (Number(activeQuota ?? 0) <= 0) return null;
     const [attrs, media, seller, store, related] = await Promise.all([
       sb
         .from("listing_attribute_values")
@@ -185,6 +191,10 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       console.error("[showroom] storefront exists but seller row is not visible", { slug: data.slug, sellerId: store.seller_id });
       return null;
     }
+    const quotaKey = sellerResult.data.mode === 'service' ? 'max_active_services' : 'max_active_listings';
+    const { data: activeQuota, error: quotaError } = await sb.rpc('seller_entitlement', { _seller: store.seller_id, _key: quotaKey });
+    if (quotaError) throw new Error(`SHOWROOM_SUBSCRIPTION_QUERY_FAILED: ${quotaError.message}`);
+    const subscriptionActive = Number(activeQuota ?? 0) > 0;
     if (facetsResult.error) console.warn("[showroom] category facets unavailable", facetsResult.error);
     if (followersResult.error) console.warn("[showroom] follower count unavailable", followersResult.error);
 
@@ -203,11 +213,12 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     return {
       store,
       seller: sellerResult.data,
-      facets: facetsResult.data ?? [],
-      productCount: countResult.count ?? 0,
+      facets: subscriptionActive ? facetsResult.data ?? [] : [],
+      productCount: subscriptionActive ? countResult.count ?? 0 : 0,
       followerCount: Number(followersResult.data ?? 0),
-      services: servicesResult.data ?? [],
-      initialListings: firstPageListings,
+      services: subscriptionActive ? servicesResult.data ?? [] : [],
+      initialListings: subscriptionActive ? firstPageListings : [],
+      subscriptionActive,
     };
   });
 
@@ -231,6 +242,9 @@ export const getShowroomListingsFn = createServerFn({ method: "GET" })
   .inputValidator((i: { sellerId: string; category?: string; subcategory?: string; offset?: number }) => i)
   .handler(async ({ data }) => {
     const sb = await db();
+    const { data: quota, error: quotaError } = await sb.rpc('seller_entitlement', { _seller: data.sellerId, _key: 'max_active_listings' });
+    if (quotaError) throw new Error(quotaError.message);
+    if (Number(quota ?? 0) <= 0) return [];
     let q = sb.from("listings")
       .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
       .eq("seller_id", data.sellerId).eq("status", "published");
