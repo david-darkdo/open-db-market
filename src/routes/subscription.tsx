@@ -11,8 +11,8 @@ import {
   createPaymentSubmissionFn,
   getAvailablePlansFn,
   getReceivingAccountsFn,
-  getSellerSubscriptionStateFn,
 } from '@/lib/subscription.functions';
+import { useSubscriptionState } from '@/lib/use-subscription-state';
 import { finalizeMediaUpload, signMediaUpload } from '@/lib/media.functions';
 import { PRODUCT_ENTITLEMENT_KEYS, SERVICE_ENTITLEMENT_KEYS } from '@/lib/admin';
 import { PlanIcon } from '@/components/PlanIcon';
@@ -46,13 +46,7 @@ function SubscriptionPage() {
   const [countdown, setCountdown] = useState<number>(120);
 
   // 1. Fetch Subscription State
-  const { data: subState, refetch: refetchState } = useQuery({
-    queryKey: ['seller-subscription-state', seller?.id],
-    enabled: !!seller?.id,
-    queryFn: () => getSellerSubscriptionStateFn({ data: { sellerId: seller?.id } }),
-    refetchInterval: (query) => (query.state.data?.processingSubmission ? 4000 : 60_000),
-    staleTime: 0,
-  });
+  const { data: subState, refetch: refetchState, activeSubscription: activeSub, activePlan, activePlanId, isPending: subscriptionLoading } = useSubscriptionState(user?.id, seller?.id);
 
   // 2. Fetch Available Plans matching mode
   const { data: availablePlans = [], isLoading: plansLoading } = useQuery({
@@ -66,16 +60,6 @@ function SubscriptionPage() {
     queryKey: ['receiving-bank-accounts'],
     queryFn: () => getReceivingAccountsFn({ data: { currencyCode: 'NGN' } }),
   });
-
-  const activeSub = subState?.activeSubscription;
-  // The active subscription row is the single source of truth for plan-card locks.
-  // Never infer eligibility from the card click or from a stale cached plan object.
-  const activePlan = (activeSub?.plans ? (Array.isArray(activeSub.plans) ? activeSub.plans[0] : activeSub.plans) : null) ?? (subState?.activePlan as any) ?? null;
-
-
-  const activePlanId = subState?.activePlanId ?? activeSub?.plan_id ?? activePlan?.id ?? null;
-
-
 
   const processingSub = subState?.processingSubmission || activeSubmission;
 
@@ -105,13 +89,14 @@ function SubscriptionPage() {
 
   // If a pending checkout was open when the plan activated elsewhere, close it immediately.
   useEffect(() => {
-    if (selectedPlan && subState?.activePlanId === selectedPlan.id) {
+    if (selectedPlan && activePlanId === selectedPlan.id) {
       setSelectedPlan(null);
       setStep('method');
       setProofMediaId(null);
       setProofPreview(null);
+      setActiveSubmission(null);
     }
-  }, [selectedPlan, subState?.activePlanId]);
+  }, [selectedPlan, activePlanId]);
 
   // Auth & Seller Checks
   if (authLoading || sellerLoading) {
@@ -322,18 +307,18 @@ function SubscriptionPage() {
                 && candidateCapacity > currentCapacity
                 && Number(plan.amount_monthly) > currentAmount;
             const isLowerOrSameTier = !isCurrent && !isFree && Boolean(activePlanId && activePlan) && !canUpgrade;
-            const isPurchaseBlocked = isCurrent || isLowerOrSameTier || isFree || (!!processingSub && processingSub.status === 'processing');
+            const isPurchaseBlocked = subscriptionLoading || isCurrent || isLowerOrSameTier || isFree || (!!processingSub && processingSub.status === 'processing');
 
             return (
               <div
                 key={plan.id}
                 className={`relative flex flex-col justify-between rounded-2xl border bg-card p-6 transition-all hover:shadow-md ${
-                  isCurrent ? 'border-primary ring-2 ring-primary/20' : 'border-border'
+                  isCurrent ? 'border-success ring-2 ring-success/20' : 'border-border'
                 }`}
               >
                 {isCurrent && (
-                  <span className="absolute -top-3 right-6 rounded-full bg-primary px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-primary-foreground shadow">
-                    Current Plan
+                  <span className="absolute -top-3 right-6 rounded-full border border-success bg-card px-3 py-0.5 text-[10px] font-extrabold text-success shadow">
+                    ACTIVE
                   </span>
                 )}
 
@@ -370,7 +355,7 @@ function SubscriptionPage() {
 
                 <div className="mt-8 pt-4 border-t">
                   {isCurrent ? (
-                    <Button type="button" variant="ghost" disabled aria-disabled="true" tabIndex={-1} className="pointer-events-none w-full cursor-not-allowed border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 opacity-100 shadow-none hover:bg-emerald-500/10 hover:text-emerald-500 font-bold">
+                    <Button type="button" variant="ghost" disabled aria-disabled="true" tabIndex={-1} className="pointer-events-none w-full cursor-not-allowed border border-success/30 bg-success/10 text-success disabled:opacity-100 shadow-none hover:bg-success/10 hover:text-success font-bold">
                       ACTIVE
                     </Button>
                   ) : isFree ? (

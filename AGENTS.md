@@ -27,4 +27,5 @@
 - Unified directory search reads separate services and storefronts through RLS; products retain the indexed search_listings contract for compatibility.
 - Admin capabilities are database functions that check is_admin() and write audit rows (admin_moderate, admin_set_seller_status, admin_overview, admin_list_accounts, admin_taxonomy_usage); the /admin layout gate is UX only.
 - Plan limits live in plan_entitlements (allowed keys are a DB check constraint) and are enforced by triggers via seller_entitlement(); never hardcode limits in UI.
+- Drawer and subscription cards use useSubscriptionState's account-scoped cache and resolveActiveSubscription; only a currently valid subscription row proves activation, so legacy plan references and receipts cannot display ACTIVE.
 - Recommendations (recommend_listings) are a separate discovery signal and exclude the same-seller+same-family related set.
