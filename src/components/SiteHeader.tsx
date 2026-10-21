@@ -66,9 +66,18 @@ export function SiteHeader() {
     <>
       <header className="sticky top-0 z-40 border-b border-ink-border bg-ink text-ink-foreground">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <Link to="/" search={{ category: '' }} aria-label="OpenMarket home" className="flex items-center gap-2 font-display text-lg font-extrabold tracking-wide">
+          <Link to="/" search={{ category: '' }} aria-label="OpenMarket home" className="flex min-w-0 items-center gap-2 font-display text-lg font-extrabold tracking-wide">
             <img src="/logo.png" alt="OpenMarket logo" width={34} height={34} className="size-8 shrink-0 object-contain" />
-            <span>OPEN<span className="text-primary">MARKET</span></span>
+            <span className="flex min-w-0 flex-col leading-none">
+              <span>OPEN<span className="text-primary">MARKET</span></span>
+              {activePlan && (
+                <span className="mt-1 flex min-w-0 items-center gap-1.5 font-sans text-[9px] font-bold tracking-normal text-emerald-400">
+                  <PlanIcon iconKey={activePlan.icon_key} className="size-3 shrink-0" />
+                  <span className="max-w-28 truncate">{activePlan.name}</span>
+                  <span className="uppercase tracking-wider">· Active</span>
+                </span>
+              )}
+            </span>
           </Link>
           <div className="flex items-center gap-1">
             <Link to="/profile" aria-label="Notifications" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
@@ -98,17 +107,6 @@ export function SiteHeader() {
                 {showroomLinkCopied ? <Check className="size-5 text-emerald-500" /> : <Copy className="size-5 text-primary" />}
                 {showroomLinkCopied ? 'Showroom Link Copied' : 'Copy Showroom Link'}
               </button>
-            )}
-            {activePlan && (
-              <div className="mx-1 mb-1 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-emerald-500/15 text-emerald-500">
-                  <PlanIcon iconKey={activePlan.icon_key} className="size-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold">{activePlan.name}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">Active</span>
-                </span>
-              </div>
             )}
             <Link to="/subscription" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><CreditCard className="size-5 text-primary" />Subscriptions</Link>
             <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Heart className="size-5 text-primary" />Saved Items</Link>
