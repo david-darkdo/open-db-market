@@ -94,6 +94,16 @@ function SubscriptionPage() {
     return () => clearInterval(interval);
   }, [processingSub, refetchState]);
 
+  // If a pending checkout was open when the plan activated elsewhere, close it immediately.
+  useEffect(() => {
+    if (selectedPlan && subState?.activePlanId === selectedPlan.id) {
+      setSelectedPlan(null);
+      setStep('method');
+      setProofMediaId(null);
+      setProofPreview(null);
+    }
+  }, [selectedPlan, subState?.activePlanId]);
+
   // Auth & Seller Checks
   if (authLoading || sellerLoading) {
     return <main className="p-10 text-center text-sm text-muted-foreground">Loading subscription details…</main>;
