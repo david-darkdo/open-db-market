@@ -86,14 +86,18 @@ export function SiteHeader() {
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/70" onClick={close} />
           <div className="absolute right-0 top-0 flex h-full w-72 flex-col gap-1 border-l border-ink-border bg-ink p-5 text-ink-foreground">
-            <div className="mb-4 flex items-center justify-between">
-              <span className="flex items-center gap-2 font-display text-base font-extrabold">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <span className="flex min-w-0 items-center gap-2 font-display text-base font-extrabold">
                 <img src="/logo.png" alt="" width={28} height={28} className="size-7 shrink-0 object-contain" />
-                <span className="flex flex-col leading-none">OPEN<span className="text-primary">MARKET</span>
-                  {activePlan && <span aria-label="Active subscription plan" className="mt-2 flex flex-col items-center gap-0.5 self-center text-emerald-400"><PlanIcon iconKey={activePlan.icon_key} className="size-6" /><span className="text-[9px] font-extrabold uppercase tracking-wider">Active</span></span>}
-                </span>
+                <span className="flex min-w-0 flex-col leading-none">OPEN<span className="text-primary">MARKET</span></span>
               </span>
-              <button type="button" aria-label="Close menu" onClick={close} className="grid size-9 place-items-center rounded-full hover:text-primary"><X className="size-5" /></button>
+              {activePlan?.icon_key && (
+                <span aria-label="Active subscription plan" className="flex shrink-0 flex-col items-center gap-0.5 text-emerald-400">
+                  <PlanIcon iconKey={activePlan.icon_key} className="size-7" />
+                  <span className="text-[9px] font-extrabold uppercase tracking-wider">Active</span>
+                </span>
+              )}
+              <button type="button" aria-label="Close menu" onClick={close} className="grid size-9 shrink-0 place-items-center rounded-full hover:text-primary"><X className="size-5" /></button>
             </div>
             <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Profile</Link>
             <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{user ? 'Seller centre' : 'Become a seller'}</Link>
