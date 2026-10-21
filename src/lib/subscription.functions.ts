@@ -34,12 +34,8 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
 
     if (!seller) return { authenticated: true, seller: null, activeSubscription: null, processingSubmission: null };
 
-    // Trigger auto-activations for any submissions that passed the 2-minute mark
-    try {
-      await supabase.rpc('check_and_activate_due_submissions', { p_seller_id: seller.id });
-    } catch {
-      // Non-blocking
-    }
+    // Due submissions are activated by the database scheduler, not by page visits.
+    // This keeps the two-minute workflow running even when the seller is offline.
 
     // Fetch active subscription
     const { data: activeSubs } = await supabase
@@ -255,6 +251,11 @@ export const adminApproveSubmissionFn = createServerFn({ method: 'POST' })
     const supabase = context.supabase;
     const userId = context.userId;
 
+    // Verify administrator access on the server before calling the privileged RPC.
+    const adminCheck = await supabase.rpc('is_admin');
+    if (adminCheck.error) throw adminCheck.error;
+    if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
+
     const { data, error } = await supabase.rpc('activate_subscription_submission', {
       p_submission_id: input.submissionId,
       p_actor_id: userId,
@@ -274,6 +275,9 @@ export const adminRejectSubmissionFn = createServerFn({ method: 'POST' })
   .handler(async ({ context, data: input }) => {
     const supabase = context.supabase;
     const userId = context.userId;
+    const adminCheck = await supabase.rpc('is_admin');
+    if (adminCheck.error) throw adminCheck.error;
+    if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
 
     const { data, error } = await supabase
       .from('payment_submissions')
