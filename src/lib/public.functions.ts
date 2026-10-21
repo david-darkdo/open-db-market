@@ -275,7 +275,7 @@ export const getOwnerInactiveShowroomListingsFn = createServerFn({ method: "GET"
 
     const { data: rows, error } = await context.supabase
       .from("listings")
-      .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
+      .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,status,published_at,listing_media(role,media:media_assets(storage_path))")
       .eq("seller_id", data.sellerId)
       .in("status", ["published", "draft"])
       .order("updated_at", { ascending: false })
