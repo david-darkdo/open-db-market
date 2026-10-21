@@ -22,6 +22,12 @@ export const Route = createFileRoute('/subscription')({
   component: SubscriptionPage,
 });
 
+function planCapacity(plan: any, mode: 'product' | 'service'): number | null {
+  const key = mode === 'service' ? 'max_active_services' : 'max_active_listings';
+  const value = (plan?.plan_entitlements ?? []).find((item: any) => item.key === key)?.int_value;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 function SubscriptionPage() {
   const { user, loading: authLoading } = useAuth();
   const { data: seller, isLoading: sellerLoading } = useMySeller(user?.id);
@@ -284,7 +290,17 @@ function SubscriptionPage() {
             const isCurrent = activeSub?.plans?.id === plan.id;
             const isFree = Number(plan.amount_monthly) === 0;
             const currentAmount = Number(activeSub?.plans?.amount_monthly ?? 0);
-            const canUpgrade = !activeSub || (plan.currency_code === activeSub.plans?.currency_code && Number(plan.amount_monthly) > currentAmount);
+            const currentCapacity = planCapacity(activeSub?.plans, seller.mode);
+            const candidateCapacity = planCapacity(plan, seller.mode);
+            // A plan is upgradeable only when its configured capacity is strictly greater.
+            // Missing capacity is treated as unconfigured, never as unlimited.
+            const canUpgrade = !activeSub
+              ? candidateCapacity !== null && candidateCapacity > 0
+              : plan.currency_code === activeSub.plans?.currency_code
+                && candidateCapacity !== null
+                && currentCapacity !== null
+                && candidateCapacity > currentCapacity
+                && Number(plan.amount_monthly) > currentAmount;
             const isLowerOrSameTier = !isCurrent && !isFree && !canUpgrade;
 
             return (
@@ -342,7 +358,7 @@ function SubscriptionPage() {
                     </Button>
                   ) : isLowerOrSameTier ? (
                     <Button variant="outline" disabled className="w-full">
-                      {plan.currency_code !== activeSub?.plans?.currency_code ? 'Different currency' : 'Choose a higher plan'}
+                      {plan.currency_code !== activeSub?.plans?.currency_code ? 'Unavailable' : candidateCapacity === null ? 'Plan limit not configured' : 'Unavailable'}
                     </Button>
                   ) : (
                     <Button
