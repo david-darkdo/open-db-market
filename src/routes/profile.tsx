@@ -15,11 +15,11 @@ export const Route = createFileRoute('/profile')({
 
 function ProfilePage() {
   const { user, loading } = useAuth();
-  const { data: seller, isLoading: sellerLoading } = useMySeller(user?.id);
+  const { data: seller, isLoading: sellerLoading, isFetching: sellerFetching } = useMySeller(user?.id);
   const { data: isAdmin } = useIsAdmin(user?.id);
   const qc = useQueryClient();
   const navigate = useNavigate();
-  if (loading || sellerLoading) return <main className="p-10 text-sm text-muted-foreground">Loading…</main>;
+  if (loading || sellerLoading || (user && sellerFetching)) return <main className="p-10 text-sm text-muted-foreground">Loading…</main>;
   if (!user) {
     return (
       <main className="mx-auto max-w-md px-5 py-20 text-center">
