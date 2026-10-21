@@ -55,9 +55,11 @@ function SearchPage() {
   const { data: services } = useSuspenseQuery(directoryQuery(q,category,niche,city));
   const { data: tax } = useSuspenseQuery(taxonomyQuery);
   const showSellers = scope === 'sellers' || (scope === 'all' && q);
-  const productCats = tax.categories.filter(c => tax.niches.some(n => n.id === c.niche_id && n.mode === 'product')).map(c => ({ name: c.name, slug: c.slug, image_path: c.image_path }));
+  const niches = Array.isArray(tax?.niches) ? tax.niches : [];
+  const categories = Array.isArray(tax?.categories) ? tax.categories : [];
+  const productCats = categories.filter(c => niches.some(n => n.id === c.niche_id && n.mode === 'product')).map(c => ({ name: c.name, slug: c.slug, image_path: c.image_path }));
   const set = (patch: Partial<{ q: string; category: string; scope: Scope; niche: string; city: string }>) => navigate({ search: (prev) => ({ ...prev, ...patch }) });
-  const activeNiche = tax.niches.find(n => n.slug === niche);
+  const activeNiche = niches.find(n => n.slug === niche);
 
   return (
     <main className="mx-auto min-h-[70vh] max-w-6xl px-4 pb-10">

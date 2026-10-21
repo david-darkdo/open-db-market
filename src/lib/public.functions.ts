@@ -9,37 +9,52 @@ async function db() {
 }
 
 export const searchListingsFn = createServerFn({ method: "GET" })
-  .inputValidator((i: SearchInput) => i)
+  .inputValidator((i?: SearchInput) => i ?? {})
   .handler(async ({ data }) => {
-    const sb = await db();
-    const { data: rows, error } = await sb.rpc("search_listings", searchRpcArgs(data));
-    if (error) throw new Error(error.message);
-    const ids = (rows ?? []).map(r => r.listing_id);
-    const money = ids.length ? await sb.from("listings").select("id,amount,currency_code").in("id", ids) : { data: [], error: null };
-    if (money.error) throw new Error(money.error.message);
-    const amounts = new Map((money.data ?? []).map(r => [r.id, r]));
-    const slugs = [...new Set((rows ?? []).map(r => r.seller_slug).filter(Boolean))];
-    const avatars = slugs.length ? (await sb.from("storefronts").select("slug,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)").in("slug", slugs)).data ?? [] : [];
-    const avatarBySlug = new Map(avatars.map((a: any) => [a.slug, a.avatar?.storage_path ?? null]));
-    return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); return m ? [{ ...r, amount: m.amount, currency_code: m.currency_code, seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null }] : []; }), total: Number(rows?.[0]?.total_count ?? 0) };
+    try {
+      const sb = await db();
+      const { data: rows, error } = await sb.rpc("search_listings", searchRpcArgs(data ?? {}));
+      if (error) {
+        console.error("search_listings RPC error:", error);
+        return { rows: [], total: 0 };
+      }
+      const ids = (rows ?? []).map(r => r.listing_id);
+      const money = ids.length ? await sb.from("listings").select("id,amount,currency_code").in("id", ids) : { data: [], error: null };
+      if (money.error) {
+        console.error("listings amount query error:", money.error);
+      }
+      const amounts = new Map(((money.data as Array<{ id: string; amount: number | null; currency_code: string }> | null) ?? []).map(r => [r.id, r]));
+      const slugs = [...new Set((rows ?? []).map(r => r.seller_slug).filter(Boolean))];
+      const avatars = slugs.length ? (await sb.from("storefronts").select("slug,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)").in("slug", slugs)).data ?? [] : [];
+      const avatarBySlug = new Map(avatars.map((a: any) => [a.slug, a.avatar?.storage_path ?? null]));
+      return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); return m ? [{ ...r, amount: m.amount, currency_code: m.currency_code, seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null }] : [{ ...r, amount: (r as any).price_ngn ?? null, currency_code: 'NGN', seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null }]; }), total: Number(rows?.[0]?.total_count ?? 0) };
+    } catch (err) {
+      console.error("searchListingsFn error:", err);
+      return { rows: [], total: 0 };
+    }
   });
 
 export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () => {
-  const sb = await db();
-  const [n, c, s] = await Promise.all([
-    sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
-    sb.from("categories").select("id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path)").eq("is_active", true).order("sort_order"),
-    sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
-  ]);
-  const categories = (c.data ?? []).map((cat: any) => ({
-    id: cat.id as string,
-    name: cat.name as string,
-    slug: cat.slug as string,
-    niche_id: cat.niche_id as string,
-    image_media_id: (cat.image_media_id as string | null) ?? null,
-    image_path: (cat.media?.storage_path as string | null) ?? null,
-  }));
-  return { niches: n.data ?? [], categories, subcategories: s.data ?? [] };
+  try {
+    const sb = await db();
+    const [n, c, s] = await Promise.all([
+      sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
+      sb.from("categories").select("id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path)").eq("is_active", true).order("sort_order"),
+      sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
+    ]);
+    const categories = (c.data ?? []).map((cat: any) => ({
+      id: cat.id as string,
+      name: cat.name as string,
+      slug: cat.slug as string,
+      niche_id: cat.niche_id as string,
+      image_media_id: (cat.image_media_id as string | null) ?? null,
+      image_path: (cat.media?.storage_path as string | null) ?? null,
+    }));
+    return { niches: n.data ?? [], categories, subcategories: s.data ?? [] };
+  } catch (err) {
+    console.error("getTaxonomyFn error:", err);
+    return { niches: [], categories: [], subcategories: [] };
+  }
 });
 
 export const getListingFn = createServerFn({ method: "GET" })

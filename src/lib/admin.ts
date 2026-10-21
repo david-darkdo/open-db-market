@@ -6,7 +6,15 @@ export function useIsAdmin(userId: string | undefined) {
   return useQuery({
     queryKey: ['is-admin', userId],
     enabled: !!userId,
-    queryFn: async () => { const { data, error } = await supabase.rpc('is_admin'); return !error && data === true; },
+    queryFn: async () => {
+      try {
+        const { data, error } = await supabase.rpc('is_admin');
+        return !error && data === true;
+      } catch {
+        return false;
+      }
+    },
+    staleTime: 60_000,
   });
 }
 

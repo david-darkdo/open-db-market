@@ -8,7 +8,7 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, Suspense, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -41,7 +41,7 @@ function NotFoundComponent() {
 }
 
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
-  console.error(error);
+  console.error('[Root Error Boundary caught]', error);
   const router = useRouter();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
@@ -144,7 +144,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}><AuthProvider onChange={(ev) => { router.invalidate(); if (ev !== "SIGNED_OUT") queryClient.invalidateQueries(); }}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground">Skip to content</a>
       <SiteHeader />
-      <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0"><Outlet /></div>
+      <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0"><Suspense fallback={null}><Outlet /></Suspense></div>
       <BottomNav /><Toaster />
     </AuthProvider></QueryClientProvider>
   );
