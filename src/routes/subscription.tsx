@@ -318,7 +318,7 @@ function SubscriptionPage() {
                 && currentCapacity !== null
                 && candidateCapacity > currentCapacity
                 && Number(plan.amount_monthly) > currentAmount;
-            const isLowerOrSameTier = !isCurrent && !isFree && Boolean(activeSub) && !canUpgrade;
+            const isLowerOrSameTier = !isCurrent && !isFree && Boolean(activePlanId && activePlan) && !canUpgrade;
             const isPurchaseBlocked = isCurrent || isLowerOrSameTier || isFree || (!!processingSub && processingSub.status === 'processing');
 
             return (

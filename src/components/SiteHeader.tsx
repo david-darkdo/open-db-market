@@ -70,13 +70,6 @@ export function SiteHeader() {
             <img src="/logo.png" alt="OpenMarket logo" width={34} height={34} className="size-8 shrink-0 object-contain" />
             <span className="flex min-w-0 flex-col leading-none">
               <span>OPEN<span className="text-primary">MARKET</span></span>
-              {activePlan && (
-                <span className="mt-1 flex min-w-0 items-center gap-1.5 font-sans text-[9px] font-bold tracking-normal text-emerald-400">
-                  <PlanIcon iconKey={activePlan.icon_key} className="size-3 shrink-0" />
-                  <span className="max-w-28 truncate">{activePlan.name}</span>
-                  <span className="uppercase tracking-wider">· Active</span>
-                </span>
-              )}
             </span>
           </Link>
           <div className="flex items-center gap-1">
