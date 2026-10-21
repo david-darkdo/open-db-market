@@ -27,13 +27,16 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       const slugs = [...new Set((rows ?? []).map(r => r.seller_slug).filter(Boolean))];
       const avatars = slugs.length ? (await sb.from("storefronts").select("slug,seller_id,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)").in("slug", slugs)).data ?? [] : [];
       const avatarBySlug = new Map(avatars.map((a: any) => [a.slug, a.avatar?.storage_path ?? null]));
-      const sellerIds = [...new Set(avatars.map((a: any) => a.seller_id).filter(Boolean))];
+      // search_listings intentionally does not return seller_id; resolve it through
+      // the already-fetched storefront rows so active plan marks can be attached.
+      const sellerIdBySlug = new Map(avatars.map((a: any) => [a.slug, a.seller_id]));
+      const sellerIds = [...new Set([...sellerIdBySlug.values()].filter(Boolean))];
       const { data: activePlans } = sellerIds.length
         ? await sb.rpc("public_active_seller_plan_marks", { p_seller_ids: sellerIds })
         : { data: [] };
       const planBySeller = new Map<string, any>();
       for (const sub of activePlans ?? []) if (!planBySeller.has(sub.seller_id)) planBySeller.set(sub.seller_id, sub);
-      return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); const plan = planBySeller.get((r as any).seller_id); const common = { ...r, seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null, seller_plan_name: plan?.plan_name ?? null, seller_plan_icon_key: plan?.icon_key ?? null }; return m ? [{ ...common, amount: m.amount, currency_code: m.currency_code }] : [{ ...common, amount: (r as any).price_ngn ?? null, currency_code: 'NGN' }]; }), total: Number(rows?.[0]?.total_count ?? 0) };
+      return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); const plan = planBySeller.get(sellerIdBySlug.get(r.seller_slug)); const common = { ...r, seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null, seller_plan_name: plan?.plan_name ?? null, seller_plan_icon_key: plan?.icon_key ?? null }; return m ? [{ ...common, amount: m.amount, currency_code: m.currency_code }] : [{ ...common, amount: (r as any).price_ngn ?? null, currency_code: 'NGN' }]; }), total: Number(rows?.[0]?.total_count ?? 0) };
     } catch (err) {
       console.error("searchListingsFn error:", err);
       return { rows: [], total: 0 };
