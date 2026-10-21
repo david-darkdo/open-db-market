@@ -288,7 +288,7 @@ function SubscriptionPage() {
       ) : (
         <div className="grid gap-6 md:grid-cols-3">
           {availablePlans.map((plan: any) => {
-            const isCurrent = subState?.activePlanId === plan.id || activeSub?.plan_id === plan.id || activeSub?.plans?.id === plan.id || activeSub?.plans?.[0]?.id === plan.id;
+            const isCurrent = subState?.activePlanId === plan.id || activeSub?.plan_id === plan.id;
             const isFree = Number(plan.amount_monthly) === 0;
             const currentAmount = Number(activeSub?.plans?.amount_monthly ?? 0);
             const currentCapacity = planCapacity(activeSub?.plans, seller.mode);
