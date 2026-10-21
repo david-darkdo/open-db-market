@@ -13,7 +13,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     try {
       const sb = await db();
-      const { data: rows, error } = await sb.rpc("search_listings", searchRpcArgs(data ?? {}));
+      const { data: rows, error } = await (sb as any).rpc("search_listings_active", searchRpcArgs(data ?? {}));
       if (error) {
         console.error("search_listings RPC error:", error);
         return { rows: [], total: 0 };
