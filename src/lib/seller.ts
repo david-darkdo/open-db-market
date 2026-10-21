@@ -82,6 +82,7 @@ export function useMySeller(userId: string | undefined) {
       }
       return undefined;
     },
+    initialDataUpdatedAt: 0,
     staleTime: 60_000,
   });
 }

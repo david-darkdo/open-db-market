@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate, Navigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, CreditCard, Heart, LogOut, Settings, ShieldCheck, ShoppingCart, Store, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,11 +15,11 @@ export const Route = createFileRoute('/profile')({
 
 function ProfilePage() {
   const { user, loading } = useAuth();
-  const { data: seller, isLoading: sellerLoading } = useMySeller(user?.id);
+  const { data: seller, isLoading: sellerLoading, isFetching: sellerFetching } = useMySeller(user?.id);
   const { data: isAdmin } = useIsAdmin(user?.id);
   const qc = useQueryClient();
   const navigate = useNavigate();
-  if (loading || sellerLoading) return <main className="p-10 text-sm text-muted-foreground">Loading…</main>;
+  if (loading || sellerLoading || (user && sellerFetching)) return <main className="p-10 text-sm text-muted-foreground">Loading…</main>;
   if (!user) {
     return (
       <main className="mx-auto max-w-md px-5 py-20 text-center">
@@ -30,7 +30,6 @@ function ProfilePage() {
       </main>
     );
   }
-  if (seller?.store) return <Navigate to="/s/$slug" params={{ slug: seller.store.slug }} replace />;
   const row = 'flex items-center gap-3 rounded-lg border bg-card px-4 py-3.5 text-sm font-semibold transition-colors hover:border-primary';
   return (
     <main className="mx-auto max-w-xl px-4 pb-24 pt-6">

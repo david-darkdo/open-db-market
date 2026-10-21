@@ -16,6 +16,8 @@ import { publicMediaUrl, whatsappLink } from '@/lib/format';
 const showroomQuery = (slug: string) => queryOptions({
   queryKey: ['showroom', slug],
   queryFn: async () => { const r = await getShowroomFn({ data: { slug } }); if (!r) throw notFound(); return r; },
+  retry: 2,
+  retryDelay: (attempt) => Math.min(500 * 2 ** attempt, 2_000),
 });
 
 export const Route = createFileRoute('/s/$slug')({
