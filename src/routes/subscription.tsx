@@ -15,6 +15,7 @@ import {
 } from '@/lib/subscription.functions';
 import { finalizeMediaUpload, signMediaUpload } from '@/lib/media.functions';
 import { PRODUCT_ENTITLEMENT_KEYS, SERVICE_ENTITLEMENT_KEYS } from '@/lib/admin';
+import { PlanIcon } from '@/components/PlanIcon';
 
 export const Route = createFileRoute('/subscription')({
   head: () => pageHead('Subscriptions', 'Upgrade your OpenMarket showroom plan.', { noindex: true }),
@@ -282,6 +283,9 @@ function SubscriptionPage() {
           {availablePlans.map((plan: any) => {
             const isCurrent = activeSub?.plans?.id === plan.id;
             const isFree = Number(plan.amount_monthly) === 0;
+            const currentAmount = Number(activeSub?.plans?.amount_monthly ?? 0);
+            const canUpgrade = !activeSub || (plan.currency_code === activeSub.plans?.currency_code && Number(plan.amount_monthly) > currentAmount);
+            const isLowerOrSameTier = !isCurrent && !isFree && !canUpgrade;
 
             return (
               <div
@@ -297,7 +301,7 @@ function SubscriptionPage() {
                 )}
 
                 <div>
-                  <h3 className="font-display text-xl font-extrabold">{plan.name}</h3>
+                  <div className="flex items-center gap-2"><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><PlanIcon iconKey={plan.icon_key} className="size-5" /></span><h3 className="font-display text-xl font-extrabold">{plan.name}</h3></div>
                   <p className="mt-1 text-xs text-muted-foreground min-h-8">{plan.description}</p>
 
                   <div className="mt-4 flex items-baseline gap-1">
@@ -330,11 +334,15 @@ function SubscriptionPage() {
                 <div className="mt-8 pt-4 border-t">
                   {isCurrent ? (
                     <Button variant="outline" disabled className="w-full">
-                      Current Plan
+                      Activated
                     </Button>
                   ) : isFree ? (
                     <Button variant="outline" disabled className="w-full">
                       Included
+                    </Button>
+                  ) : isLowerOrSameTier ? (
+                    <Button variant="outline" disabled className="w-full">
+                      {plan.currency_code !== activeSub?.plans?.currency_code ? 'Different currency' : 'Choose a higher plan'}
                     </Button>
                   ) : (
                     <Button
