@@ -1,33 +1,12 @@
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate, Navigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
-import { useMySeller } from '@/lib/seller';
 import { pageHead } from '@/lib/seo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-
-async function resolvePostLoginRoute(userId: string, redirectParam?: string): Promise<string> {
-  if (redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')) {
-    return redirectParam;
-  }
-  try {
-    const { data: seller } = await supabase
-      .from('sellers')
-      .select('id, mode, status, storefronts(slug)')
-      .eq('owner_id', userId)
-      .maybeSingle();
-
-    const sf = (seller as any)?.storefronts;
-    const slug = Array.isArray(sf) ? sf[0]?.slug : sf?.slug;
-    if (seller?.status === 'active' && slug) {
-      return `/s/${slug}`;
-    }
-  } catch {}
-  return '/sell';
-}
 
 export const Route = createFileRoute('/auth')({
   validateSearch: (s: Record<string, unknown>): { redirect?: string } => (typeof s['redirect'] === 'string' ? { redirect: s['redirect'] } : {}),
@@ -53,20 +32,18 @@ function AuthPage() {
     setErr(''); setInfo(''); setBusy(true);
     try {
       if (mode === 'up') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + '/sell', data: { display_name: String(f.get('name') ?? '') } } });
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + '/', data: { display_name: String(f.get('name') ?? '') } } });
         if (error) throw error;
         if (!data.session) { setMode('code'); setInfo(`We sent a verification code to ${email}.`); return; }
         toast.success('Account created');
-        const target = await resolvePostLoginRoute(data.user?.id ?? '', redirect);
-        navigate({ to: target as any });
+        navigate({ to: '/', search: { category: '' }, replace: true });
         return;
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) { if (/confirm/i.test(error.message)) { setMode('code'); setInfo('Your email is not verified yet. Enter the code we sent, or request a new one.'); return; } throw error; }
       }
       toast.success('Signed in');
-      const target = await resolvePostLoginRoute(data?.user?.id ?? '', redirect);
-      navigate({ to: target as any });
+      navigate({ to: '/', search: { category: '' }, replace: true });
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   }
 
@@ -76,8 +53,7 @@ function AuthPage() {
     setBusy(false);
     if (error) { setErr(/expired|invalid/i.test(error.message) ? 'That code is invalid or has expired. Request a new one.' : error.message); return; }
     toast.success('Email verified');
-    const target = await resolvePostLoginRoute(data?.user?.id ?? '', redirect);
-    navigate({ to: target as any });
+    navigate({ to: '/', search: { category: '' }, replace: true });
   }
   async function resend() {
     setErr(''); setInfo(''); setBusy(true);
@@ -86,27 +62,7 @@ function AuthPage() {
     if (error) setErr(error.message); else setInfo(`A new code was sent to ${email}.`);
   }
 
-  const { data: mySeller } = useMySeller(user?.id);
-
-  if (user && mode !== 'code') return (
-    <main className="mx-auto max-w-md px-5 py-20">
-      <h1 className="text-3xl font-bold">You're signed in.</h1>
-      <p className="mt-3 text-muted-foreground">{user.email}</p>
-      <div className="mt-6 flex flex-wrap gap-3">
-        {mySeller?.store && (
-          <Button asChild>
-            <Link to="/s/$slug" params={{ slug: mySeller.store.slug }}>Go to my showroom</Link>
-          </Button>
-        )}
-        <Button asChild variant={mySeller?.store ? 'outline' : 'default'}>
-          <Link to="/sell">{mySeller ? 'Seller Centre' : 'Become a Seller'}</Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link to="/search" search={{ q: '', category: '', niche: '', city: '', scope: 'all' }}>Explore</Link>
-        </Button>
-      </div>
-    </main>
-  );
+  if (user && mode !== 'code') return <Navigate to="/" search={{ category: '' }} replace />;
 
   return <main className="mx-auto min-h-[70vh] max-w-md px-5 py-14">
     <div className="mb-4 flex items-center gap-2.5">
