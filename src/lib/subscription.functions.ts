@@ -40,14 +40,17 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
     // Fetch active subscription
     const { data: activeSubs } = await supabase
       .from('seller_subscriptions')
-      .select('id, status, starts_at, expires_at, plans(*, plan_entitlements(*))')
+       .select('id, plan_id, status, starts_at, expires_at, plans(*, plan_entitlements(*))')
       .eq('seller_id', seller.id)
-      .eq('status', 'active')
+       .eq('status', 'active')
+      .lte('starts_at', new Date().toISOString())
       .gt('expires_at', new Date().toISOString())
       .order('expires_at', { ascending: false })
       .limit(1);
 
     const activeSubscription = activeSubs?.[0] ?? null;
+    const relatedPlan = (activeSubscription as any)?.plans;
+    const activePlan = Array.isArray(relatedPlan) ? relatedPlan[0] ?? null : relatedPlan ?? null;
 
     // Fetch processing or review_required submission
     const { data: subs } = await supabase
@@ -64,6 +67,8 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
       authenticated: true,
       seller,
       activeSubscription,
+      activePlanId: activeSubscription?.plan_id ?? null,
+      activePlan,
       processingSubmission,
     };
   });
