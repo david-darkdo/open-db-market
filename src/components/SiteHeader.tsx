@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CreditCard, Heart, Home, LogOut, Menu, Moon, Plus, Search, Settings, ShieldCheck, ShoppingCart, Store, Sun, UserRound, X } from 'lucide-react';
+import { Bell, Check, Copy, CreditCard, Heart, Home, LogOut, Menu, Moon, Plus, Search, Settings, ShieldCheck, ShoppingCart, Store, Sun, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { setTheme, useTheme } from '@/lib/theme';
@@ -37,6 +37,7 @@ export function SiteHeader() {
   const { user } = useAuth();
   const signOut = useSignOut();
   const [open, setOpen] = useState(false);
+  const [showroomLinkCopied, setShowroomLinkCopied] = useState(false);
   const theme = useTheme();
   const { data: isAdmin } = useIsAdmin(user?.id);
   const { data: seller } = useMySeller(user?.id);
@@ -49,6 +50,18 @@ export function SiteHeader() {
   });
   const activePlan = subscriptionState?.activeSubscription?.plans as any;
   const close = () => setOpen(false);
+  const copyShowroomLink = async () => {
+    const slug = seller?.store?.slug;
+    if (!slug || typeof window === 'undefined') return;
+    const showroomUrl = new URL(`/s/${encodeURIComponent(slug)}`, window.location.origin).toString();
+    try {
+      await navigator.clipboard.writeText(showroomUrl);
+      setShowroomLinkCopied(true);
+      window.setTimeout(() => setShowroomLinkCopied(false), 2200);
+    } catch {
+      window.prompt('Copy your showroom link:', showroomUrl);
+    }
+  };
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-ink-border bg-ink text-ink-foreground">
@@ -80,6 +93,12 @@ export function SiteHeader() {
             </div>
             <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Profile</Link>
             <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{user ? 'Seller centre' : 'Become a seller'}</Link>
+            {user && seller?.store?.slug && (
+              <button type="button" onClick={() => void copyShowroomLink()} className="flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold hover:bg-secondary">
+                {showroomLinkCopied ? <Check className="size-5 text-emerald-500" /> : <Copy className="size-5 text-primary" />}
+                {showroomLinkCopied ? 'Showroom Link Copied' : 'Copy Showroom Link'}
+              </button>
+            )}
             {activePlan && (
               <div className="mx-1 mb-1 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-3">
                 <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-emerald-500/15 text-emerald-500">
