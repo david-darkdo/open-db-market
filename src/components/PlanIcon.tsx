@@ -1,6 +1,6 @@
 import {
-  BadgeCheck, Boxes, Building2, Crown, Gem, Package, PackageCheck, ShieldCheck,
-  Wrench, Paintbrush, HardHat, BriefcaseBusiness, Sparkles, Truck, Scissors, Camera,
+  BadgeCheck, Boxes, Building2, Crown, Gem, Package, PackageCheck,
+  Wrench, Paintbrush, HardHat, BriefcaseBusiness, Sparkles, Scissors,
   type LucideIcon,
 } from 'lucide-react';
 
