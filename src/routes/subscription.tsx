@@ -306,14 +306,14 @@ function SubscriptionPage() {
           {availablePlans.map((plan: any) => {
             const isCurrent = Boolean(activePlanId && activePlanId === plan.id);
             const isFree = Number(plan.amount_monthly) === 0;
-            const currentAmount = Number(activeSub?.plans?.amount_monthly ?? 0);
-            const currentCapacity = planCapacity(activeSub?.plans, seller.mode);
+            const currentAmount = Number(activePlan?.amount_monthly ?? 0);
+            const currentCapacity = planCapacity(activePlan, seller.mode);
             const candidateCapacity = planCapacity(plan, seller.mode);
             // A plan is upgradeable only when its configured capacity is strictly greater.
             // Missing capacity is treated as unconfigured, never as unlimited.
             const canUpgrade = !activeSub
               ? candidateCapacity !== null && candidateCapacity > 0
-              : plan.currency_code === activeSub.plans?.currency_code
+              : plan.currency_code === activePlan?.currency_code
                 && candidateCapacity !== null
                 && currentCapacity !== null
                 && candidateCapacity > currentCapacity
