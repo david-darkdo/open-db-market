@@ -42,13 +42,13 @@ export function SiteHeader() {
   const { data: isAdmin } = useIsAdmin(user?.id);
   const { data: seller } = useMySeller(user?.id);
   const { data: subscriptionState } = useQuery({
-    queryKey: ['header-active-subscription', seller?.id],
+    queryKey: ['seller-subscription-state', seller?.id],
     enabled: !!seller?.id,
     queryFn: () => getSellerSubscriptionStateFn({ data: { sellerId: seller!.id } }),
     staleTime: 0,
-    refetchInterval: 30_000,
+    refetchInterval: (query) => (query.state.data?.processingSubmission ? 4000 : 30_000),
   });
-  const activePlan = subscriptionState?.activePlan as any;
+  const activePlan = (subscriptionState?.activePlan ?? subscriptionState?.activeSubscription?.plans) as any;
   const close = () => setOpen(false);
   const copyShowroomLink = async () => {
     const slug = seller?.store?.slug;
@@ -96,15 +96,16 @@ export function SiteHeader() {
                   <PlanIcon iconKey={activePlan.icon_key} className="size-7" />
                   <span className="text-[9px] font-extrabold uppercase tracking-wider">Active</span>
                 </span>
+
               )}
               <button type="button" aria-label="Close menu" onClick={close} className="grid size-9 shrink-0 place-items-center rounded-full hover:text-primary"><X className="size-5" /></button>
             </div>
-            <Link to={seller?.store?.slug ? `/s/${seller.store.slug}` : '/profile'} onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Profile</Link>
-            <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{user ? 'Seller centre' : 'Become a seller'}</Link>
+            <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Profile</Link>
+            <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{user ? (seller?.mode === 'service' ? 'Service Studio' : 'Seller centre') : 'Become a seller'}</Link>
             {user && seller?.store?.slug && (
               <button type="button" onClick={() => void copyShowroomLink()} className="flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold hover:bg-secondary">
                 {showroomLinkCopied ? <Check className="size-5 text-emerald-500" /> : <Copy className="size-5 text-primary" />}
-                {showroomLinkCopied ? 'Showroom Link Copied' : 'Copy Showroom Link'}
+                {seller?.mode === 'service' ? (showroomLinkCopied ? 'Profile Link Copied' : 'Copy Profile Link') : (showroomLinkCopied ? 'Showroom Link Copied' : 'Copy Showroom Link')}
               </button>
             )}
             <Link to="/subscription" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><CreditCard className="size-5 text-primary" />Subscriptions</Link>
@@ -119,6 +120,7 @@ export function SiteHeader() {
                 <button type="button" onClick={() => { close(); void signOut(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><LogOut className="size-5 text-primary" />Sign out</button>
               ) : (
                 <Link to="/auth" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Sign in</Link>
+
               )}
             </div>
           </div>
@@ -144,7 +146,7 @@ export function BottomNav() {
       <Link to="/cart" className={item} aria-label={cartCount ? `Cart, ${cartCount} items` : 'Cart'}>
         <span className="relative"><ShoppingCart className="size-5" />{!!cartCount && <span className="absolute -right-2 -top-1.5 grid min size-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 text-[9px] font-bold text-primary-foreground">{cartCount}</span>}</span>Cart
       </Link>
-      {seller?.store ? (
+      {seller?.store && seller.mode === 'product' ? (
         <Link to="/s/$slug" params={{ slug: seller.store.slug }} className={item}><Store className="size-5" />Showroom</Link>
       ) : (
         <Link to="/profile" className={item}><UserRound className="size-5" />Profile</Link>

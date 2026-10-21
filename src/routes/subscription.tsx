@@ -70,10 +70,13 @@ function SubscriptionPage() {
   const activeSub = subState?.activeSubscription;
   // The active subscription row is the single source of truth for plan-card locks.
   // Never infer eligibility from the card click or from a stale cached plan object.
-  const activePlanId = activeSub?.plan_id ?? subState?.activePlanId ?? null;
-  const activePlan = activeSub?.plans
-    ? (Array.isArray(activeSub.plans) ? activeSub.plans[0] : activeSub.plans)
-    : null;
+  const activePlan = (activeSub?.plans ? (Array.isArray(activeSub.plans) ? activeSub.plans[0] : activeSub.plans) : null) ?? (subState?.activePlan as any) ?? null;
+
+
+  const activePlanId = subState?.activePlanId ?? activeSub?.plan_id ?? activePlan?.id ?? null;
+
+
+
   const processingSub = subState?.processingSubmission || activeSubmission;
 
   // Handle countdown timer for processing submission
@@ -236,7 +239,7 @@ function SubscriptionPage() {
                 Confirming Your {processingSub.plans?.name ?? 'Plan'} Subscription
               </h2>
               <p className="text-xs text-muted-foreground">
-                We are processing your manual bank transfer submission. Your plan will activate automatically within approximately two minutes.
+                We are processing your manual bank transfer submission. Payment verification and automatic plan activation are in progress.
               </p>
             </div>
             <div className="flex flex-col items-start rounded-xl border bg-card p-3 sm:items-end">
@@ -367,7 +370,7 @@ function SubscriptionPage() {
 
                 <div className="mt-8 pt-4 border-t">
                   {isCurrent ? (
-                    <Button type="button" variant="ghost" disabled aria-disabled="true" tabIndex={-1} className="pointer-events-none w-full cursor-not-allowed border border-emerald-500/30 bg-transparent text-emerald-500 opacity-100 shadow-none hover:bg-transparent hover:text-emerald-500">
+                    <Button type="button" variant="ghost" disabled aria-disabled="true" tabIndex={-1} className="pointer-events-none w-full cursor-not-allowed border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 opacity-100 shadow-none hover:bg-emerald-500/10 hover:text-emerald-500 font-bold">
                       ACTIVE
                     </Button>
                   ) : isFree ? (

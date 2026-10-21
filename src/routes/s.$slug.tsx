@@ -11,7 +11,7 @@ import { OwnerProductMenu } from '@/components/OwnerProductMenu';
 import { ShowroomFollow } from '@/components/ShowroomFollow';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
-import { publicMediaUrl, whatsappLink } from '@/lib/format';
+import { formatMoney, publicMediaUrl, whatsappLink } from '@/lib/format';
 
 const showroomQuery = (slug: string) => queryOptions({
   queryKey: ['showroom', slug],
@@ -22,9 +22,9 @@ const showroomQuery = (slug: string) => queryOptions({
 
 export const Route = createFileRoute('/s/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(showroomQuery(params.slug)),
-  head: ({ loaderData }) => pageHead(loaderData?.store.display_name ?? 'Showroom unavailable', loaderData?.store.bio ?? 'Explore this Zitro Market seller showroom.'),
+  head: ({ loaderData }) => pageHead(loaderData?.store.display_name ?? (loaderData?.seller?.mode === 'service' ? 'Profile' : 'Showroom'), loaderData?.store.bio ?? (loaderData?.seller?.mode === 'service' ? 'Explore this Zitro Market professional service profile.' : 'Explore this Zitro Market seller showroom.')),
   pendingComponent: ShowroomSkeleton,
-  errorComponent: () => <p role="alert" className="p-10">Showroom could not load.</p>,
+  errorComponent: () => <p role="alert" className="p-10 text-muted-foreground">This page could not load. Please check back shortly.</p>,
   notFoundComponent: () => <p className="p-10">Showroom not found.</p>,
   component: Showroom,
 });
@@ -99,8 +99,8 @@ function Showroom() {
 
         {!subscriptionActive && (
           <section role="status" className="my-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-            <p className="font-semibold text-amber-600">Showroom inactive</p>
-            <p className="mt-1 text-sm text-muted-foreground">This seller’s subscription has expired. Products and services are hidden until a plan is activated.</p>
+            <p className="font-semibold text-amber-600">{seller.mode === 'service' ? 'Profile inactive' : 'Showroom inactive'}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{seller.mode === 'service' ? 'This service provider’s subscription has expired. Services are hidden until a plan is activated.' : 'This seller’s subscription has expired. Products and services are hidden until a plan is activated.'}</p>
             {isOwner && <Button asChild size="sm" className="mt-3"><Link to="/subscription">Reactivate subscription</Link></Button>}
           </section>
         )}

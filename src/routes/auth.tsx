@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate, Navigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
@@ -20,8 +21,9 @@ function AuthPage() {
   const navigate = useNavigate();
   const postAuthTarget = (redirect && redirect.startsWith('/') && !redirect.startsWith('//')) ? redirect : '/';
   const postAuthNavigate = () => {
-    if (postAuthTarget === '/') {
-      postAuthNavigate();
+    const isRoot = postAuthTarget === '/';
+    if (isRoot) {
+      navigate({ to: '/', search: { category: '' }, replace: true });
     } else {
       navigate({ to: postAuthTarget as any, replace: true });
     }
@@ -29,6 +31,9 @@ function AuthPage() {
   const [mode, setMode] = useState<'in' | 'up' | 'code'>('in');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [info, setInfo] = useState('');
@@ -37,6 +42,11 @@ function AuthPage() {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const password = String(f.get('password') ?? '');
+    const confirm = String(f.get('confirmPassword') ?? '');
+    if (mode === 'up' && password !== confirm) {
+      setErr('Passwords do not match. Please verify both passwords.');
+      return;
+    }
     setErr(''); setInfo(''); setBusy(true);
     try {
       if (mode === 'up') {
@@ -89,7 +99,54 @@ function AuthPage() {
     <form onSubmit={submit} className="mt-8 space-y-4">
       {mode === 'up' && <div><Label htmlFor="name">Your name</Label><Input id="name" name="name" required minLength={2} autoComplete="name" /></div>}
       <div><Label htmlFor="email">Email</Label><Input id="email" name="email" type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value.trim())} /></div>
-      <div><Label htmlFor="password">Password</Label><Input id="password" name="password" type="password" required minLength={8} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} /></div>
+      <div>
+        <Label htmlFor="password">Password</Label>
+        <div className="relative">
+          <Input
+            id="password"
+            name="password"
+            type={showPassword ? 'text' : 'password'}
+            required
+            minLength={8}
+            autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+            className="pr-10"
+          />
+          <button
+            type="button"
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+            onClick={() => setShowPassword(p => !p)}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          >
+            {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </button>
+        </div>
+      </div>
+      {mode === 'up' && (
+        <div>
+          <Label htmlFor="confirm-password">Confirm Password</Label>
+          <div className="relative">
+            <Input
+              id="confirm-password"
+              name="confirmPassword"
+              type={showConfirmPassword ? 'text' : 'password'}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={e => setConfirmPassword(e.target.value)}
+              className="pr-10"
+            />
+            <button
+              type="button"
+              aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+              onClick={() => setShowConfirmPassword(p => !p)}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </button>
+          </div>
+        </div>
+      )}
       {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
       <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'}</Button>
       <button type="button" className="w-full text-sm text-muted-foreground underline underline-offset-4" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setErr(''); }}>{mode === 'in' ? 'New here? Create an account' : 'Have an account? Sign in'}</button>

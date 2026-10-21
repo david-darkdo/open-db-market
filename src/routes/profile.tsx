@@ -20,7 +20,7 @@ function ProfilePage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   if (loading || sellerLoading || (user && sellerFetching)) return <main className="p-10 text-sm text-muted-foreground">Loading…</main>;
-  if (user && seller?.store?.slug) return <Navigate to="/s/$slug" params={{ slug: seller.store.slug }} replace />;
+
   if (!user) {
     return (
       <main className="mx-auto max-w-md px-5 py-20 text-center">
@@ -46,11 +46,12 @@ function ProfilePage() {
       <div className="space-y-2">
         {seller?.store && (
           <Link to="/s/$slug" params={{ slug: seller.store.slug }} className={row}>
-            <Store className="size-5 text-primary" />My Showroom
+            {seller.mode === 'service' ? <UserRound className="size-5 text-primary" /> : <Store className="size-5 text-primary" />}
+            {seller.mode === 'service' ? 'Public Profile' : 'My Showroom'}
             {seller.is_verified && <BadgeCheck className="size-4 text-primary" aria-label="Verified" />}
           </Link>
         )}
-        <Link to="/sell" className={row}><Store className="size-5 text-primary" />{seller ? 'Seller centre' : 'Become a seller'}</Link>
+        <Link to="/sell" className={row}><Store className="size-5 text-primary" />{seller ? (seller.mode === 'service' ? 'Service Studio' : 'Seller centre') : 'Become a seller'}</Link>
         <Link to="/subscription" className={row}><CreditCard className="size-5 text-primary" />Subscriptions</Link>
         <Link to="/cart" className={row}><ShoppingCart className="size-5 text-primary" />My Cart</Link>
         <Link to="/saved" className={row}><Heart className="size-5 text-primary" />Saved Items</Link>

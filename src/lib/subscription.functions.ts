@@ -34,8 +34,13 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
 
     if (!seller) return { authenticated: true, seller: null, activeSubscription: null, processingSubmission: null };
 
-    // Due submissions are activated by the database scheduler, not by page visits.
-    // This keeps the two-minute workflow running even when the seller is offline.
+    // Activate any due submissions for this seller immediately
+    try {
+      await supabase.rpc('check_and_activate_due_submissions', { p_seller_id: seller.id });
+    } catch (checkErr) {
+      console.warn('[subscription] check_and_activate_due_submissions error', checkErr);
+    }
+
 
     // Fetch active subscription
     const { data: activeSubs, error: activeSubsError } = await supabase
