@@ -52,7 +52,10 @@ function SubscriptionPage() {
   const { data: availablePlans = [], isLoading: plansLoading } = useQuery({
     queryKey: ['available-plans', seller?.mode],
     enabled: !!seller?.mode,
-    queryFn: () => getAvailablePlansFn({ data: { mode: seller.mode as 'product' | 'service' } }),
+    queryFn: () => {
+      if (!seller) return [];
+      return getAvailablePlansFn({ data: { mode: seller.mode } });
+    },
   });
 
   // 3. Fetch Receiving Bank Accounts
@@ -249,18 +252,18 @@ function SubscriptionPage() {
                 <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-xs font-bold uppercase text-emerald-600 border border-emerald-500/20">
                   Active Subscription
                 </span>
-                <h2 className="font-display text-xl font-extrabold">{activeSub.plans?.name}</h2>
+                <h2 className="font-display text-xl font-extrabold">{activePlan?.name}</h2>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 Active since {new Date(activeSub.starts_at).toLocaleDateString()} · Renews / Expires:{' '}
                 <span className="font-semibold text-foreground">
-                  {new Date(activeSub.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+                  {activeSub.expires_at ? new Date(activeSub.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'No expiry'}
                 </span>
               </p>
             </div>
             <div className="text-right">
               <p className="text-lg font-extrabold text-primary">
-                {formatMoney(Number(activeSub.plans?.amount_monthly) || 0, activeSub.plans?.currency_code)}{' '}
+                {formatMoney(Number(activePlan?.amount_monthly) || 0, activePlan?.currency_code)}{' '}
                 <span className="text-xs font-normal text-muted-foreground">/ month</span>
               </p>
             </div>
@@ -268,7 +271,7 @@ function SubscriptionPage() {
 
           {/* Current Entitlements Grid */}
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {(activeSub.plans?.plan_entitlements ?? []).map((e: any) => (
+            {(activePlan?.plan_entitlements ?? []).map((e: any) => (
               <div key={e.key} className="rounded-lg bg-secondary/50 p-2.5">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
                   {activeKeys.find(k => k.key === e.key)?.label ?? e.key}
@@ -364,7 +367,7 @@ function SubscriptionPage() {
                     </Button>
                   ) : isLowerOrSameTier ? (
                     <Button variant="outline" disabled className="w-full">
-                      {plan.currency_code !== activeSub?.plans?.currency_code ? 'Unavailable' : candidateCapacity === null ? 'Plan limit not configured' : 'Unavailable'}
+                      {plan.currency_code !== activePlan?.currency_code ? 'Unavailable' : candidateCapacity === null ? 'Plan limit not configured' : 'Unavailable'}
                     </Button>
                   ) : (
                     <Button

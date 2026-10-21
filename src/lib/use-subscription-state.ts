@@ -12,7 +12,8 @@ export function useSubscriptionState(userId: string | undefined, sellerId: strin
     enabled: Boolean(userId && sellerId),
     queryFn: () => getSellerSubscriptionStateFn({ data: sellerId ? { sellerId } : undefined }),
     staleTime: 0,
-    refetchInterval: (query) => query.state.data?.processingSubmission ? 4000 : 15_000,
+    // Polling also covers approvals when database change streaming is unavailable.
+    refetchInterval: 4000,
   });
 
   useEffect(() => {
