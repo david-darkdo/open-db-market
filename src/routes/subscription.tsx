@@ -50,7 +50,8 @@ function SubscriptionPage() {
     queryKey: ['seller-subscription-state', seller?.id],
     enabled: !!seller?.id,
     queryFn: () => getSellerSubscriptionStateFn({ data: { sellerId: seller?.id } }),
-    refetchInterval: (query) => (query.state.data?.processingSubmission ? 4000 : false),
+    refetchInterval: (query) => (query.state.data?.processingSubmission ? 4000 : 60_000),
+    staleTime: 0,
   });
 
   // 2. Fetch Available Plans matching mode
@@ -287,7 +288,7 @@ function SubscriptionPage() {
       ) : (
         <div className="grid gap-6 md:grid-cols-3">
           {availablePlans.map((plan: any) => {
-            const isCurrent = activeSub?.plans?.id === plan.id;
+            const isCurrent = subState?.activePlanId === plan.id || activeSub?.plan_id === plan.id || activeSub?.plans?.id === plan.id || activeSub?.plans?.[0]?.id === plan.id;
             const isFree = Number(plan.amount_monthly) === 0;
             const currentAmount = Number(activeSub?.plans?.amount_monthly ?? 0);
             const currentCapacity = planCapacity(activeSub?.plans, seller.mode);
@@ -349,8 +350,8 @@ function SubscriptionPage() {
 
                 <div className="mt-8 pt-4 border-t">
                   {isCurrent ? (
-                    <Button variant="outline" disabled className="w-full">
-                      Activated
+                    <Button variant="ghost" disabled aria-disabled="true" className="w-full cursor-not-allowed border border-emerald-500/30 bg-transparent text-emerald-500 opacity-75 shadow-none hover:bg-transparent hover:text-emerald-500">
+                      Active
                     </Button>
                   ) : isFree ? (
                     <Button variant="outline" disabled className="w-full">
