@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { searchRpcArgs, type SearchInput } from "./search-input";
 export type { SearchInput } from "./search-input";
 
@@ -254,4 +255,43 @@ export const getShowroomListingsFn = createServerFn({ method: "GET" })
     const { data: rows, error } = await q.order("published_at", { ascending: false }).range(off, off + SHOWROOM_PAGE - 1);
     if (error) throw new Error(error.message);
     return (rows ?? []).map((r: any) => ({ id: r.id, slug: r.slug, title: r.title, amount: r.amount, currency_code: r.currency_code, price_unit: r.price_unit, is_starting_price: r.is_starting_price, city: r.city, state: r.state, primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null }));
+  });
+
+
+/** Owner-only inventory preview for an expired showroom. RLS and the owner check
+ * ensure unpublished/expired inventory is never exposed to public visitors. */
+export const getOwnerInactiveShowroomListingsFn = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: { sellerId: string }) => i)
+  .handler(async ({ context, data }) => {
+    const { data: seller, error: sellerError } = await context.supabase
+      .from("sellers")
+      .select("id")
+      .eq("id", data.sellerId)
+      .eq("owner_id", context.userId)
+      .maybeSingle();
+    if (sellerError) throw new Error(sellerError.message);
+    if (!seller) throw new Error("FORBIDDEN: showroom owner only");
+
+    const { data: rows, error } = await context.supabase
+      .from("listings")
+      .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
+      .eq("seller_id", data.sellerId)
+      .in("status", ["published", "draft"])
+      .order("updated_at", { ascending: false })
+      .limit(100);
+    if (error) throw new Error(error.message);
+    return (rows ?? []).map((r: any) => ({
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      amount: r.amount,
+      currency_code: r.currency_code,
+      price_unit: r.price_unit,
+      is_starting_price: r.is_starting_price,
+      city: r.city,
+      state: r.state,
+      primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
+      is_draft: r.status === "draft",
+    }));
   });
