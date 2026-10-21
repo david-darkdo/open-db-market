@@ -79,6 +79,12 @@ export const getListingFn = createServerFn({ method: "GET" })
       .eq("status", "published")
       .maybeSingle();
     if (!l) return null;
+    const { data: activeQuota, error: quotaError } = await sb.rpc('seller_entitlement', {
+      _seller: l.seller_id,
+      _key: 'max_active_listings',
+    });
+    if (quotaError) throw new Error(quotaError.message);
+    if (Number(activeQuota ?? 0) <= 0) return null;
     const [attrs, media, seller, store, related] = await Promise.all([
       sb
         .from("listing_attribute_values")
