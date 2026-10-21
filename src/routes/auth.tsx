@@ -15,7 +15,6 @@ export const Route = createFileRoute('/auth')({
 });
 
 function AuthPage() {
-  const { redirect } = Route.useSearch();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [mode, setMode] = useState<'in' | 'up' | 'code'>('in');
@@ -57,7 +56,7 @@ function AuthPage() {
   }
   async function resend() {
     setErr(''); setInfo(''); setBusy(true);
-    const { error } = await supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: window.location.origin + '/sell' } });
+    const { error } = await supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: window.location.origin + '/' } });
     setBusy(false);
     if (error) setErr(error.message); else setInfo(`A new code was sent to ${email}.`);
   }
