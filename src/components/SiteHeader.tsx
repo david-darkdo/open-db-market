@@ -4,7 +4,6 @@ import { Bell, CreditCard, Heart, Home, LogOut, Menu, Moon, Plus, Search, Settin
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { setTheme, useTheme } from '@/lib/theme';
-import { useMySeller } from '@/lib/seller';
 import { useIsAdmin } from '@/lib/admin';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -35,7 +34,6 @@ export function SiteHeader() {
   const { user } = useAuth();
   const signOut = useSignOut();
   const [open, setOpen] = useState(false);
-  const { data: seller } = useMySeller(user?.id);
   const theme = useTheme();
   const { data: isAdmin } = useIsAdmin(user?.id);
   const close = () => setOpen(false);
@@ -68,7 +66,7 @@ export function SiteHeader() {
               </span>
               <button type="button" aria-label="Close menu" onClick={close} className="grid size-9 place-items-center rounded-full hover:text-primary"><X className="size-5" /></button>
             </div>
-            {seller?.store && <Link to="/s/$slug" params={{ slug: seller.store.slug }} onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Store className="size-5 text-primary" />My Showroom</Link>}
+            <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Profile</Link>
             <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{seller ? 'Seller centre' : 'Become a seller'}</Link>
             <Link to="/subscription" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><CreditCard className="size-5 text-primary" />Subscriptions</Link>
             <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Heart className="size-5 text-primary" />Saved Items</Link>
@@ -107,11 +105,7 @@ export function BottomNav() {
       <Link to="/cart" className={item} aria-label={cartCount ? `Cart, ${cartCount} items` : 'Cart'}>
         <span className="relative"><ShoppingCart className="size-5" />{!!cartCount && <span className="absolute -right-2 -top-1.5 grid min size-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 text-[9px] font-bold text-primary-foreground">{cartCount}</span>}</span>Cart
       </Link>
-      {seller?.store ? (
-        <Link to="/s/$slug" params={{ slug: seller.store.slug }} className={item}><Store className="size-5" />Showroom</Link>
-      ) : (
-        <Link to="/profile" className={item}><UserRound className="size-5" />Profile</Link>
-      )}
+      <Link to="/profile" className={item}><UserRound className="size-5" />Profile</Link>
     </nav>
   );
 }
