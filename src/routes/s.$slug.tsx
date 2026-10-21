@@ -1,6 +1,6 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { BadgeCheck, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
+import { BadgeCheck, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
 import { useState } from 'react';
 import { getShowroomFn, getShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
@@ -99,7 +99,13 @@ function Showroom() {
           {isOwner ? (
             <>
               <Button onClick={() => setEditing(e => !e)}><Pencil className="size-4" />{editing ? 'Close editor' : 'Edit Profile'}</Button>
-              {seller.mode === 'product' && <Button asChild variant="outline"><Link to="/create"><Plus className="size-4" />Add Product</Link></Button>}
+              {seller.mode === 'product' ? (
+                <Button asChild variant="outline"><Link to="/create"><Plus className="size-4" />Add Product</Link></Button>
+              ) : (
+                <Button asChild variant="outline"><Link to="/sell" search={{ new: true }}><Plus className="size-4" />Add Service</Link></Button>
+              )}
+              <Button asChild variant="outline"><Link to="/sell"><Store className="size-4" />Seller Centre</Link></Button>
+              <Button asChild variant="outline"><Link to="/subscription"><CreditCard className="size-4" />Subscription</Link></Button>
             </>
           ) : (
             <Button asChild variant="whatsapp">
@@ -116,7 +122,45 @@ function Showroom() {
         <hr className="my-6 border-border" />
 
         {/* Showroom grid */}
-        {seller.mode === 'service' && <section aria-label="Service portfolio" className="space-y-6">{data.services.map(s=><article key={s.id} className="border-b pb-5"><h2 className="text-lg font-bold">{s.title}</h2><p className="my-2 text-sm">{s.description}</p><div className="grid grid-cols-2 gap-3">{s.service_media.map((m,i)=>m.media?.kind==='video' ? <video key={i} controls className="col-span-2 w-full" src={publicMediaUrl(m.media.storage_path) ?? ''} /> : m.media && <img key={i} alt={s.title} className="aspect-square w-full object-cover" src={publicMediaUrl(m.media.storage_path) ?? ''} />)}</div><Button asChild variant="whatsapp" className="mt-3"><a href={whatsappLink(seller.whatsapp_e164,s.title,[])} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4" />Enquire on WhatsApp</a></Button></article>)}{!data.services.length && <p className="py-8 text-muted-foreground">No published services yet.</p>}</section>}
+        {seller.mode === 'service' && (
+          <section aria-label="Service portfolio" className="space-y-6">
+            {data.services.map(s => (
+              <article key={s.id} className="border-b pb-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold">{s.title}</h2>
+                  {s.amount !== null && (
+                    <span className="font-mono text-sm font-bold text-primary">
+                      {formatMoney(Number(s.amount), s.currency_code)}
+                    </span>
+                  )}
+                </div>
+                <p className="my-2 text-sm">{s.description}</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {s.service_media.map((m, i) =>
+                    m.media?.kind === 'video' ? (
+                      <video key={i} controls className="col-span-2 w-full rounded-xl" src={publicMediaUrl(m.media.storage_path) ?? ''} />
+                    ) : (
+                      m.media && <img key={i} alt={s.title} className="aspect-square w-full rounded-xl object-cover" src={publicMediaUrl(m.media.storage_path) ?? ''} />
+                    )
+                  )}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button asChild variant="whatsapp">
+                    <a href={whatsappLink(seller.whatsapp_e164, s.title, [])} target="_blank" rel="noopener noreferrer">
+                      <MessageCircle className="size-4" />Enquire on WhatsApp
+                    </a>
+                  </Button>
+                  {isOwner && (
+                    <Button asChild variant="outline" size="sm">
+                      <Link to="/sell">Manage in Studio</Link>
+                    </Button>
+                  )}
+                </div>
+              </article>
+            ))}
+            {!data.services.length && <p className="py-8 text-muted-foreground">No published services yet.</p>}
+          </section>
+        )}
         {seller.mode === 'product' && <ShowroomProducts sellerId={seller.id} facets={data.facets} total={data.productCount} initialListings={data.initialListings} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
       </div>
     </main>

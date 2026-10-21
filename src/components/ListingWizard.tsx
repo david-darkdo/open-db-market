@@ -208,7 +208,16 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
         <p className="pt-2 text-muted-foreground">{description}</p></dl>
     </section>}
 
-    {error && <p role="alert" className="mt-5 text-destructive">{error}</p>}{message && <p role="status" className="mt-5 text-primary">{message}</p>}
+    {error && (
+      <div className="mt-5 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-xs text-destructive">
+        <p className="font-semibold">{error}</p>
+        {(error.includes('upgrade') || error.includes('Plan limit') || error.includes('allows')) && (
+          <Button asChild size="sm" className="mt-3">
+            <Link to="/subscription">Upgrade Showroom Plan</Link>
+          </Button>
+        )}
+      </div>
+    )}{message && <p role="status" className="mt-5 text-primary">{message}</p>}
     <div className="mt-8 flex flex-wrap gap-3">
       {step > 0 && <Button variant="outline" disabled={busy} onClick={() => setStep(s => s - 1)}><ArrowLeft className="size-4" />Back</Button>}
       {step < STEPS.length - 1 && <Button disabled={busy || (step === 4 && !current)} onClick={() => void next()}>{step === 3 ? (busy ? 'Saving…' : 'Save & add photos') : 'Next'}<ArrowRight className="size-4" /></Button>}

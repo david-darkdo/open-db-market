@@ -125,7 +125,7 @@ function PaymentsPage() {
         <div className="space-y-3">
           {submissions.map((sub: any) => {
             const proofPath = sub.media_assets?.storage_path;
-            const proofUrl = proofPath ? publicMediaUrl(proofPath) : null;
+            const proofUrl = sub.proof_url || (proofPath ? publicMediaUrl(proofPath) : null);
             const isProcessing = sub.status === 'processing';
             const autoDueIn = sub.auto_activate_at ? Math.max(0, Math.round((new Date(sub.auto_activate_at).getTime() - Date.now()) / 1000)) : 0;
 

@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { cloudinaryStoragePath, isCloudinaryPath, referenceAwareDeleteAllowed, resourceTypeForMime, validateUploadRequest, validateUploadResult, type ResourceType } from '@/lib/media-policy';
 
 const SETUP_REQUIRED = { ok: false as const, code: 'setup_required' as const, message: 'Cloudinary uploads are not configured yet.' };
-const target = z.object({ kind: z.enum(['listing', 'service', 'showroom', 'category', 'attribute']), id: z.string().uuid() });
+const target = z.object({ kind: z.enum(['listing', 'service', 'showroom', 'category', 'attribute', 'receipt']), id: z.string().uuid() });
 
 type Ctx = { supabase: any; userId: string };
 async function ownedSeller(ctx: Ctx, targetKind?: string) {
@@ -27,6 +27,7 @@ async function assertTargetOwned(ctx: Ctx, sellerId: string, t: z.infer<typeof t
     if (!row.data) throw new Error('Catalogue item not found.'); return;
   }
   if (t.kind === 'showroom' && t.id !== sellerId) throw new Error('Showroom ownership mismatch.');
+  if (t.kind === 'receipt') { if (t.id !== sellerId) throw new Error('Receipt ownership mismatch.'); return; }
   const table = t.kind === 'listing' ? 'listings' : t.kind === 'service' ? 'services' : 'storefronts';
   const col = t.kind === 'showroom' ? 'seller_id' : 'id';
   const value = t.kind === 'showroom' ? sellerId : t.id;
@@ -93,7 +94,9 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
         ? await context.supabase.from('service_media').insert({ service_id: data.target.id, media_id: asset.data.id, position: data.position })
         : data.target.kind === 'showroom'
           ? await context.supabase.from('storefronts').update(data.role === 'cover' ? { cover_media_id: asset.data.id } : { avatar_media_id: asset.data.id }).eq('seller_id', sellerId)
-          : await context.supabase.from(data.target.kind === 'category' ? 'categories' : 'attribute_definitions').update({ image_media_id: asset.data.id }).eq('id', data.target.id);
+          : data.target.kind === 'receipt'
+            ? { error: null }
+            : await context.supabase.from(data.target.kind === 'category' ? 'categories' : 'attribute_definitions').update({ image_media_id: asset.data.id }).eq('id', data.target.id);
     if (link.error) {
       await supabaseAdmin.from('media_assets').delete().eq('id', asset.data.id);
       return { ok: false as const, code: 'invalid' as const, message: link.error.message };

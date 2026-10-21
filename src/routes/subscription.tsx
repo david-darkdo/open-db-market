@@ -1,9 +1,9 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckCircle2, Clock, Copy, CreditCard, Sparkles, Store, UploadCloud, X } from 'lucide-react';
+import { Building, Check, CheckCircle2, Clock, Copy, CreditCard, Sparkles, Store, UploadCloud, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { useMySeller } from '@/lib/seller';
+import { useMySeller, uploadMedia } from '@/lib/seller';
 import { Button } from '@/components/ui/button';
 import { formatMoney } from '@/lib/format';
 import { pageHead } from '@/lib/seo';
@@ -28,9 +28,10 @@ function SubscriptionPage() {
   const navigate = useNavigate();
 
   const [selectedPlan, setSelectedPlan] = useState<any | null>(null);
-  const [step, setStep] = useState<'details' | 'upload' | 'processing'>('details');
+  const [step, setStep] = useState<'method' | 'details' | 'upload' | 'processing'>('method');
   const [copied, setCopied] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [proofMediaId, setProofMediaId] = useState<string | null>(null);
   const [proofPreview, setProofPreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -134,47 +135,20 @@ function SubscriptionPage() {
     if (!file) return;
 
     setUploading(true);
+    setUploadStatus('Uploading receipt screenshot…');
     try {
-      // 1. Sign upload
-      const signRes = await signMediaUpload({
-        data: {
-          target: { kind: 'showroom', id: seller.id },
-          mime: file.type,
-          size: file.size,
-        },
+      const res = await uploadMedia({
+        target: { kind: 'receipt', id: seller.id },
+        file,
       });
 
-      if (!signRes.ok) throw new Error(signRes.message);
+      if (!res.ok) throw new Error((res as any).message ?? 'Failed to upload receipt');
 
-      // 2. Upload to Cloudinary
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('api_key', signRes.apiKey);
-      formData.append('timestamp', String(signRes.timestamp));
-      formData.append('signature', signRes.signature);
-      formData.append('public_id', signRes.publicId);
-      formData.append('type', signRes.type);
-
-      const upRes = await fetch(signRes.uploadUrl, { method: 'POST', body: formData });
-      if (!upRes.ok) throw new Error('Cloudinary upload failed.');
-      const result = await upRes.json();
-
-      // 3. Finalize upload server-side
-      const finRes = await finalizeMediaUpload({
-        data: {
-          target: { kind: 'showroom', id: seller.id },
-          mime: file.type,
-          role: 'gallery',
-          position: 0,
-          result,
-        },
-      });
-
-      if (!finRes.ok) throw new Error(finRes.message);
-
-      setProofMediaId(finRes.assetId);
+      setProofMediaId((res as any).mediaId);
       setProofPreview(URL.createObjectURL(file));
+      setUploadStatus('Receipt uploaded successfully');
     } catch (err: any) {
+      setUploadStatus(null);
       alert(err?.message ?? 'Failed to upload receipt screenshot.');
     } finally {
       setUploading(false);
@@ -368,9 +342,10 @@ function SubscriptionPage() {
                       disabled={!!processingSub && processingSub.status === 'processing'}
                       onClick={() => {
                         setSelectedPlan(plan);
-                        setStep('details');
+                        setStep('method');
                         setProofMediaId(null);
                         setProofPreview(null);
+                        setUploadStatus(null);
                       }}
                     >
                       Choose Plan
@@ -395,12 +370,77 @@ function SubscriptionPage() {
               <X className="size-5" />
             </button>
 
-            {/* STEP 1: Bank Transfer Instructions */}
+            {/* STEP 1: Payment Method Selection */}
+            {step === 'method' && (
+              <div className="space-y-4">
+                <div>
+                  <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-bold uppercase text-primary">
+                    Step 1 of 3 · Payment Method
+                  </span>
+                  <h2 className="mt-1 font-display text-xl font-bold">Select Payment Method</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Choose your preferred payment method for {selectedPlan.name} ({formatMoney(Number(selectedPlan.amount_monthly), selectedPlan.currency_code)}/month).
+                  </p>
+                </div>
+
+                <div className="space-y-3 pt-1">
+                  {/* Card Payment (Coming Soon) */}
+                  <div className="relative rounded-xl border border-dashed border-border/80 bg-secondary/30 p-4 opacity-80">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="grid size-10 place-items-center rounded-lg bg-secondary text-muted-foreground">
+                          <CreditCard className="size-5" />
+                        </div>
+                        <div>
+                          <p className="font-bold text-sm">Pay with Card</p>
+                          <p className="text-xs text-muted-foreground">Mastercard, Visa, Verve</p>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-500">
+                        Coming Soon
+                      </span>
+                    </div>
+                    <p className="mt-2 text-[11px] text-muted-foreground">
+                      Direct automated card processing is currently being integrated and will be enabled shortly.
+                    </p>
+                  </div>
+
+                  {/* Bank Transfer (Active & Recommended) */}
+                  <div
+                    onClick={() => setStep('details')}
+                    className="cursor-pointer rounded-xl border-2 border-primary/50 bg-primary/5 p-4 transition-all hover:border-primary hover:bg-primary/10"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="grid size-10 place-items-center rounded-lg bg-primary text-primary-foreground">
+                          <Building className="size-5" />
+                        </div>
+                        <div>
+                          <p className="font-bold text-sm">Pay with Bank Transfer</p>
+                          <p className="text-xs text-muted-foreground">Direct account deposit with 2-minute activation</p>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-600">
+                        Recommended
+                      </span>
+                    </div>
+                    <p className="mt-2 text-[11px] text-muted-foreground">
+                      Transfer directly to our designated corporate account and upload your receipt screenshot for instant verification.
+                    </p>
+                    <Button className="mt-3 w-full text-xs" onClick={() => setStep('details')}>
+                      Continue with Bank Transfer →
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2: Bank Transfer Instructions */}
             {step === 'details' && (
               <div className="space-y-4">
                 <div>
                   <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-bold uppercase text-primary">
-                    Step 1 of 2 · Bank Transfer
+                    Step 2 of 3 · Bank Transfer Details
                   </span>
                   <h2 className="mt-1 font-display text-xl font-bold">Pay with Bank Transfer</h2>
                   <p className="text-xs text-muted-foreground">
@@ -456,18 +496,23 @@ function SubscriptionPage() {
                   Important: Please make the transfer now and save a screenshot of your successful debit or transfer receipt before clicking Next.
                 </div>
 
-                <Button className="w-full" onClick={() => setStep('upload')}>
-                  Next: Upload Transfer Receipt →
-                </Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="w-1/3 text-xs" onClick={() => setStep('method')}>
+                    ← Back
+                  </Button>
+                  <Button className="w-2/3 text-xs" onClick={() => setStep('upload')}>
+                    Next: Upload Transfer Receipt →
+                  </Button>
+                </div>
               </div>
             )}
 
-            {/* STEP 2: Upload Payment Proof */}
+            {/* STEP 3: Upload Payment Proof */}
             {step === 'upload' && (
               <div className="space-y-4">
                 <div>
                   <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-bold uppercase text-primary">
-                    Step 2 of 2 · Payment Evidence
+                    Step 3 of 3 · Payment Receipt
                   </span>
                   <h2 className="mt-1 font-display text-xl font-bold">Upload Transfer Receipt</h2>
                   <p className="text-xs text-muted-foreground">
@@ -480,6 +525,11 @@ function SubscriptionPage() {
                     <div className="relative max-h-56 overflow-hidden rounded-xl border bg-black/10">
                       <img src={proofPreview} alt="Receipt Screenshot" className="size-full object-contain" />
                     </div>
+                    {uploadStatus && (
+                      <p className="flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-600">
+                        <CheckCircle2 className="size-4" /> {uploadStatus}
+                      </p>
+                    )}
                     <Button
                       type="button"
                       variant="outline"
@@ -488,6 +538,7 @@ function SubscriptionPage() {
                       onClick={() => {
                         setProofPreview(null);
                         setProofMediaId(null);
+                        setUploadStatus(null);
                       }}
                     >
                       Remove and Select Different Image
@@ -497,7 +548,7 @@ function SubscriptionPage() {
                   <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-primary/40 bg-secondary/20 p-8 text-center cursor-pointer hover:bg-secondary/40 transition-colors">
                     <UploadCloud className="size-10 text-primary mb-2" />
                     <span className="text-sm font-bold">Click to select receipt screenshot</span>
-                    <span className="text-xs text-muted-foreground mt-1">PNG, JPG, or WEBP up to 5MB</span>
+                    <span className="text-xs text-muted-foreground mt-1">PNG, JPG, or WEBP up to 10MB</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -505,7 +556,11 @@ function SubscriptionPage() {
                       onChange={handleFileUpload}
                       disabled={uploading}
                     />
-                    {uploading && <p className="mt-2 text-xs font-bold text-primary animate-pulse">Uploading to Cloudinary…</p>}
+                    {uploading && (
+                      <p className="mt-2 text-xs font-bold text-primary animate-pulse">
+                        {uploadStatus ?? 'Uploading receipt screenshot…'}
+                      </p>
+                    )}
                   </label>
                 )}
 

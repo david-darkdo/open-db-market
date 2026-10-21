@@ -141,10 +141,10 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     if (!store) return null;
     const [{ data: seller }, facets, count, services, followers, initialListings] = await Promise.all([
       sb.from("sellers").select("id,mode,whatsapp_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
-      sb.rpc("showroom_facets", { p_seller: store.seller_id }),
+      sb.rpc("showroom_facets", { p_seller: store.seller_id }).catch(() => ({ data: [] })),
       sb.from("listings").select("id", { count: "exact", head: true }).eq("seller_id", store.seller_id).eq("status", "published"),
       sb.from("services").select("id,title,description,amount,currency_code,service_media(media:media_assets(storage_path,kind))").eq("seller_id", store.seller_id).eq("status", "published"),
-      sb.rpc("showroom_follower_count", { p_seller: store.seller_id }),
+      sb.rpc("showroom_follower_count", { p_seller: store.seller_id }).catch(() => ({ data: 0 })),
       sb.from("listings")
         .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
         .eq("seller_id", store.seller_id)

@@ -203,7 +203,7 @@ export const adminGetPaymentSubmissionsFn = createServerFn({ method: 'GET' })
         sellers(id, mode, storefronts(display_name, slug)),
         plans(id, name, code, target_mode),
         receiving_bank_accounts(bank_name, account_number, account_name),
-        media_assets:proof_media_id(id, storage_path, mime_type)
+        media_assets:proof_media_id(id, storage_path, mime_type, cloudinary_public_id, resource_type, delivery_type)
       `)
       .order('created_at', { ascending: false })
       .limit(50);
@@ -217,7 +217,32 @@ export const adminGetPaymentSubmissionsFn = createServerFn({ method: 'GET' })
 
     const { data, error } = await query;
     if (error) throw error;
-    return data ?? [];
+
+    const { readCloudinaryConfig, signedDeliveryUrl } = await import('@/lib/cloudinary.server');
+    const cfg = readCloudinaryConfig();
+
+    const submissions = await Promise.all(
+      (data ?? []).map(async (sub: any) => {
+        let proof_url: string | null = null;
+        const asset = sub.media_assets;
+        if (cfg && asset?.cloudinary_public_id && asset.resource_type) {
+          try {
+            proof_url = await signedDeliveryUrl(cfg, {
+              publicId: asset.cloudinary_public_id,
+              resourceType: asset.resource_type,
+              size: 'detail',
+              deliveryType: asset.delivery_type,
+            });
+          } catch {}
+        }
+        return {
+          ...sub,
+          proof_url,
+        };
+      })
+    );
+
+    return submissions;
   });
 
 /**

@@ -40,8 +40,49 @@ export function useMySeller(userId: string | undefined) {
       if (error) throw error;
       if (!data) return null;
       const sf = (data as any).storefronts;
-      return { ...(data as any), store: Array.isArray(sf) ? sf[0] ?? null : sf ?? null };
+      const res = { ...(data as any), store: Array.isArray(sf) ? sf[0] ?? null : sf ?? null };
+      if (typeof window !== 'undefined' && userId && res.store?.slug) {
+        try {
+          localStorage.setItem(`om_seller_cache_${userId}`, JSON.stringify({ slug: res.store.slug, name: res.store.display_name, mode: res.mode, id: res.id }));
+        } catch {}
+      }
+      return res;
     },
+    initialData: () => {
+      if (typeof window !== 'undefined' && userId) {
+        try {
+          const raw = localStorage.getItem(`om_seller_cache_${userId}`);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed?.slug) {
+              return {
+                id: parsed.id ?? '',
+                mode: parsed.mode ?? 'product',
+                niche_id: '',
+                whatsapp_e164: '',
+                status: 'active',
+                is_verified: false,
+                plan_id: null,
+                niche: null,
+                country_code: '',
+                store: {
+                  display_name: parsed.name ?? '',
+                  slug: parsed.slug,
+                  city: null,
+                  state: null,
+                  city_id: null,
+                  country_code: '',
+                  tagline: null,
+                  identity_type: 'personal',
+                },
+              } as MySeller;
+            }
+          }
+        } catch {}
+      }
+      return undefined;
+    },
+    staleTime: 60_000,
   });
 }
 
@@ -59,7 +100,7 @@ export async function signedUrls(paths: string[]): Promise<Record<string, string
 }
 
 /** All new uploads use the single signed Cloudinary flow. */
-export async function uploadMedia(o: { target: { kind: 'listing' | 'service' | 'showroom' | 'category' | 'attribute'; id: string }; file: File; role?: 'primary' | 'gallery' | 'installation' | 'avatar' | 'cover'; position?: number; onProgress?: (pct: number) => void }) {
+export async function uploadMedia(o: { target: { kind: 'listing' | 'service' | 'showroom' | 'category' | 'attribute' | 'receipt'; id: string }; file: File; role?: 'primary' | 'gallery' | 'installation' | 'avatar' | 'cover'; position?: number; onProgress?: (pct: number) => void }) {
   const signed = await signMediaUpload({ data: { target: o.target, mime: o.file.type, size: o.file.size } });
   if (!signed.ok) throw new Error(signed.message);
   const body = new FormData();
