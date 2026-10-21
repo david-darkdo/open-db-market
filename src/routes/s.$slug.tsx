@@ -1,8 +1,8 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
-import { queryOptions, useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
 import { useState } from 'react';
-import { getShowroomFn, getShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
+import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
 import { ListingCard } from '@/components/ListingCard';
 import { Button } from '@/components/ui/button';
@@ -172,6 +172,12 @@ function Showroom() {
           </section>
         )}
         {seller.mode === 'product' && subscriptionActive && <ShowroomProducts sellerId={seller.id} facets={data.facets} total={data.productCount} initialListings={data.initialListings} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
+        {seller.mode === 'product' && !subscriptionActive && isOwner && (
+          <ExpiredOwnerProducts
+            sellerId={seller.id}
+            card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }}
+          />
+        )}
       </div>
     </main>
   );
@@ -211,4 +217,39 @@ function ShowroomProducts({ sellerId, facets, total, initialListings, isOwner, c
     {!q.isLoading && !items.length && <p className="py-12 text-center text-sm text-muted-foreground">No published products{cat ? ' in this selection' : ' yet'}.</p>}
     {q.hasNextPage && <div className="mt-6 text-center"><Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div>}
   </section>;
+}
+
+
+function ExpiredOwnerProducts({ sellerId, card }: {
+  sellerId: string;
+  card: { seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean };
+}) {
+  const { data = [], isLoading, error } = useQuery({
+    queryKey: ['expired-owner-showroom-preview', sellerId],
+    queryFn: () => getOwnerInactiveShowroomListingsFn({ data: { sellerId } }),
+  });
+  return (
+    <section aria-label="Your inactive products" className="mt-6">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-bold">Your saved products</h2>
+          <p className="text-xs text-muted-foreground">Only you can see these while your subscription is inactive. Edit them in Seller Centre; they will not appear publicly until you reactivate.</p>
+        </div>
+        <Button asChild size="sm" variant="outline"><Link to="/sell">Edit products</Link></Button>
+      </div>
+      {isLoading ? <p className="py-6 text-sm text-muted-foreground">Loading your saved products…</p> : error ? (
+        <p role="alert" className="py-6 text-sm text-destructive">Your saved products could not be loaded.</p>
+      ) : data.length ? (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          {data.map((l: any) => (
+            <div key={l.id} className="relative opacity-45 grayscale">
+              <ListingCard l={{ ...l, ...card }} />
+              <OwnerProductMenu id={l.id} slug={l.slug} />
+              {l.is_draft && <span className="absolute bottom-2 left-2 rounded bg-background/90 px-2 py-1 text-[10px] font-bold">DRAFT</span>}
+            </div>
+          ))}
+        </div>
+      ) : <p className="py-8 text-center text-sm text-muted-foreground">No saved products yet.</p>}
+    </section>
+  );
 }
