@@ -6,6 +6,9 @@ import { useAuth } from '@/lib/auth';
 import { setTheme, useTheme } from '@/lib/theme';
 import { useIsAdmin } from '@/lib/admin';
 import { supabase } from '@/integrations/supabase/client';
+import { useMySeller } from '@/lib/seller';
+import { getSellerSubscriptionStateFn } from '@/lib/subscription.functions';
+import { PlanIcon } from '@/components/PlanIcon';
 
 function useSignOut() {
   const qc = useQueryClient();
@@ -36,6 +39,15 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const theme = useTheme();
   const { data: isAdmin } = useIsAdmin(user?.id);
+  const { data: seller } = useMySeller(user?.id);
+  const { data: subscriptionState } = useQuery({
+    queryKey: ['header-active-subscription', seller?.id],
+    enabled: !!seller?.id,
+    queryFn: () => getSellerSubscriptionStateFn({ data: { sellerId: seller!.id } }),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+  const activePlan = subscriptionState?.activeSubscription?.plans as any;
   const close = () => setOpen(false);
   return (
     <>
@@ -68,6 +80,17 @@ export function SiteHeader() {
             </div>
             <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Profile</Link>
             <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{user ? 'Seller centre' : 'Become a seller'}</Link>
+            {activePlan && (
+              <div className="mx-1 mb-1 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-emerald-500/15 text-emerald-500">
+                  <PlanIcon iconKey={activePlan.icon_key} className="size-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">{activePlan.name}</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">Active</span>
+                </span>
+              </div>
+            )}
             <Link to="/subscription" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><CreditCard className="size-5 text-primary" />Subscriptions</Link>
             <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Heart className="size-5 text-primary" />Saved Items</Link>
             <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Settings className="size-5 text-primary" />Settings</Link>
