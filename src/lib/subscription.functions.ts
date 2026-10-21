@@ -51,7 +51,45 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
     if (activeSubsError) throw new Error(`ACTIVE_SUBSCRIPTION_LOOKUP_FAILED: ${activeSubsError.message}`);
     const activeSubscription = activeSubs?.[0] ?? null;
     const relatedPlan = (activeSubscription as any)?.plans;
-    const activePlan = Array.isArray(relatedPlan) ? relatedPlan[0] ?? null : relatedPlan ?? null;
+    let activePlan = Array.isArray(relatedPlan) ? relatedPlan[0] ?? null : relatedPlan ?? null;
+
+    // Do not depend on Supabase's nested relationship serialization for the
+    // plan icon/name. Resolve the plan directly from the active subscription's
+    // plan_id when the relationship payload is absent.
+    const activePlanId = activeSubscription?.plan_id ?? null;
+    if (activePlanId && !activePlan) {
+      const { data: resolvedPlan, error: resolvedPlanError } = await supabase
+        .from('plans')
+        .select('*, plan_entitlements(*)')
+        .eq('id', activePlanId)
+        .maybeSingle();
+      if (resolvedPlanError) throw resolvedPlanError;
+      activePlan = resolvedPlan;
+    }
+
+    // Legacy sellers may have a paid plan_id but no subscription-history rows.
+    // Support that state without reviving an expired subscription: if any
+    // subscription history exists, the active-subscription query above remains
+    // authoritative and an expired plan is not presented as active.
+    if (!activeSubscription && seller.plan_id) {
+      const { count, error: historyError } = await supabase
+        .from('seller_subscriptions')
+        .select('id', { count: 'exact', head: true })
+        .eq('seller_id', seller.id);
+      if (historyError) throw historyError;
+      if ((count ?? 0) === 0) {
+        const { data: legacyPlan, error: legacyPlanError } = await supabase
+          .from('plans')
+          .select('*, plan_entitlements(*)')
+          .eq('id', seller.plan_id)
+          .eq('is_default', false)
+          .maybeSingle();
+        if (legacyPlanError) throw legacyPlanError;
+        if (legacyPlan && Number(legacyPlan.amount_monthly) > 0) {
+          activePlan = legacyPlan;
+        }
+      }
+    }
 
     // Fetch processing or review_required submission
     const { data: subs } = await supabase
@@ -68,7 +106,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
       authenticated: true,
       seller,
       activeSubscription,
-      activePlanId: activeSubscription?.plan_id ?? null,
+      activePlanId: activeSubscription?.plan_id ?? (activePlan ? seller.plan_id : null),
       activePlan,
       processingSubmission,
     };
