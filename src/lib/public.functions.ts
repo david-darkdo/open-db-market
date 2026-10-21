@@ -133,18 +133,23 @@ export const getShowroomFn = createServerFn({ method: "GET" })
   .inputValidator((i: { slug: string }) => i)
   .handler(async ({ data }) => {
     const sb = await db();
-    const { data: store } = await sb
+    const { data: store, error: storeError } = await sb
       .from("storefronts")
       .select("display_name,slug,tagline,bio,city,state,country_code,city_id,logo_path,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path),seller_id,created_at")
       .eq("slug", data.slug)
       .maybeSingle();
+    if (storeError) {
+      console.error("[showroom] storefront lookup failed", { slug: data.slug, code: storeError.code, message: storeError.message, details: storeError.details, hint: storeError.hint });
+      throw new Error(`SHOWROOM_STOREFRONT_QUERY_FAILED: ${storeError.message}`);
+    }
     if (!store) return null;
-    const [{ data: seller }, facets, count, services, followers, initialListings] = await Promise.all([
+
+    const [sellerResult, facetsResult, countResult, servicesResult, followersResult, listingsResult] = await Promise.all([
       sb.from("sellers").select("id,mode,whatsapp_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
-      sb.rpc("showroom_facets", { p_seller: store.seller_id }).catch(() => ({ data: [] })),
+      sb.rpc("showroom_facets", { p_seller: store.seller_id }),
       sb.from("listings").select("id", { count: "exact", head: true }).eq("seller_id", store.seller_id).eq("status", "published"),
       sb.from("services").select("id,title,description,amount,currency_code,service_media(media:media_assets(storage_path,kind))").eq("seller_id", store.seller_id).eq("status", "published"),
-      sb.rpc("showroom_follower_count", { p_seller: store.seller_id }).catch(() => ({ data: 0 })),
+      sb.rpc("showroom_follower_count", { p_seller: store.seller_id }),
       sb.from("listings")
         .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
         .eq("seller_id", store.seller_id)
@@ -152,8 +157,29 @@ export const getShowroomFn = createServerFn({ method: "GET" })
         .order("published_at", { ascending: false })
         .range(0, SHOWROOM_PAGE - 1),
     ]);
-    if (!seller) return null;
-    const firstPageListings = (initialListings.data ?? []).map((r: any) => ({
+
+    const requiredErrors = [
+      { query: "seller", error: sellerResult.error },
+      { query: "published product count", error: countResult.error },
+      { query: "published services", error: servicesResult.error },
+      { query: "initial published products", error: listingsResult.error },
+    ].filter((entry) => entry.error !== null);
+    if (requiredErrors.length) {
+      console.error("[showroom] required data query failed", {
+        slug: data.slug,
+        sellerId: store.seller_id,
+        failures: requiredErrors.map(({ query, error }) => ({ query, code: error!.code, message: error!.message, details: error!.details, hint: error!.hint })),
+      });
+      throw new Error(`SHOWROOM_DATA_QUERY_FAILED: ${requiredErrors.map(({ query, error }) => `${query}: ${error!.message}`).join("; ")}`);
+    }
+    if (!sellerResult.data) {
+      console.error("[showroom] storefront exists but seller row is not visible", { slug: data.slug, sellerId: store.seller_id });
+      return null;
+    }
+    if (facetsResult.error) console.warn("[showroom] category facets unavailable", facetsResult.error);
+    if (followersResult.error) console.warn("[showroom] follower count unavailable", followersResult.error);
+
+    const firstPageListings = (listingsResult.data ?? []).map((r: any) => ({
       id: r.id as string,
       slug: r.slug as string,
       title: r.title as string,
@@ -167,11 +193,11 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     }));
     return {
       store,
-      seller,
-      facets: facets.data ?? [],
-      productCount: count.count ?? 0,
-      followerCount: Number(followers.data ?? 0),
-      services: services.data ?? [],
+      seller: sellerResult.data,
+      facets: facetsResult.data ?? [],
+      productCount: countResult.count ?? 0,
+      followerCount: Number(followersResult.data ?? 0),
+      services: servicesResult.data ?? [],
       initialListings: firstPageListings,
     };
   });

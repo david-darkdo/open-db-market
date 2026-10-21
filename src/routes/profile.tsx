@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate, Navigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, CreditCard, Heart, LogOut, Settings, ShieldCheck, ShoppingCart, Store, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ function ProfilePage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   if (loading || sellerLoading || (user && sellerFetching)) return <main className="p-10 text-sm text-muted-foreground">Loading…</main>;
+  if (user && seller?.store?.slug) return <Navigate to="/s/$slug" params={{ slug: seller.store.slug }} replace />;
   if (!user) {
     return (
       <main className="mx-auto max-w-md px-5 py-20 text-center">
