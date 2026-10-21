@@ -897,6 +897,7 @@ export type Database = {
           description: string | null
           features: Json
           id: string
+          icon_key: string
           is_active: boolean
           is_default: boolean
           name: string
@@ -913,6 +914,7 @@ export type Database = {
           description?: string | null
           features?: Json
           id?: string
+          icon_key?: string
           is_active?: boolean
           is_default?: boolean
           name: string
@@ -1778,6 +1780,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      public_active_seller_plan_marks: {
+        Args: { p_seller_ids: string[] }
+        Returns: { seller_id: string; plan_name: string; icon_key: string }[]
+      }
       admin_list_accounts: {
         Args: { p_limit?: number; p_offset?: number; p_q?: string }
         Returns: {

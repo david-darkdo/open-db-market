@@ -25,9 +25,15 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       }
       const amounts = new Map(((money.data as Array<{ id: string; amount: number | null; currency_code: string }> | null) ?? []).map(r => [r.id, r]));
       const slugs = [...new Set((rows ?? []).map(r => r.seller_slug).filter(Boolean))];
-      const avatars = slugs.length ? (await sb.from("storefronts").select("slug,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)").in("slug", slugs)).data ?? [] : [];
+      const avatars = slugs.length ? (await sb.from("storefronts").select("slug,seller_id,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)").in("slug", slugs)).data ?? [] : [];
       const avatarBySlug = new Map(avatars.map((a: any) => [a.slug, a.avatar?.storage_path ?? null]));
-      return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); return m ? [{ ...r, amount: m.amount, currency_code: m.currency_code, seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null }] : [{ ...r, amount: (r as any).price_ngn ?? null, currency_code: 'NGN', seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null }]; }), total: Number(rows?.[0]?.total_count ?? 0) };
+      const sellerIds = [...new Set(avatars.map((a: any) => a.seller_id).filter(Boolean))];
+      const { data: activePlans } = sellerIds.length
+        ? await sb.rpc("public_active_seller_plan_marks", { p_seller_ids: sellerIds })
+        : { data: [] };
+      const planBySeller = new Map<string, any>();
+      for (const sub of activePlans ?? []) if (!planBySeller.has(sub.seller_id)) planBySeller.set(sub.seller_id, sub);
+      return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); const plan = planBySeller.get((r as any).seller_id); const common = { ...r, seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null, seller_plan_name: plan?.plan_name ?? null, seller_plan_icon_key: plan?.icon_key ?? null }; return m ? [{ ...common, amount: m.amount, currency_code: m.currency_code }] : [{ ...common, amount: (r as any).price_ngn ?? null, currency_code: 'NGN' }]; }), total: Number(rows?.[0]?.total_count ?? 0) };
     } catch (err) {
       console.error("searchListingsFn error:", err);
       return { rows: [], total: 0 };

@@ -11,6 +11,7 @@ import { parseDbError } from '@/lib/db-errors';
 import { formatMoney } from '@/lib/format';
 import { slugify } from '@/lib/seller';
 import { pageHead } from '@/lib/seo';
+import { PRODUCT_PLAN_ICONS, SERVICE_PLAN_ICONS, PlanIcon } from '@/components/PlanIcon';
 
 export const Route = createFileRoute('/admin/plans')({
   head: () => pageHead('Subscription plans', 'Create plans and their enforced limits.', { noindex: true }),
@@ -33,6 +34,7 @@ type Draft = {
   benefits: string;
   limits: Record<string, string>;
   features: Record<string, boolean>;
+  iconKey: string;
 };
 
 const createEmptyDraft = (mode: TargetMode): Draft => ({
@@ -48,6 +50,7 @@ const createEmptyDraft = (mode: TargetMode): Draft => ({
   benefits: '',
   limits: {},
   features: {},
+  iconKey: mode === 'service' ? 'wrench' : 'package',
 });
 
 function PlansPage() {
@@ -90,6 +93,7 @@ function PlansPage() {
       benefits: (p.benefits ?? []).join('\n'),
       limits: Object.fromEntries((p.plan_entitlements ?? []).map((e: any) => [e.key, String(e.int_value)])),
       features: p.features ?? {},
+      iconKey: p.icon_key ?? ((p.target_mode as TargetMode) === 'service' ? 'wrench' : 'package'),
     });
 
   const save = async () => {
@@ -110,6 +114,7 @@ function PlansPage() {
         is_default: d.isDefault,
         benefits: d.benefits.split('\n').map(s => s.trim()).filter(Boolean),
         features: d.features,
+        icon_key: d.iconKey,
       };
 
       const r = d.id
@@ -287,6 +292,27 @@ function PlansPage() {
                 />
               </div>
               <div className="sm:col-span-2">
+                <Label>Plan Icon</Label>
+                <p className="mb-2 text-xs text-muted-foreground">
+                  Choose one icon for this {d.targetMode === 'product' ? 'product' : 'service'} plan. It identifies active subscriptions in the menu and on product cards.
+                </p>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  {(d.targetMode === 'product' ? PRODUCT_PLAN_ICONS : SERVICE_PLAN_ICONS).map(({ key, label, Icon }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={d.iconKey === key}
+                      onClick={() => setD({ ...d, iconKey: key })}
+                      className={`flex flex-col items-center gap-1 rounded-lg border p-3 text-xs transition-colors ${d.iconKey === key ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary' : 'border-border hover:border-primary/50'}`}
+                    >
+                      <Icon className="size-6" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
                 <Label htmlFor="plan-desc">Description</Label>
                 <Input id="plan-desc" value={d.description} onChange={e => setD({ ...d, description: e.target.value })} />
               </div>
@@ -429,7 +455,7 @@ function PlansPage() {
                 {d.targetMode}
               </span>
             </div>
-            <h3 className="mt-2 font-display text-xl font-extrabold">{d.name || 'Plan name'}</h3>
+            <div className="mt-3 flex items-center gap-3"><span className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary"><PlanIcon iconKey={d.iconKey} className="size-6" /></span><h3 className="font-display text-xl font-extrabold">{d.name || 'Plan name'}</h3></div>
             <p className="text-xl font-bold text-primary">
               {formatMoney(Number(d.amount) || 0, d.currency)}{' '}
               <span className="text-xs font-normal text-muted-foreground">/ month</span>
