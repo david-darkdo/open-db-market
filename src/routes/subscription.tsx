@@ -73,7 +73,8 @@ async function fetchReceivingAccounts() {
   }
 }
 
-function SubscriptionError({ reset }: { error?: unknown; reset: () => void }) {
+function SubscriptionError({ error, reset }: { error?: unknown; reset: () => void }) {
+  console.error('[subscription-page-error]', error);
   return (
     <main className="mx-auto max-w-xl px-4 py-16 text-center">
       <div className="mx-auto grid size-12 place-items-center rounded-full bg-primary/10 text-primary mb-3">
@@ -95,7 +96,9 @@ function formatDateSafe(iso: string | null | undefined, fallback = 'No expiry') 
   if (!iso) return fallback;
   try {
     const d = new Date(iso);
-    return isNaN(d.getTime()) ? fallback : d.toLocaleDateString(undefined, { dateStyle: 'medium' });
+    if (isNaN(d.getTime())) return fallback;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
   } catch {
     return fallback;
   }
@@ -108,8 +111,10 @@ export const Route = createFileRoute('/subscription')({
 });
 
 function planCapacity(plan: any, mode: 'product' | 'service'): number | null {
+  if (!plan) return null;
   const key = mode === 'service' ? 'max_active_services' : 'max_active_listings';
-  const value = (plan?.plan_entitlements ?? []).find((item: any) => item.key === key)?.int_value;
+  const entitlements = Array.isArray(plan?.plan_entitlements) ? plan.plan_entitlements : [];
+  const value = entitlements.find((item: any) => item && item.key === key)?.int_value;
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
@@ -278,17 +283,18 @@ function SubscriptionPage() {
     }
   };
 
-  const activeKeys = seller.mode === 'service' ? SERVICE_ENTITLEMENT_KEYS : PRODUCT_ENTITLEMENT_KEYS;
+  const sellerMode: 'product' | 'service' = seller?.mode === 'service' ? 'service' : 'product';
+  const activeKeys = sellerMode === 'service' ? SERVICE_ENTITLEMENT_KEYS : PRODUCT_ENTITLEMENT_KEYS;
 
   return (
     <main className="mx-auto max-w-5xl px-4 pb-24 pt-8">
       {/* Header */}
       <div className="mb-8 text-center sm:text-left">
         <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-primary">
-          {seller.mode === 'product' ? 'Product Merchant' : 'Service Provider'} Showroom
+          {sellerMode === 'product' ? 'Product Merchant' : 'Service Provider'} Showroom
         </span>
         <h1 className="mt-2 font-display text-2xl font-extrabold sm:text-3xl">
-          {seller.mode === 'product' ? 'Product Seller Subscriptions' : 'Service Provider Subscriptions'}
+          {sellerMode === 'product' ? 'Product Seller Subscriptions' : 'Service Provider Subscriptions'}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Select a verified subscription plan to increase your active showroom limits, media capacity, and marketplace priority.
@@ -364,12 +370,12 @@ function SubscriptionPage() {
 
           {/* Current Entitlements Grid */}
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {(activePlan?.plan_entitlements ?? []).map((e: any) => (
-              <div key={e.key} className="rounded-lg bg-secondary/50 p-2.5">
+            {(Array.isArray(activePlan?.plan_entitlements) ? activePlan.plan_entitlements : []).map((e: any) => (
+              <div key={e?.key || String(Math.random())} className="rounded-lg bg-secondary/50 p-2.5">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                  {activeKeys.find(k => k.key === e.key)?.label ?? e.key}
+                  {activeKeys.find(k => k.key === e?.key)?.label ?? e?.key}
                 </p>
-                <p className="mt-0.5 font-display text-base font-bold text-primary">{e.int_value}</p>
+                <p className="mt-0.5 font-display text-base font-bold text-primary">{e?.int_value}</p>
               </div>
             ))}
           </div>
@@ -391,8 +397,9 @@ function SubscriptionPage() {
             const isCurrent = Boolean(activePlanId && activePlanId === plan.id);
             const isFree = Number(plan.amount_monthly) === 0;
             const currentAmount = Number(activePlan?.amount_monthly ?? 0);
-            const currentCapacity = planCapacity(activePlan, seller.mode);
-            const candidateCapacity = planCapacity(plan, seller.mode);
+            const currentCapacity = planCapacity(activePlan, sellerMode);
+            const candidateCapacity = planCapacity(plan, sellerMode);
+            const candidateAmount = Number(plan.amount_monthly ?? 0);
             // A plan is upgradeable only when its configured capacity is strictly greater.
             // Missing capacity is treated as unconfigured, never as unlimited.
             const canUpgrade = !activeSub && !activePlan
@@ -401,47 +408,53 @@ function SubscriptionPage() {
                 && candidateCapacity !== null
                 && currentCapacity !== null
                 && candidateCapacity > currentCapacity
-                && Number(plan.amount_monthly) > currentAmount;
+                && candidateAmount > currentAmount;
             const isLowerOrSameTier = !isCurrent && !isFree && Boolean(activePlanId && activePlan) && !canUpgrade;
-            const plansList = Array.isArray(availablePlans) ? availablePlans : [];
             const isPurchaseBlocked = subscriptionLoading || isCurrent || isLowerOrSameTier || isFree || (!!processingSub && processingSub.status === 'processing');
 
             return (
               <div
                 key={plan.id}
-                className={`relative flex flex-col justify-between rounded-2xl border bg-card p-6 transition-all hover:shadow-md ${
-                  isCurrent ? 'border-success ring-2 ring-success/20' : 'border-border'
+                className={`relative flex flex-col justify-between rounded-2xl border p-6 transition-all ${
+                  isCurrent
+                    ? 'border-emerald-500 bg-emerald-500/5 ring-2 ring-emerald-500/20 pointer-events-none select-none'
+                    : 'border-border bg-card hover:shadow-md'
                 }`}
               >
                 {isCurrent && (
-                  <span className="absolute -top-3 right-6 rounded-full border border-success bg-card px-3 py-0.5 text-[10px] font-extrabold text-success shadow">
+                  <span className="absolute -top-3 right-6 rounded-full border border-emerald-500 bg-background px-3 py-0.5 text-[10px] font-extrabold text-emerald-600 shadow">
                     ACTIVE
                   </span>
                 )}
 
                 <div>
-                  <div className="flex items-center gap-2"><span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><PlanIcon iconKey={plan.icon_key} className="size-5" /></span><h3 className="font-display text-xl font-extrabold">{plan.name}</h3></div>
+                  <div className="flex items-center gap-2">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                      <PlanIcon iconKey={plan.icon_key} className="size-5" />
+                    </span>
+                    <h3 className="font-display text-xl font-extrabold">{plan.name}</h3>
+                  </div>
                   <p className="mt-1 text-xs text-muted-foreground min-h-8">{plan.description}</p>
 
                   <div className="mt-4 flex items-baseline gap-1">
                     <span className="text-2xl font-black text-foreground">
                       {isFree ? 'Free' : formatMoney(Number(plan.amount_monthly), plan.currency_code)}
                     </span>
-                    {!isFree && <span className="text-xs text-muted-foreground">/ month</span>}
+                    {!isFree && <span className="text-xs text-muted-foreground">/ 30 days</span>}
                   </div>
 
                   {/* Entitlement limits */}
                   <div className="mt-6 space-y-2 border-t pt-4 text-xs">
-                    {(plan.plan_entitlements ?? []).map((e: any) => (
-                      <div key={e.key} className="flex items-center gap-2">
+                    {(Array.isArray(plan?.plan_entitlements) ? plan.plan_entitlements : []).map((e: any) => (
+                      <div key={e?.key || String(Math.random())} className="flex items-center gap-2">
                         <Check className="size-3.5 text-primary shrink-0" />
                         <span>
-                          <strong className="text-foreground">{e.int_value}</strong>{' '}
-                          {activeKeys.find(k => k.key === e.key)?.label ?? e.key}
+                          <strong className="text-foreground">{e?.int_value}</strong>{' '}
+                          {activeKeys.find(k => k.key === e?.key)?.label ?? e?.key}
                         </span>
                       </div>
                     ))}
-                    {(plan.benefits ?? []).map((b: string, i: number) => (
+                    {(Array.isArray(plan?.benefits) ? plan.benefits : []).map((b: string, i: number) => (
                       <div key={i} className="flex items-center gap-2">
                         <Sparkles className="size-3.5 text-primary shrink-0" />
                         <span>{b}</span>
@@ -452,16 +465,23 @@ function SubscriptionPage() {
 
                 <div className="mt-8 pt-4 border-t">
                   {isCurrent ? (
-                    <Button type="button" variant="ghost" disabled aria-disabled="true" tabIndex={-1} className="pointer-events-none w-full cursor-not-allowed border border-success/30 bg-success/10 text-success disabled:opacity-100 shadow-none hover:bg-success/10 hover:text-success font-bold">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled
+                      aria-disabled="true"
+                      tabIndex={-1}
+                      className="pointer-events-none w-full cursor-not-allowed border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 font-bold shadow-none disabled:opacity-100"
+                    >
                       ACTIVE
                     </Button>
                   ) : isFree ? (
-                    <Button variant="outline" disabled className="w-full">
+                    <Button variant="outline" disabled className="w-full cursor-not-allowed">
                       Included
                     </Button>
                   ) : isLowerOrSameTier ? (
-                    <Button variant="outline" disabled className="w-full">
-                      {plan.currency_code !== activePlan?.currency_code ? 'Unavailable' : candidateCapacity === null ? 'Plan limit not configured' : 'Unavailable'}
+                    <Button variant="outline" disabled className="w-full cursor-not-allowed">
+                      Unavailable
                     </Button>
                   ) : (
                     <Button
@@ -470,7 +490,6 @@ function SubscriptionPage() {
                       aria-disabled={isPurchaseBlocked}
                       onClick={() => {
                         if (isPurchaseBlocked) return;
-                        // Recheck against the latest subscription state before opening checkout.
                         void refetchState();
                         setSelectedPlan(plan);
                         setStep('method');
@@ -479,7 +498,7 @@ function SubscriptionPage() {
                         setUploadStatus(null);
                       }}
                     >
-                      Choose Plan
+                      {activePlan ? 'Upgrade Plan' : 'Choose Plan'}
                     </Button>
                   )}
                 </div>
@@ -490,7 +509,7 @@ function SubscriptionPage() {
       )}
 
       {/* Manual Checkout Flow Modal */}
-      {selectedPlan && !availablePlans.some((p: any) => p.id === activePlanId && p.id === selectedPlan.id) && (
+      {selectedPlan && !(Array.isArray(availablePlans) ? availablePlans : []).some((p: any) => p.id === activePlanId && p.id === selectedPlan.id) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="relative w-full max-w-lg rounded-2xl border bg-card p-6 shadow-2xl">
             <button
@@ -510,7 +529,7 @@ function SubscriptionPage() {
                   </span>
                   <h2 className="mt-1 font-display text-xl font-bold">Select Payment Method</h2>
                   <p className="text-xs text-muted-foreground">
-                    Choose your preferred payment method for {selectedPlan.name} ({formatMoney(Number(selectedPlan.amount_monthly), selectedPlan.currency_code)}/month).
+                    Choose your preferred payment method for {selectedPlan.name} ({formatMoney(Number(selectedPlan.amount_monthly), selectedPlan.currency_code)} for 30 days).
                   </p>
                 </div>
 

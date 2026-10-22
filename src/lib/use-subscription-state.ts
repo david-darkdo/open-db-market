@@ -17,6 +17,7 @@ async function fetchSellerSubscriptionState(userId: string, sellerId: string) {
   }
 
   try {
+    const nowIso = new Date().toISOString();
     const [{ data: seller }, { data: activeSubs }, { data: subs }] = await Promise.all([
       supabase
         .from('sellers')
