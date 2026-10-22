@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Cropper, { type Area } from 'react-easy-crop';
 import { FlipHorizontal, FlipVertical, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -16,19 +16,24 @@ export async function renderEdited(src: string, area: Area, rotation: number, fl
   const bw = Math.abs(Math.cos(rad) * img.width) + Math.abs(Math.sin(rad) * img.height);
   const bh = Math.abs(Math.sin(rad) * img.width) + Math.abs(Math.cos(rad) * img.height);
   const stage = document.createElement('canvas'); stage.width = bw; stage.height = bh;
-  const s = stage.getContext('2d')!;
+  const s = stage.getContext('2d');
+  if (!s) throw new Error('Your browser could not process this photo. Try another browser.');
   s.translate(bw / 2, bh / 2); s.rotate(rad); s.scale(flipH ? -1 : 1, flipV ? -1 : 1); s.drawImage(img, -img.width / 2, -img.height / 2);
   const out = document.createElement('canvas');
   const scale = Math.min(1, outWidth / area.width);
   out.width = Math.round(area.width * scale); out.height = Math.round(area.height * scale);
-  out.getContext('2d')!.drawImage(stage, area.x, area.y, area.width, area.height, 0, 0, out.width, out.height);
+  const context = out.getContext('2d');
+  if (!context) throw new Error('Your browser could not process this photo. Try another browser.');
+  context.drawImage(stage, area.x, area.y, area.width, area.height, 0, 0, out.width, out.height);
   return new Promise((res, rej) => out.toBlob(b => (b ? res(b) : rej(new Error('Could not process the image.'))), type, 0.9));
 }
 
-export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, onConfirm, busy }: {
+export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, onConfirm, busy, feedback }: {
   file: File; aspect: number; round?: boolean; outWidth: number; busy?: boolean;
-  onCancel: () => void; onConfirm: (edited: File) => void;
+  onCancel: () => void; onConfirm: (edited: File) => void | Promise<void>; feedback?: ReactNode;
 }) {
+  const processingLock = useRef(false);
+  const [processing, setProcessing] = useState(false);
   const [src, setSrc] = useState('');
   const [crop, setCrop] = useState({ x: 0, y: 0 }); const [zoom, setZoom] = useState(1); const [rotation, setRotation] = useState(0);
   const [flipH, setFlipH] = useState(false); const [flipV, setFlipV] = useState(false);
@@ -41,9 +46,11 @@ export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, o
     return () => { clearTimeout(t); if (url) URL.revokeObjectURL(url); };
   }, [src, area, rotation, flipH, flipV]);
   const confirm = async () => {
-    if (!area) return; setErr('');
-    try { const b = await renderEdited(src, area, rotation, flipH, flipV, outWidth); onConfirm(new File([b], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' })); }
+    if (!area || busy || processingLock.current) return; setErr('');
+    processingLock.current = true; setProcessing(true);
+    try { const b = await renderEdited(src, area, rotation, flipH, flipV, outWidth); await onConfirm(new File([b], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' })); }
     catch (x) { setErr((x as Error).message); }
+    finally { processingLock.current = false; setProcessing(false); }
   };
   return (
     <div role="dialog" aria-modal="true" aria-label="Edit image" className="fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-background p-4">
@@ -67,10 +74,11 @@ export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, o
         {err && (
           <div className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3">
             <p role="alert" className="text-sm text-destructive">{err}</p>
-            <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => onConfirm(file)}>Upload original directly</Button>
+            <Button type="button" variant="secondary" size="sm" disabled={busy || processing} onClick={() => onConfirm(file)}>Upload original directly</Button>
           </div>
         )}
-        <div className="flex gap-2"><Button type="button" disabled={busy || !area} onClick={() => void confirm()}>{busy ? 'Saving…' : 'Save photo'}</Button><Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button></div>
+        {feedback}
+        <div className="flex gap-2"><Button type="button" disabled={busy || processing || !area} onClick={() => void confirm()}>{busy || processing ? 'Saving…' : 'Save photo'}</Button><Button type="button" variant="ghost" disabled={busy || processing} onClick={onCancel}>Cancel</Button></div>
       </div>
     </div>
   );
