@@ -437,6 +437,7 @@ function ServiceWizard({
       <div className="flex items-center justify-between border-b pb-4">
         <button
           type="button"
+          disabled={busy}
           onClick={onBack}
           className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
         >
@@ -445,6 +446,7 @@ function ServiceWizard({
         <div className="flex items-center gap-1 text-xs font-semibold">
           <button
             type="button"
+            disabled={busy}
             onClick={() => setStep('details')}
             className={`rounded px-2.5 py-1 ${
               step === 'details' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
@@ -455,6 +457,7 @@ function ServiceWizard({
           <span>→</span>
           <button
             type="button"
+            disabled={busy}
             onClick={async () => {
               if (!current) {
                 const s = await saveDraft();
@@ -472,6 +475,7 @@ function ServiceWizard({
           <span>→</span>
           <button
             type="button"
+            disabled={busy}
             onClick={() => setStep('preview')}
             className={`rounded px-2.5 py-1 ${
               step === 'preview' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'

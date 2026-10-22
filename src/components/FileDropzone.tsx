@@ -25,7 +25,10 @@ export function FileDropzone({ title, guidance, accept, multiple = false, disabl
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState('');
   const unavailable = disabled || working;
-  const report: UploadReporter = (file, status) => setEntries(items => items.map(item => item.file === file ? { ...item, status } : item));
+  const report: UploadReporter = (file, status) => setEntries(items => {
+    const index = items.findIndex(item => item.file === file);
+    return items.map((item, i) => i === index ? { ...item, status } : item);
+  });
 
   const select = async (files: File[]) => {
     if (disabled || locked.current || !files.length) return;

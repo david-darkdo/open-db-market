@@ -134,7 +134,7 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
         if (r === 'primary') hasPrimary = true;
       }, report, x => parseDbError(x).message);
       if (successful) {
-        await qc.invalidateQueries({ predicate: q => ['editor-media', 'showroom', 'public-feed', 'public-search', 'product-detail', 'seller-subscription-state'].includes(String(q.queryKey[0])) });
+        await qc.invalidateQueries({ predicate: q => ['editor-media', 'showroom', 'showroom-listings', 'public-feed', 'public-search', 'public-product', 'seller-subscription-state'].includes(String(q.queryKey[0])) });
         setMessage(`${successful} photo${successful === 1 ? '' : 's'} uploaded.`);
       }
     } catch (x) { setError(parseDbError(x).message); } finally { uploadLock.current = false; setBusy(false); }
@@ -145,10 +145,10 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   const names = locationNames(ref.data, location);
 
   return <div className="mt-6 max-w-3xl">
-    <Button variant="ghost" onClick={onBack}><ArrowLeft className="size-4" />All products</Button>
+    <Button variant="ghost" disabled={busy} onClick={onBack}><ArrowLeft className="size-4" />All products</Button>
     <h2 className="my-4 text-2xl font-bold">{listing ? 'Edit product' : 'New product'}{current && <span className="ml-2 align-middle text-xs font-semibold uppercase text-muted-foreground">{current.status}</span>}</h2>
     <ol className="mb-6 flex gap-1 overflow-x-auto pb-1" aria-label="Steps">
-      {STEPS.map((s, i) => <li key={s}><button type="button" disabled={i > 3 && !current} aria-current={i === step ? 'step' : undefined} onClick={() => { if (i <= step || current) setStep(i); }} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${i === step ? 'bg-primary text-primary-foreground' : i < step ? 'bg-secondary text-foreground' : 'bg-card text-muted-foreground'} disabled:opacity-50`}>{i + 1}. {s}</button></li>)}
+      {STEPS.map((s, i) => <li key={s}><button type="button" disabled={busy || (i > 3 && !current)} aria-current={i === step ? 'step' : undefined} onClick={() => { if (i <= step || current) setStep(i); }} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${i === step ? 'bg-primary text-primary-foreground' : i < step ? 'bg-secondary text-foreground' : 'bg-card text-muted-foreground'} disabled:opacity-50`}>{i + 1}. {s}</button></li>)}
     </ol>
 
     {step === 0 && <section className="space-y-4">
