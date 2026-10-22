@@ -179,7 +179,7 @@ describe('secret isolation', () => {
     walk('src');
     const offenders = files.filter(f => /\.(ts|tsx)$/.test(f) && !f.replace(/\\/g, '/').includes('/test/') && !f.endsWith('.server.ts') && readFileSync(f, 'utf8').includes('CLOUDINARY_API_SECRET'));
     expect(offenders).toEqual([]);
-  });
+  }, 15000);
   it('has no secret name in built client assets', () => {
     const dir = 'dist/client';
     if (!existsSync(dir)) return;

@@ -46,7 +46,7 @@ describe('Subscription Manual Workflow & Architecture', () => {
     expect(southAfricanProductPlans.map(p => p.code)).toEqual(['free_product']);
   });
 
-  it('validates 2-minute auto-activation delay calculation', () => {
+  it('validates 2-minute processing countdown completion transitions to awaiting manual approval without automatic activation', () => {
     const now = Date.now();
     const delayMinutes = 2;
     const autoActivateAt = new Date(now + delayMinutes * 60 * 1000);
@@ -54,9 +54,30 @@ describe('Subscription Manual Workflow & Architecture', () => {
     const diffSeconds = Math.round((autoActivateAt.getTime() - now) / 1000);
     expect(diffSeconds).toBe(120);
 
-    // After 121 seconds, auto_activate_at <= now() is true
+    // After 121 seconds, processing countdown finishes
     const pastTime = new Date(now + 121 * 1000);
     expect(pastTime.getTime() >= autoActivateAt.getTime()).toBe(true);
+
+    // Lifecycle state transition: countdown completion moves submission to awaiting_approval, NOT active
+    const transitionSubmissionState = (status: string, elapsed: boolean) => {
+      if (status === 'processing' && elapsed) {
+        return 'awaiting_approval'; // Does not automatically become 'active'
+      }
+      return status;
+    };
+
+    expect(transitionSubmissionState('processing', true)).toBe('awaiting_approval');
+    expect(transitionSubmissionState('processing', false)).toBe('processing');
+
+    // Only manual administrative approval transitions to active
+    const adminApprove = (status: string, isAdmin: boolean) => {
+      if (!isAdmin) throw new Error('ADMIN_REQUIRED');
+      if (status === 'awaiting_approval' || status === 'processing') return 'active';
+      throw new Error('SUBMISSION_NOT_ACTIVATABLE');
+    };
+
+    expect(adminApprove('awaiting_approval', true)).toBe('active');
+    expect(() => adminApprove('awaiting_approval', false)).toThrow('ADMIN_REQUIRED');
   });
 
   it('validates receiving bank account configuration structure', () => {

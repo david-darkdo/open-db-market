@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock, ExternalLink, Filter, Search, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, ExternalLink, Filter, Search, ShieldAlert, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AdminHeader } from '@/components/AdminUI';
@@ -16,7 +16,7 @@ export const Route = createFileRoute('/admin/payments')({
 
 function PaymentsPage() {
   const qc = useQueryClient();
-  const [statusFilter, setStatusFilter] = useState<'all' | 'processing' | 'active' | 'rejected'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'awaiting_approval' | 'processing' | 'active' | 'rejected'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedProofUrl, setSelectedProofUrl] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
@@ -30,10 +30,10 @@ function PaymentsPage() {
   });
 
   const handleApprove = async (id: string) => {
-    if (!confirm('Are you sure you want to approve this payment and activate the subscription immediately?')) return;
+    if (!confirm('Are you sure you want to approve this payment and activate the paid entitlement for this seller?')) return;
     setBusy(true);
     try {
-      await adminApproveSubmissionFn({ data: { submissionId: id, reason: 'Manually approved by Administrator' } });
+      await adminApproveSubmissionFn({ data: { submissionId: id, reason: 'Manually verified and approved by Administrator' } });
       void qc.invalidateQueries({ queryKey: ['admin-payment-submissions'] });
     } catch (e: any) {
       alert(e?.message ?? 'Failed to approve payment');
@@ -63,19 +63,26 @@ function PaymentsPage() {
   return (
     <main>
       <AdminHeader
-        title="Payment Submissions"
-        description="Review seller manual bank transfer submissions, inspect receipt screenshots, and manage subscription activations."
+        title="Payment Submissions & Approvals"
+        description="Review seller manual bank transfer submissions, inspect receipt screenshots, and manually approve subscription activations."
       />
 
       {/* Filter and Search Bar */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex rounded-lg border bg-secondary/50 p-1 text-xs font-semibold">
+        <div className="flex flex-wrap rounded-lg border bg-secondary/50 p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setStatusFilter('all')}
             className={`rounded px-3 py-1.5 ${statusFilter === 'all' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground'}`}
           >
             All Submissions
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('awaiting_approval')}
+            className={`flex items-center gap-1.5 rounded px-3 py-1.5 ${statusFilter === 'awaiting_approval' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground'}`}
+          >
+            <ShieldAlert className="size-3" /> Awaiting Approval
           </button>
           <button
             type="button"
@@ -89,7 +96,7 @@ function PaymentsPage() {
             onClick={() => setStatusFilter('active')}
             className={`flex items-center gap-1.5 rounded px-3 py-1.5 ${statusFilter === 'active' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground'}`}
           >
-            <CheckCircle2 className="size-3" /> Active
+            <CheckCircle2 className="size-3" /> Active (Approved)
           </button>
           <button
             type="button"
@@ -126,7 +133,9 @@ function PaymentsPage() {
           {submissions.map((sub: any) => {
             const proofPath = sub.media_assets?.storage_path;
             const proofUrl = sub.proof_url || (proofPath ? publicMediaUrl(proofPath) : null);
+            const isAwaitingApproval = sub.status === 'awaiting_approval';
             const isProcessing = sub.status === 'processing';
+            const isEligibleForApproval = isAwaitingApproval || isProcessing || sub.status === 'pending';
             const autoDueIn = sub.auto_activate_at ? Math.max(0, Math.round((new Date(sub.auto_activate_at).getTime() - Date.now()) / 1000)) : 0;
 
             return (
@@ -141,12 +150,14 @@ function PaymentsPage() {
                       className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                         sub.status === 'active'
                           ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
+                          : sub.status === 'awaiting_approval'
+                          ? 'bg-amber-500/10 text-amber-500 border border-amber-500/30 font-extrabold'
                           : sub.status === 'processing'
-                          ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20 animate-pulse'
+                          ? 'bg-blue-500/10 text-blue-500 border border-blue-500/20'
                           : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
                       }`}
                     >
-                      {sub.status}
+                      {sub.status === 'awaiting_approval' ? 'Awaiting Approval' : sub.status}
                     </span>
                     <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">
                       {sub.sellers?.mode ?? 'Seller'}
@@ -168,9 +179,21 @@ function PaymentsPage() {
                     · Submitted: {new Date(sub.created_at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
                   </p>
 
+                  {isAwaitingApproval && (
+                    <p className="text-xs text-amber-500 font-semibold flex items-center gap-1">
+                      <Clock className="size-3.5" />
+                      <span>Processing completed · Ready for Administrator Approval</span>
+                      {sub.processing_completed_at && (
+                        <span className="text-muted-foreground font-normal">
+                          ({new Date(sub.processing_completed_at).toLocaleTimeString()})
+                        </span>
+                      )}
+                    </p>
+                  )}
+
                   {isProcessing && (
-                    <p className="text-xs text-amber-500 font-medium">
-                      ⏱ Auto-activates in: {autoDueIn > 0 ? `${autoDueIn}s` : 'Due for activation'}
+                    <p className="text-xs text-blue-500 font-medium">
+                      ⏱ Processing period: {autoDueIn > 0 ? `${autoDueIn}s remaining` : 'Completing processing period…'}
                     </p>
                   )}
 
@@ -198,15 +221,15 @@ function PaymentsPage() {
                   )}
 
                   {/* Actions */}
-                  {isProcessing && (
+                  {isEligibleForApproval && (
                     <div className="flex items-center gap-1.5">
                       <Button
                         size="sm"
                         disabled={busy}
                         onClick={() => handleApprove(sub.id)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-xs"
+                        className="bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold"
                       >
-                        Approve Now
+                        Approve Payment
                       </Button>
                       <Button
                         size="sm"
@@ -249,7 +272,7 @@ function PaymentsPage() {
           <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-2xl">
             <h3 className="font-display text-base font-bold text-destructive">Reject Payment Submission</h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Explain why this submission was rejected (e.g., incorrect amount, unreadable receipt).
+              Explain why this submission was rejected (e.g., incorrect transfer amount, unreadable receipt image).
             </p>
             <textarea
               className="mt-3 min-h-24 w-full rounded-md border bg-secondary p-3 text-sm"

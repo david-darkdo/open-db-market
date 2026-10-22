@@ -312,36 +312,47 @@ function SubscriptionPage() {
         </div>
       )}
 
-      {/* Processing Status Banner */}
-      {processingSub && processingSub.status === 'processing' && (
+      {/* Processing or Awaiting Approval Status Banner */}
+      {processingSub && (processingSub.status === 'processing' || processingSub.status === 'awaiting_approval') && (
         <section aria-label="Processing submission" className="mb-8 rounded-2xl border-2 border-amber-500/30 bg-amber-500/5 p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className="flex size-2.5 rounded-full bg-amber-500 animate-ping" />
+                <span className={`flex size-2.5 rounded-full ${processingSub.status === 'processing' && countdown > 0 ? 'bg-amber-500 animate-ping' : 'bg-amber-500'}`} />
                 <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold uppercase text-amber-500">
-                  Payment Processing
+                  {processingSub.status === 'processing' && countdown > 0 ? 'Payment Processing' : 'Awaiting Administrative Approval'}
                 </span>
                 <span className="font-mono text-xs font-semibold text-muted-foreground">
                   Ref: {processingSub.reference}
                 </span>
               </div>
               <h2 className="font-display text-lg font-bold">
-                Confirming Your {processingSub.plans?.name ?? 'Plan'} Subscription
+                {processingSub.status === 'processing' && countdown > 0
+                  ? `Confirming Your ${processingSub.plans?.name ?? 'Plan'} Subscription`
+                  : 'Payment processing completed. Awaiting administrative approval.'}
               </h2>
               <p className="text-xs text-muted-foreground">
-                We are processing your manual bank transfer submission. Payment verification and automatic plan activation are in progress.
+                {processingSub.status === 'processing' && countdown > 0
+                  ? 'We are processing your manual bank transfer submission. Payment verification period is in progress.'
+                  : 'Your payment verification countdown has finished. An authorized administrator will review your transfer proof and activate your showroom plan shortly.'}
               </p>
             </div>
-            <div className="flex flex-col items-start rounded-xl border bg-card p-3 sm:items-end">
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Clock className="size-4 text-amber-500" />
-                <span>Estimated activation:</span>
+            {processingSub.status === 'processing' && countdown > 0 ? (
+              <div className="flex flex-col items-start rounded-xl border bg-card p-3 sm:items-end">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Clock className="size-4 text-amber-500" />
+                  <span>Processing timer:</span>
+                </div>
+                <p className="font-mono text-xl font-extrabold text-amber-500">
+                  {Math.floor(countdown / 60)}m {countdown % 60}s
+                </p>
               </div>
-              <p className="font-mono text-xl font-extrabold text-amber-500">
-                {countdown > 0 ? `${Math.floor(countdown / 60)}m ${countdown % 60}s` : 'Activating now…'}
-              </p>
-            </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-card px-4 py-3 text-xs font-medium text-amber-600">
+                <Clock className="size-5 shrink-0 text-amber-500" />
+                <span>Pending Admin Review</span>
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -414,7 +425,7 @@ function SubscriptionPage() {
                 && candidateCapacity > currentCapacity
                 && candidateAmount > currentAmount;
             const isLowerOrSameTier = !isCurrent && !isFree && Boolean(activePlanId && activePlan) && !canUpgrade;
-            const isPurchaseBlocked = subscriptionLoading || isCurrent || isLowerOrSameTier || isFree || (!!processingSub && processingSub.status === 'processing');
+            const isPurchaseBlocked = subscriptionLoading || isCurrent || isLowerOrSameTier || isFree || (!!processingSub && (processingSub.status === 'processing' || processingSub.status === 'awaiting_approval'));
 
             return (
               <div

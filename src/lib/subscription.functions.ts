@@ -116,12 +116,12 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
       }
     }
 
-    // Fetch processing or review_required submission
+    // Fetch processing, pending, or awaiting_approval submission
     const { data: subs } = await supabase
       .from('payment_submissions')
-      .select('id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, proof_media_id, plans(name, code, target_mode), receiving_bank_accounts(*)')
+      .select('id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, processing_completed_at, proof_media_id, plans(name, code, target_mode), receiving_bank_accounts(*)')
       .eq('seller_id', seller.id)
-      .in('status', ['processing', 'pending'])
+      .in('status', ['processing', 'pending', 'awaiting_approval'])
       .order('created_at', { ascending: false })
       .limit(1);
 
@@ -267,10 +267,10 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
       .from('payment_submissions')
       .select('id')
       .eq('seller_id', seller.id)
-      .in('status', ['pending', 'processing'])
+      .in('status', ['pending', 'processing', 'awaiting_approval'])
       .limit(1);
     if (pendingError) throw pendingError;
-    if (pendingSubmissions?.length) throw new Error('SUBMISSION_ALREADY_PROCESSING: Your current plan submission is still processing.');
+    if (pendingSubmissions?.length) throw new Error('SUBMISSION_ALREADY_PROCESSING: Your current plan submission is still being processed or awaiting approval.');
 
     const ref = `OM-SUB-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
     const autoActivateAt = new Date(Date.now() + input.delayMinutes * 60 * 1000).toISOString();
@@ -310,7 +310,7 @@ export const adminGetPaymentSubmissionsFn = createServerFn({ method: 'GET' })
     let query = supabase
       .from('payment_submissions')
       .select(`
-        id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, activated_at, review_note, created_at,
+        id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, processing_completed_at, activated_at, review_note, created_at,
         sellers(id, mode, storefronts(display_name, slug)),
         plans(id, name, code, target_mode),
         receiving_bank_accounts(bank_name, account_number, account_name),

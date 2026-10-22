@@ -146,30 +146,22 @@ function AuthPage() {
     }
 
     try {
-      // First attempt with type: 'signup' (standard Supabase registration verification)
-      let { data, error } = await supabase.auth.verifyOtp({
+      // Strictly use signup verification
+      const { data, error } = await supabase.auth.verifyOtp({
         email: email.trim(),
         token,
         type: 'signup',
       });
 
-      // If signup type fails with type mismatch, fallback to type: 'email'
-      if (error && /invalid|type/i.test(error.message)) {
-        const fallback = await supabase.auth.verifyOtp({
-          email: email.trim(),
-          token,
-          type: 'email',
-        });
-        if (!fallback.error) {
-          data = fallback.data;
-          error = null;
-        }
-      }
-
       if (error) {
+        if (/already|confirmed/i.test(error.message)) {
+          toast.success('Your account is already verified.');
+          postAuthNavigate();
+          return;
+        }
         setErr(
           /expired|invalid/i.test(error.message)
-            ? 'That verification code is invalid or has expired. Please check your email or request a new one.'
+            ? 'That verification code is invalid or has expired. Please check your email or request a new code.'
             : error.message
         );
         return;
@@ -178,7 +170,7 @@ function AuthPage() {
       // Best effort profile name persistence
       if (data?.user && name.trim()) {
         try {
-          await supabase.from('profiles').update({ display_name: name.trim() }).eq('id', data.user.id);
+          await supabase.from('profiles').upsert({ id: data.user.id, display_name: name.trim() });
         } catch {
           // Non-blocking
         }

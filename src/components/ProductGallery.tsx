@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Layers, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { publicMediaUrl } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -37,7 +37,6 @@ type DisplayItem = {
   imagePath: string;
   price?: string | null;
   slug?: string;
-  badge: string;
 };
 
 export function ProductGallery({
@@ -64,11 +63,10 @@ export function ProductGallery({
       title: originalProduct.title,
       imagePath: primaryPath,
       price: originalProduct.price,
-      badge: 'Original Product',
     });
   }
 
-  validChildren.forEach((c, idx) => {
+  validChildren.forEach(c => {
     rotationItems.push({
       key: `child-${c.id}`,
       type: 'child',
@@ -77,7 +75,6 @@ export function ProductGallery({
       imagePath: c.primaryPath!,
       price: c.price,
       slug: c.slug,
-      badge: `Child Product #${idx + 1}`,
     });
   });
 
@@ -89,9 +86,8 @@ export function ProductGallery({
         key: `gal-${m.path}`,
         type: 'gallery',
         id: m.path,
-        title: m.caption || `${originalProduct.title} (View ${idx + 2})`,
+        title: m.caption || `${originalProduct.title} (${idx + 2})`,
         imagePath: m.path,
-        badge: 'Gallery View',
       });
     });
 
@@ -157,7 +153,7 @@ export function ProductGallery({
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
-      {/* Main image display with smooth transition */}
+      {/* Main hero image display with smooth transition */}
       <div className="relative aspect-square w-full overflow-hidden rounded-2xl border bg-card shadow-sm">
         <img
           key={currentItem.key}
@@ -165,21 +161,6 @@ export function ProductGallery({
           alt={currentItem.title}
           className="size-full object-cover transition-opacity duration-300 motion-reduce:transition-none"
         />
-
-        {/* Status / Category Badge */}
-        <div className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-background/85 px-3 py-1 text-xs font-bold backdrop-blur-md shadow-sm border border-border/50">
-          {currentItem.type === 'child' ? (
-            <Layers className="size-3.5 text-primary" />
-          ) : (
-            <Sparkles className="size-3.5 text-primary" />
-          )}
-          <span>{currentItem.badge}</span>
-          {currentItem.type === 'child' && (
-            <span className="truncate max-w-[140px] text-muted-foreground font-medium">
-              · {currentItem.title}
-            </span>
-          )}
-        </div>
 
         {/* Carousel Prev/Next Buttons */}
         {totalItems > 1 && (
@@ -211,7 +192,7 @@ export function ProductGallery({
                 key={item.key}
                 type="button"
                 onClick={() => selectItem(idx)}
-                aria-label={`Show ${item.badge}`}
+                aria-label={`Show image ${idx + 1}`}
                 className={cn(
                   'h-1.5 rounded-full transition-all',
                   idx === activeIndex
@@ -224,58 +205,38 @@ export function ProductGallery({
         )}
       </div>
 
-      {/* Two explicit thumbnail sections: Original Products & Child Products */}
+      {/* Two explicit thumbnail sections: Section 1 (Current listing views) & Section 2 (Child Products) */}
       <div className="space-y-3">
         {/* SECTION 1: Original Product Thumbnails */}
-        <div>
-          <div className="mb-1.5 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <Sparkles className="size-3 text-primary" /> Original Product
-            </span>
-            {currentItem.type === 'original' && (
-              <span className="text-[10px] text-primary lowercase font-normal">Active view</span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {rotationItems
-              .map((item, idx) => ({ item, idx }))
-              .filter(({ item }) => item.type === 'original' || item.type === 'gallery')
-              .map(({ item, idx }) => {
-                const isSelected = activeIndex === idx;
-                const thumbUrl = publicMediaUrl(item.imagePath);
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => selectItem(idx)}
-                    aria-label={`Select ${item.title}`}
-                    className={cn(
-                      'relative size-16 overflow-hidden rounded-xl border-2 transition-all',
-                      isSelected
-                        ? 'border-primary ring-2 ring-primary/30 scale-105'
-                        : 'border-border/80 opacity-70 hover:opacity-100 hover:border-primary/50'
-                    )}
-                  >
-                    <img src={thumbUrl ?? ''} alt="" className="size-full object-cover" />
-                  </button>
-                );
-              })}
-          </div>
+        <div className="flex flex-wrap gap-2">
+          {rotationItems
+            .map((item, idx) => ({ item, idx }))
+            .filter(({ item }) => item.type === 'original' || item.type === 'gallery')
+            .map(({ item, idx }) => {
+              const isSelected = activeIndex === idx;
+              const thumbUrl = publicMediaUrl(item.imagePath);
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => selectItem(idx)}
+                  aria-label={`Select ${item.title}`}
+                  className={cn(
+                    'relative size-16 overflow-hidden rounded-xl border-2 transition-all',
+                    isSelected
+                      ? 'border-primary ring-2 ring-primary/30 scale-105'
+                      : 'border-border/80 opacity-70 hover:opacity-100 hover:border-primary/50'
+                  )}
+                >
+                  <img src={thumbUrl ?? ''} alt="" className="size-full object-cover" />
+                </button>
+              );
+            })}
         </div>
 
-        {/* SECTION 2: Child Products Thumbnails (ONIKS 365 pattern) */}
+        {/* SECTION 2: Child Products Thumbnails */}
         {validChildren.length > 0 && (
           <div className="pt-2 border-t border-border/60">
-            <div className="mb-1.5 flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <Layers className="size-3 text-primary" /> Child Products ({validChildren.length})
-              </span>
-              <span className="text-[10px] font-normal lowercase text-muted-foreground">
-                Cycles automatically
-              </span>
-            </div>
-
             <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
               {rotationItems
                 .map((item, idx) => ({ item, idx }))
@@ -289,7 +250,7 @@ export function ProductGallery({
                       type="button"
                       onClick={() => selectItem(idx)}
                       title={item.title}
-                      aria-label={`Select child product ${item.title}`}
+                      aria-label={`Select ${item.title}`}
                       className={cn(
                         'group relative flex flex-col overflow-hidden rounded-xl border-2 p-0.5 transition-all text-left',
                         isSelected

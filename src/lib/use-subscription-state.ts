@@ -36,9 +36,9 @@ async function fetchSellerSubscriptionState(userId: string, sellerId: string) {
         .limit(1),
       supabase
         .from('payment_submissions')
-        .select('id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, proof_media_id, plans(name, code, target_mode), receiving_bank_accounts(*)')
+        .select('id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, processing_completed_at, proof_media_id, plans(name, code, target_mode), receiving_bank_accounts(*)')
         .eq('seller_id', sellerId)
-        .in('status', ['processing', 'pending'])
+        .in('status', ['processing', 'pending', 'awaiting_approval'])
         .order('created_at', { ascending: false })
         .limit(1),
     ]);

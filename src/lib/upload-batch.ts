@@ -19,6 +19,14 @@ export type FileUploadStatus = {
 
 export type UploadReporter = (file: File, status: FileUploadStatus) => void;
 
+export type BatchProgressInfo = {
+  total: number;
+  completed: number;
+  failed: number;
+  inProgress: number;
+  percent: number;
+};
+
 /** Selection identity only; retries in later batches remain possible. */
 export function selectionKey(file: File) {
   return JSON.stringify([file.name, file.size, file.type, file.lastModified]);
@@ -42,18 +50,38 @@ export function createSafePreview(file: File): string | null {
 /**
  * A failed file never discards successful uploads or prevents the remaining files.
  * Serializes files with per-file recovery as defined in application rules.
- * Supports optional bounded concurrency when explicitly configured.
+ * Supports configurable bounded concurrency, overall batch progress, and cancellation signal.
  */
 export async function runUploadBatch(
   files: File[],
   upload: (file: File, progress: (value: number) => void) => Promise<unknown>,
   report: UploadReporter,
   errorMessage: (error: unknown) => string,
-  options?: { concurrency?: number; signal?: AbortSignal }
+  options?: {
+    concurrency?: number;
+    signal?: AbortSignal;
+    onBatchProgress?: (info: BatchProgressInfo) => void;
+  }
 ): Promise<number> {
   const concurrency = options?.concurrency ?? 1;
+  const total = files.length;
   let successful = 0;
+  let failed = 0;
+  let inProgress = 0;
   let nextIndex = 0;
+
+  const updateBatch = () => {
+    if (!options?.onBatchProgress) return;
+    const completed = successful + failed;
+    const percent = total > 0 ? Math.round((completed / total) * 100) : 100;
+    options.onBatchProgress({
+      total,
+      completed: successful,
+      failed,
+      inProgress,
+      percent,
+    });
+  };
 
   async function worker() {
     while (nextIndex < files.length) {
@@ -64,16 +92,28 @@ export async function runUploadBatch(
 
       if (options?.signal?.aborted) {
         report(file, { state: 'error', message: 'Upload cancelled.' });
+        failed++;
+        updateBatch();
         break;
       }
 
+      inProgress++;
       report(file, { state: 'uploading', progress: 0 });
+      updateBatch();
+
       try {
-        await upload(file, progress => report(file, { state: 'uploading', progress }));
+        await upload(file, progress => {
+          report(file, { state: 'uploading', progress });
+        });
         successful++;
+        inProgress = Math.max(0, inProgress - 1);
         report(file, { state: 'uploaded' });
+        updateBatch();
       } catch (error) {
+        failed++;
+        inProgress = Math.max(0, inProgress - 1);
         report(file, { state: 'error', message: errorMessage(error) });
+        updateBatch();
       }
     }
   }
