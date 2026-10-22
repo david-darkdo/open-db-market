@@ -48,7 +48,11 @@ export function FileDropzone({ title, guidance, accept, multiple = false, disabl
     });
     setEntries(next);
     try { if (accepted.length) await onFiles(accepted, report); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not finish. Please try again.'); }
+    catch (failure) {
+      const message = failure instanceof Error ? failure.message : 'Could not finish. Please try again.';
+      setError(message);
+      setEntries(items => items.map(item => item.status.state === 'queued' || item.status.state === 'uploading' ? { ...item, status: { state: 'error', message } } : item));
+    }
     finally { locked.current = false; setWorking(false); }
   };
   const fileDrag = (event: DragEvent) => Array.from(event.dataTransfer.types).includes('Files');

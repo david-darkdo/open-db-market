@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FileDropzone } from '@/components/FileDropzone';
 import { runUploadBatch } from '@/lib/upload-batch';
@@ -6,7 +7,7 @@ import { validateUploadRequest } from '@/lib/media-policy';
 
 afterEach(cleanup);
 const photo = (name = 'photo.jpg', size = 1) => new File([new Uint8Array(size)], name, { type: 'image/jpeg', lastModified: 1 });
-const setup = (props: Partial<React.ComponentProps<typeof FileDropzone>> = {}) => render(<FileDropzone title="Product photos" guidance="JPG · 10 MB" accept="image/jpeg" multiple validate={file => validateUploadRequest('listing', file)} onFiles={vi.fn()} {...props} />);
+const setup = (props: Partial<ComponentProps<typeof FileDropzone>> = {}) => render(<FileDropzone title="Product photos" guidance="JPG · 10 MB" accept="image/jpeg" multiple validate={file => validateUploadRequest('listing', file)} onFiles={vi.fn()} {...props} />);
 const input = () => screen.getByLabelText('Product photos');
 const drop = (element: Element, files: File[], types = ['Files']) => fireEvent.drop(element, { dataTransfer: { files, types } });
 
@@ -78,7 +79,8 @@ describe('file selection and recovery', () => {
   it('reports an unexpected overall failure and unlocks for retry', async () => {
     setup({ onFiles: async () => { throw new Error('Reconnect and try again.'); } });
     fireEvent.change(input(), { target: { files: [photo()] } });
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Reconnect and try again.'));
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Reconnect and try again.');
     expect(screen.getByRole('button')).toBeEnabled();
   });
 
