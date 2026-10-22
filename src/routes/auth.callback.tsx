@@ -35,6 +35,20 @@ function AuthCallbackPage() {
           return;
         }
 
+        // Check if there is a token_hash in query params
+        const tokenHash = params.get('token_hash');
+        const type = params.get('type');
+        if (tokenHash && type) {
+          const { error: otpErr } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: type as any,
+          });
+          if (otpErr) throw otpErr;
+          toast.success('Account verified!');
+          navigate({ to: '/', search: { category: '' }, replace: true });
+          return;
+        }
+
         // If no active session or code, redirect to auth sign in
         navigate({ to: '/auth', replace: true });
       } catch (err: any) {

@@ -318,26 +318,22 @@ function SubscriptionPage() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className={`flex size-2.5 rounded-full ${processingSub.status === 'processing' && countdown > 0 ? 'bg-amber-500 animate-ping' : 'bg-amber-500'}`} />
+                <span className={`flex size-2.5 rounded-full ${countdown > 0 ? 'bg-amber-500 animate-ping' : 'bg-amber-500'}`} />
                 <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs font-bold uppercase text-amber-500">
-                  {processingSub.status === 'processing' && countdown > 0 ? 'Payment Processing' : 'Awaiting Administrative Approval'}
+                  Payment Processing
                 </span>
                 <span className="font-mono text-xs font-semibold text-muted-foreground">
                   Ref: {processingSub.reference}
                 </span>
               </div>
               <h2 className="font-display text-lg font-bold">
-                {processingSub.status === 'processing' && countdown > 0
-                  ? `Confirming Your ${processingSub.plans?.name ?? 'Plan'} Subscription`
-                  : 'Payment processing completed. Awaiting administrative approval.'}
+                Payment Processing
               </h2>
               <p className="text-xs text-muted-foreground">
-                {processingSub.status === 'processing' && countdown > 0
-                  ? 'We are processing your manual bank transfer submission. Payment verification period is in progress.'
-                  : 'Your payment verification countdown has finished. An authorized administrator will review your transfer proof and activate your showroom plan shortly.'}
+                Your payment is being processed. Please wait while we complete the process.
               </p>
             </div>
-            {processingSub.status === 'processing' && countdown > 0 ? (
+            {countdown > 0 ? (
               <div className="flex flex-col items-start rounded-xl border bg-card p-3 sm:items-end">
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Clock className="size-4 text-amber-500" />
@@ -349,8 +345,8 @@ function SubscriptionPage() {
               </div>
             ) : (
               <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-card px-4 py-3 text-xs font-medium text-amber-600">
-                <Clock className="size-5 shrink-0 text-amber-500" />
-                <span>Pending Admin Review</span>
+                <Clock className="size-5 shrink-0 text-amber-500 animate-pulse" />
+                <span>Processing in progress</span>
               </div>
             )}
           </div>
@@ -767,7 +763,7 @@ function SubscriptionPage() {
                 <div>
                   <h2 className="font-display text-2xl font-extrabold">Payment Processing</h2>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    We are confirming your payment. Your subscription will be activated automatically once payment is verified.
+                    Your payment is being processed. Please wait while we complete the process.
                   </p>
                 </div>
 
@@ -789,13 +785,13 @@ function SubscriptionPage() {
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Current Status:</span>
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-500">
-                      Processing
+                      Payment Processing
                     </span>
                   </div>
                   <div className="flex justify-between border-t pt-2">
-                    <span className="text-muted-foreground">Auto-Activation Countdown:</span>
+                    <span className="text-muted-foreground">Processing timer:</span>
                     <span className="font-mono font-bold text-amber-500">
-                      {countdown > 0 ? `${Math.floor(countdown / 60)}m ${countdown % 60}s` : 'Activating…'}
+                      {countdown > 0 ? `${Math.floor(countdown / 60)}m ${countdown % 60}s` : 'Processing…'}
                     </span>
                   </div>
                 </div>

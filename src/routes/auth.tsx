@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate, Navigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff, CheckCircle2, RotateCw } from 'lucide-react';
+import { Eye, EyeOff, CheckCircle2, RotateCw, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
@@ -29,7 +29,7 @@ function AuthPage() {
     }
   };
 
-  const [mode, setMode] = useState<'in' | 'up' | 'code'>('in');
+  const [mode, setMode] = useState<'in' | 'up' | 'confirm_sent' | 'code'>('in');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -108,10 +108,10 @@ function AuthPage() {
         });
         if (error) throw error;
 
-        // If email confirmation is required, transition to 6-digit OTP entry
+        // If email confirmation is required, show clean confirmation message
         if (!data.session) {
-          setMode('code');
-          setInfo(`A 6-digit verification code has been sent to ${email}.`);
+          setMode('confirm_sent');
+          setInfo('Please check your email and click the confirmation link to verify your account.');
           setResendCooldown(60);
           return;
         }
@@ -126,8 +126,8 @@ function AuthPage() {
         });
         if (error) {
           if (/confirm/i.test(error.message)) {
-            setMode('code');
-            setInfo('Your email is not verified yet. Enter the 6-digit code sent to your email, or request a new code.');
+            setMode('confirm_sent');
+            setInfo('Your email is not verified yet. Please check your email and click the confirmation link to verify your account.');
             setResendCooldown(30);
             return;
           }
@@ -219,16 +219,17 @@ function AuthPage() {
         if (fb.error) throw error;
       }
 
-      setInfo(`A fresh 6-digit verification code was sent to ${email}.`);
+      setInfo(`A new confirmation email has been sent to ${email}.`);
+      toast.success('Confirmation email sent! Please check your inbox.');
       setResendCooldown(60);
     } catch (err: any) {
-      setErr(err?.message || 'Could not resend code. Please try again later.');
+      setErr(err?.message || 'Could not resend confirmation email. Please try again later.');
     } finally {
       setBusy(false);
     }
   }
 
-  if (user && mode !== 'code') {
+  if (user && mode !== 'code' && mode !== 'confirm_sent') {
     return <Navigate to={postAuthTarget as any} search={postAuthTarget === '/' ? { category: '' } : undefined} replace />;
   }
 
@@ -240,15 +241,67 @@ function AuthPage() {
       </div>
 
       <h1 className="text-3xl font-bold tracking-tight">
-        {mode === 'in' ? 'Welcome back.' : mode === 'up' ? 'Create your account.' : 'Verify your email.'}
+        {mode === 'in' ? 'Welcome back.' : mode === 'up' ? 'Create your account.' : mode === 'confirm_sent' ? 'Check your email.' : 'Verify your email.'}
       </h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        {mode === 'code'
+        {mode === 'confirm_sent'
+          ? 'Please check your email and click the confirmation link to verify your account.'
+          : mode === 'code'
           ? 'Enter the 6-digit numerical code sent to your email to verify your account.'
           : 'Browse freely as a guest. An account lets you open a seller showroom, manage listings, and save items.'}
       </p>
 
-      {mode === 'code' ? (
+      {mode === 'confirm_sent' ? (
+        <div className="mt-8 space-y-6">
+          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-6 text-center space-y-4">
+            <div className="mx-auto grid size-16 place-items-center rounded-full bg-primary/10 text-primary">
+              <Mail className="size-8" />
+            </div>
+            <div>
+              <h2 className="font-display text-xl font-bold text-foreground">Confirm your registration</h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Please check your email and click the confirmation link to verify your account.
+              </p>
+              {email && (
+                <p className="mt-2 font-mono text-xs font-semibold text-primary break-all">
+                  {email}
+                </p>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground border-t border-border/50 pt-3">
+              Once you click the link in your email, your account will be activated and you will be signed in automatically.
+            </p>
+          </div>
+
+          {err && <p role="alert" className="text-sm font-medium text-destructive text-center">{err}</p>}
+
+          <div className="space-y-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || resendCooldown > 0}
+              className="w-full h-11 text-sm font-semibold"
+              onClick={() => void resend()}
+            >
+              <RotateCw className={`size-4 mr-2 ${busy ? 'animate-spin' : ''}`} />
+              {resendCooldown > 0 ? `Resend email in ${resendCooldown}s` : 'Resend confirmation email'}
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                setMode('in');
+                setErr('');
+                setInfo('');
+              }}
+            >
+              Back to sign in
+            </Button>
+          </div>
+        </div>
+      ) : mode === 'code' ? (
         <form onSubmit={verify} className="mt-8 space-y-5">
           {info && (
             <div role="status" className="flex items-start gap-2.5 rounded-lg border border-primary/20 bg-primary/5 p-3.5 text-sm text-foreground">

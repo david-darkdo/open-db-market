@@ -65,9 +65,9 @@ export function SiteHeader() {
             </span>
           </Link>
           <div className="flex items-center gap-1">
-            <Link to="/settings" aria-label="Settings" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
-              <Settings className="size-5" />
-            </Link>
+            <button type="button" aria-label="Notifications" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
+              <Bell className="size-5" />
+            </button>
             <button type="button" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
               <Menu className="size-6" />
             </button>
@@ -149,6 +149,7 @@ export function SiteHeader() {
 export function BottomNav() {
   const { user } = useAuth();
   const { data: cartCount } = useCartCount(user?.id);
+  const { data: seller } = useMySeller(user?.id);
   const item = 'flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold text-ink-muted [&.active]:text-primary';
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-ink-border bg-ink pb-[env(safe-area-inset-bottom)]">
@@ -161,7 +162,11 @@ export function BottomNav() {
       <Link to="/cart" className={item} aria-label={cartCount ? `Cart, ${cartCount} items` : 'Cart'}>
         <span className="relative"><ShoppingCart className="size-5" />{!!cartCount && <span className="absolute -right-2 -top-1.5 grid min size-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 text-[9px] font-bold text-primary-foreground">{cartCount}</span>}</span>Cart
       </Link>
-      <Link to="/profile" className={item}><UserRound className="size-5" />Profile</Link>
+      {seller?.store?.slug ? (
+        <Link to="/s/$slug" params={{ slug: seller.store.slug }} className={item}><UserRound className="size-5" />Profile</Link>
+      ) : (
+        <Link to="/sell" className={item}><UserRound className="size-5" />Profile</Link>
+      )}
     </nav>
   );
 }
