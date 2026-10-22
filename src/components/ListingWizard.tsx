@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ArrowLeft, ArrowRight, Check, ImagePlus, Star } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Star } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { parseDbError } from '@/lib/db-errors';
 import { formatMoney } from '@/lib/format';
-import { signedUrls, uploadListingPhoto, validateImage, type MySeller, type ProductMediaRole } from '@/lib/seller';
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, signedUrls, uploadListingPhoto, validateImage, type MySeller, type ProductMediaRole } from '@/lib/seller';
+import { FileDropzone } from '@/components/FileDropzone';
+import { runUploadBatch, type UploadReporter } from '@/lib/upload-batch';
 import { applicableAttributes, attributeError, attributeValueColumns, validFamily } from '@/lib/catalogue';
 import { LocationSelector, locationNames, useLocationReference, type LocationValue } from '@/components/LocationSelector';
 import type { Database } from '@/integrations/supabase/types';
@@ -30,7 +32,8 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   const [location, setLocation] = useState<LocationValue>({ country: listing?.location_country ?? seller.store?.country_code ?? seller.country_code, region: (listing as any)?.location_region_id ?? seller.store?.region_id ?? seller.region_id ?? '', city: listing?.location_city_id ?? seller.store?.city_id ?? '' });
   const [address, setAddress] = useState(listing?.address_line ?? ''); const [origin, setOrigin] = useState(listing?.origin_country ?? '');
   const [values, setValues] = useState<Record<string, string>>({}); const [errs, setErrs] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [progress, setProgress] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState('');
+  const uploadLock = useRef(false);
   const [role, setRole] = useState<ProductMediaRole>('gallery');
   const [current, setCurrent] = useState<Listing | null>(listing);
   const ref = useLocationReference();
@@ -118,18 +121,23 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   };
   const move = (i: number, d: -1 | 1) => { const a = media[i], b = media[i + d]; if (!a || !b) return; void mediaAction(() => [supabase.from('listing_media').update({ position: b.position === a.position ? a.position + d : b.position }).eq('id', a.id), supabase.from('listing_media').update({ position: a.position }).eq('id', b.id)]); };
 
-  const upload = async (files: FileList | null) => {
-    if (!files?.length || !current) return; setBusy(true); setError('');
+  const upload = async (files: File[], report: UploadReporter) => {
+    if (!files.length || !current || busy || uploadLock.current) return;
+    uploadLock.current = true; setBusy(true); setError(''); setMessage('');
     try {
       let pos = media.length; let hasPrimary = media.some(m => m.role === 'primary');
-      for (const file of Array.from(files)) {
-        const bad = validateImage(file); if (bad) throw new Error(`${file.name}: ${bad}`);
+      const successful = await runUploadBatch(files, async (file, onProgress) => {
+        const bad = validateImage(file); if (bad) throw new Error(bad);
         const r: ProductMediaRole = !hasPrimary && role !== 'installation' ? 'primary' : role;
-        await uploadListingPhoto({ sellerId: seller.id, listingId: current.id, file, role: r, position: pos++, onProgress: setProgress });
+        await uploadListingPhoto({ sellerId: seller.id, listingId: current.id, file, role: r, position: pos, onProgress });
+        pos++;
         if (r === 'primary') hasPrimary = true;
+      }, report, x => parseDbError(x).message);
+      if (successful) {
+        await qc.invalidateQueries({ predicate: q => ['editor-media', 'showroom', 'showroom-listings', 'public-feed', 'public-search', 'public-product', 'seller-subscription-state'].includes(String(q.queryKey[0])) });
+        setMessage(`${successful} photo${successful === 1 ? '' : 's'} uploaded.`);
       }
-      await qc.invalidateQueries({ queryKey: mediaKey }); setMessage('Photos uploaded');
-    } catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); setProgress(null); }
+    } catch (x) { setError(parseDbError(x).message); } finally { uploadLock.current = false; setBusy(false); }
   };
 
   const catName = tax?.categories.find(c => c.id === category)?.name; const subName = tax?.subs.find(s => s.id === sub)?.name; const famName = families.find(f => f.id === family)?.name;
@@ -137,10 +145,10 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   const names = locationNames(ref.data, location);
 
   return <div className="mt-6 max-w-3xl">
-    <Button variant="ghost" onClick={onBack}><ArrowLeft className="size-4" />All products</Button>
+    <Button variant="ghost" disabled={busy} onClick={onBack}><ArrowLeft className="size-4" />All products</Button>
     <h2 className="my-4 text-2xl font-bold">{listing ? 'Edit product' : 'New product'}{current && <span className="ml-2 align-middle text-xs font-semibold uppercase text-muted-foreground">{current.status}</span>}</h2>
     <ol className="mb-6 flex gap-1 overflow-x-auto pb-1" aria-label="Steps">
-      {STEPS.map((s, i) => <li key={s}><button type="button" disabled={i > 3 && !current} aria-current={i === step ? 'step' : undefined} onClick={() => { if (i <= step || current) setStep(i); }} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${i === step ? 'bg-primary text-primary-foreground' : i < step ? 'bg-secondary text-foreground' : 'bg-card text-muted-foreground'} disabled:opacity-50`}>{i + 1}. {s}</button></li>)}
+      {STEPS.map((s, i) => <li key={s}><button type="button" disabled={busy || (i > 3 && !current)} aria-current={i === step ? 'step' : undefined} onClick={() => { if (i <= step || current) setStep(i); }} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${i === step ? 'bg-primary text-primary-foreground' : i < step ? 'bg-secondary text-foreground' : 'bg-card text-muted-foreground'} disabled:opacity-50`}>{i + 1}. {s}</button></li>)}
     </ol>
 
     {step === 0 && <section className="space-y-4">
@@ -193,11 +201,10 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
         </div>
         <Button size="sm" variant="ghost" className="w-full text-xs" disabled={busy} onClick={() => void mediaAction(() => [supabase.from('listing_media').delete().eq('id', m.id)])}>Remove</Button>
       </div>)}</div>
-      <div className="flex flex-wrap items-end gap-3">
-        <div><Label htmlFor="w-role">Photo type</Label><select id="w-role" className={selectClass} value={role} onChange={e => setRole(e.target.value as ProductMediaRole)}><option value="gallery">Product photo</option><option value="installation">Installation photo</option></select></div>
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"><ImagePlus className="size-4" />Add photos<input type="file" multiple className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e => { void upload(e.target.files); e.target.value = ''; }} /></label>
+      <div className="space-y-4">
+        <div className="max-w-xs"><Label htmlFor="w-role">Photo type</Label><select id="w-role" disabled={busy} className={selectClass} value={role} onChange={e => setRole(e.target.value as ProductMediaRole)}><option value="gallery">Product photo</option><option value="installation">Installation photo</option></select></div>
+        <FileDropzone title={role === 'installation' ? 'Drop installation photos here' : 'Drop product photos here'} guidance={`JPG, PNG or WebP · up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB per photo`} accept={IMAGE_TYPES.join(',')} multiple disabled={busy} validate={validateImage} onFiles={upload} />
       </div>
-      {progress !== null && <progress aria-label="Photo upload progress" value={progress} max={100} className="mt-3 w-full" />}
     </section>}
 
     {step === 5 && current && <section aria-label="Listing preview" className="grid gap-5 sm:grid-cols-2">

@@ -29,3 +29,4 @@
 - Plan limits live in plan_entitlements (allowed keys are a DB check constraint) and are enforced by triggers via seller_entitlement(); never hardcode limits in UI.
 - Drawer and subscription cards use useSubscriptionState's account-scoped cache and resolveActiveSubscription; only a currently valid subscription row proves activation, so legacy plan references and receipts cannot display ACTIVE.
 - Recommendations (recommend_listings) are a separate discovery signal and exclude the same-seller+same-family related set.
+- FileDropzone owns selection validation and local drag events; upload-batch serializes files with per-file recovery while each flow retains its existing upload helper, roles, query refresh and database guards.
