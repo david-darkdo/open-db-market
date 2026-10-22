@@ -18,6 +18,7 @@
 - Spec 2: email code verification screen, 4-step seller onboarding (identity/mode/niche/profile), image editor (crop/zoom/rotate/flip) for avatar/cover, guided 6-step product upload with inline errors, photo reorder/primary, structured locations with device-location nearest city (NG/CN/GH/KE/US/GB reference cities), showroom category/subcategory filters with incremental loading, seller identity on cards, fixed All Products/All Services belts, search Load more
 
 ## Open
+- Drag-and-drop uploads: reusable accessible target for product, service and showroom media; preserve helpers, editing and safeguards; test failure recovery and interactions.
 - Verification code inside the email requires a custom email domain (auth email template must include the code)
 - Service listing studio (service providers can onboard but not yet create services)
 - Second-account follow/like uniqueness and isolation certification — requires a separate approved test identity
