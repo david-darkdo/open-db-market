@@ -20,6 +20,17 @@ export const SUPPORTED_IMAGE_MIMES = [
   'image/heif',
   'image/heic-sequence',
   'image/heif-sequence',
+  'image/jxl',
+  'image/jp2',
+  'image/jpx',
+  'image/jpm',
+  'image/jxr',
+  'image/vnd.ms-photo',
+  'image/svg+xml',
+  'image/x-tga',
+  'image/tga',
+  'image/vnd.adobe.photoshop',
+  'image/x-photoshop',
 ] as const;
 
 export const SUPPORTED_IMAGE_EXTENSIONS = [
@@ -27,6 +38,7 @@ export const SUPPORTED_IMAGE_EXTENSIONS = [
   'jpeg',
   'jfif',
   'jfi',
+  'jpe',
   'png',
   'webp',
   'gif',
@@ -36,6 +48,16 @@ export const SUPPORTED_IMAGE_EXTENSIONS = [
   'avif',
   'heic',
   'heif',
+  'hif',
+  'jxl',
+  'jp2',
+  'j2k',
+  'jxr',
+  'wdp',
+  'hdp',
+  'svg',
+  'tga',
+  'psd',
 ] as const;
 
 export const SUPPORTED_VIDEO_MIMES = [
@@ -55,6 +77,7 @@ export const EXTENSION_TO_IMAGE_MIME: Record<string, string> = {
   jpeg: 'image/jpeg',
   jfif: 'image/jpeg',
   jfi: 'image/jpeg',
+  jpe: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',
   gif: 'image/gif',
@@ -64,10 +87,22 @@ export const EXTENSION_TO_IMAGE_MIME: Record<string, string> = {
   avif: 'image/avif',
   heic: 'image/heic',
   heif: 'image/heif',
+  hif: 'image/heif',
+  jxl: 'image/jxl',
+  jp2: 'image/jp2',
+  j2k: 'image/jp2',
+  jxr: 'image/jxr',
+  wdp: 'image/jxr',
+  hdp: 'image/jxr',
+  svg: 'image/svg+xml',
+  tga: 'image/x-tga',
+  psd: 'image/vnd.adobe.photoshop',
 };
 
 /** HTML accept string matching both MIME types and extensions for cross-browser & OS file pickers */
-export const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/tiff,image/avif,image/heic,image/heif,.jpg,.jpeg,.jfif,.jfi,.png,.webp,.gif,.bmp,.tiff,.tif,.avif,.heic,.heif';
+export const IMAGE_ACCEPT =
+  'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/tiff,image/avif,image/heic,image/heif,image/jxl,image/jp2,image/jxr,image/svg+xml,' +
+  '.jpg,.jpeg,.jfif,.jfi,.jpe,.png,.webp,.gif,.bmp,.tiff,.tif,.avif,.heic,.heif,.hif,.jxl,.jp2,.j2k,.jxr,.wdp,.hdp,.svg,.tga,.psd';
 export const SERVICE_MEDIA_ACCEPT = `${IMAGE_ACCEPT},video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov`;
 
 export const PHOTO_FORMATS_ERROR = 'Use a JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, or HEIC photo.';
@@ -93,14 +128,16 @@ export function resolveMediaMime(file: { type?: string; name?: string }): string
   const name = file.name || '';
   const ext = name.includes('.') ? name.split('.').pop()!.trim().toLowerCase() : '';
 
-  if (rawType && (SUPPORTED_IMAGE_MIMES as readonly string[]).includes(rawType as any)) {
+  if (rawType && rawType !== 'application/octet-stream' && (SUPPORTED_IMAGE_MIMES as readonly string[]).includes(rawType as any)) {
     if (rawType === 'image/pjpeg' || rawType === 'image/jfif') return 'image/jpeg';
     if (rawType === 'image/x-ms-bmp') return 'image/bmp';
     if (rawType === 'image/x-tiff') return 'image/tiff';
+    if (rawType === 'image/x-tga') return 'image/x-tga';
+    if (rawType === 'image/vnd.adobe.photoshop' || rawType === 'image/x-photoshop') return 'image/vnd.adobe.photoshop';
     return rawType;
   }
 
-  if (rawType && (SUPPORTED_VIDEO_MIMES as readonly string[]).includes(rawType as any)) {
+  if (rawType && rawType !== 'application/octet-stream' && (SUPPORTED_VIDEO_MIMES as readonly string[]).includes(rawType as any)) {
     return rawType;
   }
 
@@ -111,50 +148,137 @@ export function resolveMediaMime(file: { type?: string; name?: string }): string
     return ext === 'mov' ? 'video/quicktime' : `video/${ext}`;
   }
 
-  return rawType || null;
+  return rawType && rawType !== 'application/octet-stream' ? rawType : null;
 }
 
 /** Binary header (magic bytes) validation to detect corrupt files or binaries disguised as images */
 export function validateImageMagicBytes(bytes: Uint8Array): boolean {
-  if (!bytes || bytes.length < 4) return false;
-  // JPEG / JFIF
+  if (!bytes || bytes.length < 2) return false;
+
+  // JPEG XL (ISO/IEC 18181)
+  // 1. Naked codestream (FF 0A)
+  if (bytes[0] === 0xff && bytes[1] === 0x0a) return true;
+  // 2. Boxed JPEG XL container signature (00 00 00 0C 4A 58 4C 20 0D 0A 87 0A)
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x00 && bytes[3] === 0x0c &&
+    bytes[4] === 0x4a && bytes[5] === 0x58 && bytes[6] === 0x4c && bytes[7] === 0x20 &&
+    bytes[8] === 0x0d && bytes[9] === 0x0a && bytes[10] === 0x87 && bytes[11] === 0x0a
+  ) {
+    return true;
+  }
+
+  if (bytes.length < 4) return false;
+
+  // JPEG / JFIF / JPE (FF D8 FF)
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;
+
   // PNG
-  if (bytes.length >= 8 &&
-      bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
-      bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) {
     return true;
   }
-  // GIF
-  if (bytes.length >= 6 &&
-      bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 &&
-      (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) {
+
+  // GIF (GIF87a or GIF89a)
+  if (
+    bytes.length >= 6 &&
+    bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61
+  ) {
     return true;
   }
-  // BMP
+
+  // BMP ('BM')
   if (bytes[0] === 0x42 && bytes[1] === 0x4d) return true;
+
   // TIFF (little-endian II or big-endian MM)
-  if ((bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0x00) ||
-      (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0x00 && bytes[3] === 0x2a)) {
+  if (
+    (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0x00) ||
+    (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0x00 && bytes[3] === 0x2a)
+  ) {
     return true;
   }
+
   // WebP: RIFF at 0..3, WEBP at 8..11
-  if (bytes.length >= 12 &&
-      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
-      bytes[8] === 0x57 && bytes[9] === 0x42 && bytes[10] === 0x45 && bytes[11] === 0x50) {
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x42 && bytes[10] === 0x45 && bytes[11] === 0x50
+  ) {
     return true;
   }
+
+  // JPEG 2000
+  // Boxed JP2: 00 00 00 0C 6A 50 20 20 0D 0A 87 0A
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x00 && bytes[3] === 0x0c &&
+    bytes[4] === 0x6a && bytes[5] === 0x50 && bytes[6] === 0x20 && bytes[7] === 0x20 &&
+    bytes[8] === 0x0d && bytes[9] === 0x0a && bytes[10] === 0x87 && bytes[11] === 0x0a
+  ) {
+    return true;
+  }
+  // Codestream J2K: FF 4F FF 51
+  if (bytes[0] === 0xff && bytes[1] === 0x4f && bytes[2] === 0xff && bytes[3] === 0x51) return true;
+
+  // JPEG XR (HD Photo: II BC)
+  if (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0xbc) return true;
+
+  // Photoshop PSD ('8BPS')
+  if (bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x50 && bytes[3] === 0x53) return true;
+
   // AVIF / HEIC / HEIF (ISOBMFF with ftyp box)
-  if (bytes.length >= 12 &&
-      bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70
+  ) {
     const str = Array.from(bytes.slice(8, Math.min(bytes.length, 64)))
       .map(b => String.fromCharCode(b))
       .join('')
       .toLowerCase();
     const isAvif = str.includes('avif') || str.includes('avis');
-    const isHeic = str.includes('heic') || str.includes('heix') || str.includes('hevc') || str.includes('hevx') || str.includes('mif1') || str.includes('msf1');
+    const isHeic =
+      str.includes('heic') ||
+      str.includes('heix') ||
+      str.includes('hevc') ||
+      str.includes('hevx') ||
+      str.includes('mif1') ||
+      str.includes('msf1');
     if (isAvif || isHeic) return true;
   }
+
+  // SVG (Sanitized vector XML)
+  const headerStr = Array.from(bytes.slice(0, Math.min(bytes.length, 128)))
+    .map(b => String.fromCharCode(b))
+    .join('')
+    .trimStart()
+    .toLowerCase();
+  if (headerStr.startsWith('<?xml') || headerStr.startsWith('<svg') || headerStr.includes('<svg')) {
+    // Sanitization check: reject embedded scripts, foreign objects, and active event handlers
+    const fullSample = Array.from(bytes.slice(0, Math.min(bytes.length, 4096)))
+      .map(b => String.fromCharCode(b))
+      .join('')
+      .toLowerCase();
+    if (
+      fullSample.includes('<script') ||
+      fullSample.includes('javascript:') ||
+      fullSample.includes('onload=') ||
+      fullSample.includes('onerror=') ||
+      fullSample.includes('<foreignobject')
+    ) {
+      return false; // Potentially unsafe SVG rejected
+    }
+    return true;
+  }
+
+  // TGA: Byte 1 is colormap (0 or 1), Byte 2 is image type (1, 2, 3, 9, 10, 11)
+  if (bytes.length >= 18 && (bytes[1] === 0 || bytes[1] === 1) && [1, 2, 3, 9, 10, 11].includes(bytes[2])) {
+    return true;
+  }
+
   return false;
 }
 

@@ -7,9 +7,10 @@ import { getListingFn } from '@/lib/public.functions';
 import { toggleSavedFn } from '@/lib/cart.functions';
 import { useCartMembership } from '@/lib/cart';
 import { pageHead } from '@/lib/seo';
-import { priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
+import { priceLabel, whatsappLink } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
+import { ProductGallery } from '@/components/ProductGallery';
 import { ProductLike } from '@/components/ProductLike';
 import { useMySeller } from '@/lib/seller';
 import { useAuth } from '@/lib/auth';
@@ -38,12 +39,26 @@ function Product() {
     <main className="mx-auto max-w-6xl px-4 pb-24 pt-6">
       <div className="grid gap-8 md:grid-cols-2">
         <div>
-          {primary && <img src={publicMediaUrl(primary.path) ?? ''} alt={l.title} className="aspect-square w-full rounded-xl border object-cover" />}
-          <div className="mt-3 grid grid-cols-4 gap-2">
-            {data.media.filter(m => m.role !== 'primary').map(m => (
-              <img key={m.path} src={publicMediaUrl(m.path) ?? ''} alt={m.caption ?? m.role} className="aspect-square rounded-lg border object-cover" />
-            ))}
-          </div>
+          <ProductGallery
+            originalProduct={{
+              id: l.id,
+              title: l.title,
+              price: priceLabel(l),
+              primaryPath: primary?.path,
+              galleryMedia: data.media.map(m => ({
+                path: m.path,
+                role: m.role,
+                caption: m.caption,
+              })),
+            }}
+            childProducts={data.related.map(r => ({
+              id: r.id,
+              slug: r.slug,
+              title: r.title,
+              price: priceLabel(r),
+              primaryPath: r.primary_path,
+            }))}
+          />
         </div>
         <div>
           <h1 className="font-display text-2xl font-extrabold md:text-3xl">{l.title}</h1>

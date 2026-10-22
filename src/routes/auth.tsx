@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate, Navigate } from '@tanstack/react-router';
-import { useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Eye, EyeOff, CheckCircle2, RotateCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
@@ -28,129 +28,399 @@ function AuthPage() {
       navigate({ to: postAuthTarget as any, replace: true });
     }
   };
+
   const [mode, setMode] = useState<'in' | 'up' | 'code'>('in');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [info, setInfo] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // 60-second cooldown timer for resend OTP
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const interval = setInterval(() => {
+      setResendCooldown(prev => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [resendCooldown]);
+
+  // Check URL hash/search for verification tokens on mount
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) {
+        postAuthNavigate();
+      }
+    });
+  }, []);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const password = String(f.get('password') ?? '');
-    const confirm = String(f.get('confirmPassword') ?? '');
-    if (mode === 'up' && password !== confirm) {
-      setErr('Passwords do not match. Please verify both passwords.');
-      return;
+    setErr('');
+    setInfo('');
+
+    if (mode === 'up') {
+      const trimmedName = name.trim();
+      if (!trimmedName || trimmedName.length < 2) {
+        setErr('Please provide your full name (at least 2 characters).');
+        return;
+      }
+      if (password.length < 8) {
+        setErr('Password must be at least 8 characters long.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErr('Passwords do not match. Please verify both passwords.');
+        return;
+      }
     }
-    setErr(''); setInfo(''); setBusy(true);
+
+    setBusy(true);
     try {
       if (mode === 'up') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + '/', data: { display_name: String(f.get('name') ?? '') } } });
+        const callbackUrl = `${window.location.origin}/auth/callback`;
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            emailRedirectTo: callbackUrl,
+            data: {
+              display_name: name.trim(),
+              full_name: name.trim(),
+            },
+          },
+        });
         if (error) throw error;
-        if (!data.session) { setMode('code'); setInfo(`We sent a verification code to ${email}.`); return; }
-        toast.success('Account created');
+
+        // If email confirmation is required, transition to 6-digit OTP entry
+        if (!data.session) {
+          setMode('code');
+          setInfo(`A 6-digit verification code has been sent to ${email}.`);
+          setResendCooldown(60);
+          return;
+        }
+
+        toast.success('Account created successfully');
         postAuthNavigate();
         return;
       } else {
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) { if (/confirm/i.test(error.message)) { setMode('code'); setInfo('Your email is not verified yet. Enter the code we sent, or request a new one.'); return; } throw error; }
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (error) {
+          if (/confirm/i.test(error.message)) {
+            setMode('code');
+            setInfo('Your email is not verified yet. Enter the 6-digit code sent to your email, or request a new code.');
+            setResendCooldown(30);
+            return;
+          }
+          throw error;
+        }
       }
-      toast.success('Signed in');
+      toast.success('Signed in successfully');
       postAuthNavigate();
-    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+    } catch (x: any) {
+      setErr(x?.message || 'Authentication failed. Please try again.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function verify(e: React.FormEvent) {
-    e.preventDefault(); setErr(''); setBusy(true);
-    const { data, error } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: 'email' });
-    setBusy(false);
-    if (error) { setErr(/expired|invalid/i.test(error.message) ? 'That code is invalid or has expired. Request a new one.' : error.message); return; }
-    toast.success('Email verified');
-    navigate({ to: '/', search: { category: '' }, replace: true });
+    e.preventDefault();
+    setErr('');
+    setBusy(true);
+
+    const token = code.trim();
+    if (!token || token.length < 6) {
+      setErr('Please enter the full 6-digit verification code.');
+      setBusy(false);
+      return;
+    }
+
+    try {
+      // First attempt with type: 'signup' (standard Supabase registration verification)
+      let { data, error } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token,
+        type: 'signup',
+      });
+
+      // If signup type fails with type mismatch, fallback to type: 'email'
+      if (error && /invalid|type/i.test(error.message)) {
+        const fallback = await supabase.auth.verifyOtp({
+          email: email.trim(),
+          token,
+          type: 'email',
+        });
+        if (!fallback.error) {
+          data = fallback.data;
+          error = null;
+        }
+      }
+
+      if (error) {
+        setErr(
+          /expired|invalid/i.test(error.message)
+            ? 'That verification code is invalid or has expired. Please check your email or request a new one.'
+            : error.message
+        );
+        return;
+      }
+
+      // Best effort profile name persistence
+      if (data?.user && name.trim()) {
+        try {
+          await supabase.from('profiles').update({ display_name: name.trim() }).eq('id', data.user.id);
+        } catch {
+          // Non-blocking
+        }
+      }
+
+      toast.success('Email verified successfully!');
+      postAuthNavigate();
+    } catch (x: any) {
+      setErr(x?.message || 'Verification failed. Please try again.');
+    } finally {
+      setBusy(false);
+    }
   }
+
   async function resend() {
-    setErr(''); setInfo(''); setBusy(true);
-    const { error } = await supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: window.location.origin + '/' } });
-    setBusy(false);
-    if (error) setErr(error.message); else setInfo(`A new code was sent to ${email}.`);
+    if (resendCooldown > 0 || busy || !email) return;
+    setErr('');
+    setInfo('');
+    setBusy(true);
+
+    try {
+      const callbackUrl = `${window.location.origin}/auth/callback`;
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: callbackUrl },
+      });
+
+      if (error) {
+        // Fallback to email_change if signup type is not active
+        const fb = await supabase.auth.resend({
+          type: 'email_change',
+          email: email.trim(),
+          options: { emailRedirectTo: callbackUrl },
+        });
+        if (fb.error) throw error;
+      }
+
+      setInfo(`A fresh 6-digit verification code was sent to ${email}.`);
+      setResendCooldown(60);
+    } catch (err: any) {
+      setErr(err?.message || 'Could not resend code. Please try again later.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  if (user && mode !== 'code') return <Navigate to={postAuthTarget as any} search={postAuthTarget === '/' ? { category: '' } : undefined} replace />;
+  if (user && mode !== 'code') {
+    return <Navigate to={postAuthTarget as any} search={postAuthTarget === '/' ? { category: '' } : undefined} replace />;
+  }
 
-  return <main className="mx-auto min-h-[70vh] max-w-md px-5 py-14">
-    <div className="mb-4 flex items-center gap-2.5">
-      <img src="/logo.png" alt="Zitro Market logo" width={40} height={40} className="size-10 shrink-0 object-contain" />
-      <span className="text-xs font-bold uppercase tracking-wider text-primary">Zitro Market Account</span>
-    </div>
-    <h1 className="text-3xl font-bold">{mode === 'in' ? 'Welcome back.' : mode === 'up' ? 'Create your account.' : 'Verify your email.'}</h1>
-    <p className="mt-2 text-sm text-muted-foreground">{mode === 'code' ? 'Enter the 6-digit code from your email to continue.' : 'Browse freely as a guest. An account lets you open a seller showroom.'}</p>
-    {mode === 'code' ? <form onSubmit={verify} className="mt-8 space-y-4">
-      {info && <p role="status" className="rounded-md border bg-card p-3 text-sm">{info}</p>}
-      <div><Label htmlFor="code">Verification code</Label><Input id="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" maxLength={10} required value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} className="text-center text-2xl tracking-[0.5em]" /></div>
-      {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
-      <Button type="submit" className="w-full" disabled={busy || code.length < 6}>{busy ? 'Checking…' : 'Verify and continue'}</Button>
-      <div className="flex justify-between text-sm"><button type="button" className="text-primary underline-offset-4 hover:underline" disabled={busy} onClick={() => void resend()}>Send a new code</button><button type="button" className="text-muted-foreground underline-offset-4 hover:underline" onClick={() => { setMode('in'); setErr(''); setInfo(''); }}>Back to sign in</button></div>
-    </form> :
-    <form onSubmit={submit} className="mt-8 space-y-4">
-      {mode === 'up' && <div><Label htmlFor="name">Your name</Label><Input id="name" name="name" required minLength={2} autoComplete="name" /></div>}
-      <div><Label htmlFor="email">Email</Label><Input id="email" name="email" type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value.trim())} /></div>
-      <div>
-        <Label htmlFor="password">Password</Label>
-        <div className="relative">
-          <Input
-            id="password"
-            name="password"
-            type={showPassword ? 'text' : 'password'}
-            required
-            minLength={8}
-            autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-            className="pr-10"
-          />
-          <button
-            type="button"
-            aria-label={showPassword ? 'Hide password' : 'Show password'}
-            onClick={() => setShowPassword(p => !p)}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-          >
-            {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-          </button>
-        </div>
+  return (
+    <main className="mx-auto min-h-[70vh] max-w-md px-5 py-14">
+      <div className="mb-4 flex items-center gap-2.5">
+        <img src="/logo.png" alt="Zitro Market logo" width={40} height={40} className="size-10 shrink-0 object-contain" />
+        <span className="text-xs font-bold uppercase tracking-wider text-primary">Zitro Market Account</span>
       </div>
-      {mode === 'up' && (
-        <div>
-          <Label htmlFor="confirm-password">Confirm Password</Label>
-          <div className="relative">
+
+      <h1 className="text-3xl font-bold tracking-tight">
+        {mode === 'in' ? 'Welcome back.' : mode === 'up' ? 'Create your account.' : 'Verify your email.'}
+      </h1>
+      <p className="mt-2 text-sm text-muted-foreground">
+        {mode === 'code'
+          ? 'Enter the 6-digit numerical code sent to your email to verify your account.'
+          : 'Browse freely as a guest. An account lets you open a seller showroom, manage listings, and save items.'}
+      </p>
+
+      {mode === 'code' ? (
+        <form onSubmit={verify} className="mt-8 space-y-5">
+          {info && (
+            <div role="status" className="flex items-start gap-2.5 rounded-lg border border-primary/20 bg-primary/5 p-3.5 text-sm text-foreground">
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
+              <span>{info}</span>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="code" className="text-sm font-semibold">6-Digit Verification Code</Label>
             <Input
-              id="confirm-password"
-              name="confirmPassword"
-              type={showConfirmPassword ? 'text' : 'password'}
+              id="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6,10}"
+              maxLength={8}
               required
-              minLength={8}
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={e => setConfirmPassword(e.target.value)}
-              className="pr-10"
+              autoFocus
+              placeholder="123456"
+              value={code}
+              onChange={e => setCode(e.target.value.replace(/\D/g, ''))}
+              className="text-center font-mono text-2xl tracking-[0.5em] h-12"
             />
+            <p className="text-xs text-muted-foreground">
+              Check your inbox or spam folder for an email from Zitro Market.
+            </p>
+          </div>
+
+          {err && <p role="alert" className="text-sm font-medium text-destructive">{err}</p>}
+
+          <Button type="submit" className="w-full h-11 text-base font-semibold" disabled={busy || code.length < 6}>
+            {busy ? 'Verifying code…' : 'Verify and continue'}
+          </Button>
+
+          <div className="flex items-center justify-between text-sm pt-2">
             <button
               type="button"
-              aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-              onClick={() => setShowConfirmPassword(p => !p)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              disabled={busy || resendCooldown > 0}
+              className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50 disabled:no-underline"
+              onClick={() => void resend()}
             >
-              {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              <RotateCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} />
+              {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : 'Resend code'}
+            </button>
+            <button
+              type="button"
+              className="text-muted-foreground underline-offset-4 hover:underline hover:text-foreground"
+              onClick={() => {
+                setMode('in');
+                setErr('');
+                setInfo('');
+              }}
+            >
+              Back to sign in
             </button>
           </div>
-        </div>
+        </form>
+      ) : (
+        <form onSubmit={submit} className="mt-8 space-y-4">
+          {mode === 'up' && (
+            <div>
+              <Label htmlFor="name">Full Name</Label>
+              <Input
+                id="name"
+                name="name"
+                required
+                minLength={2}
+                autoComplete="name"
+                value={name}
+                onChange={e => setName(e.target.value)}
+                placeholder="Jane Doe"
+              />
+            </div>
+          )}
+
+          <div>
+            <Label htmlFor="email">Email</Label>
+            <Input
+              id="email"
+              name="email"
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={e => setEmail(e.target.value.trim())}
+              placeholder="you@example.com"
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="password">Password</Label>
+            <div className="relative">
+              <Input
+                id="password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="pr-10"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword(p => !p)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+          </div>
+
+          {mode === 'up' && (
+            <div>
+              <Label htmlFor="confirm-password">Confirm Password</Label>
+              <div className="relative">
+                <Input
+                  id="confirm-password"
+                  name="confirmPassword"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  onClick={() => setShowConfirmPassword(p => !p)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {err && <p role="alert" className="text-sm font-medium text-destructive">{err}</p>}
+
+          <Button type="submit" className="w-full h-11 text-base font-semibold" disabled={busy}>
+            {busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'}
+          </Button>
+
+          <button
+            type="button"
+            className="w-full text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            onClick={() => {
+              setMode(mode === 'in' ? 'up' : 'in');
+              setErr('');
+            }}
+          >
+            {mode === 'in' ? 'New to Zitro Market? Create an account' : 'Already have an account? Sign in'}
+          </button>
+
+          {mode === 'in' && email && (
+            <button
+              type="button"
+              className="w-full text-center text-xs text-primary hover:underline"
+              onClick={() => {
+                setMode('code');
+                setInfo('Enter the 6-digit code from your verification email, or request a new code.');
+              }}
+            >
+              I have a verification code
+            </button>
+          )}
+        </form>
       )}
-      {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
-      <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'}</Button>
-      <button type="button" className="w-full text-sm text-muted-foreground underline underline-offset-4" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setErr(''); }}>{mode === 'in' ? 'New here? Create an account' : 'Have an account? Sign in'}</button>
-      {mode === 'in' && email && <button type="button" className="w-full text-sm text-primary" onClick={() => { setMode('code'); setInfo('Enter the code from your verification email, or request a new one.'); }}>I have a verification code</button>}
-    </form>}
-  </main>;
+    </main>
+  );
 }

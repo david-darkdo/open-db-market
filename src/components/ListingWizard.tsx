@@ -204,7 +204,7 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
       </div>)}</div>
       <div className="space-y-4">
         <div className="max-w-xs"><Label htmlFor="w-role">Photo type</Label><select id="w-role" disabled={busy} className={selectClass} value={role} onChange={e => setRole(e.target.value as ProductMediaRole)}><option value="gallery">Product photo</option><option value="installation">Installation photo</option></select></div>
-        <FileDropzone title={role === 'installation' ? 'Drop installation photos here' : 'Drop product photos here'} guidance="JPG, JFIF, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC · up to 10MB per photo" accept={IMAGE_ACCEPT} multiple disabled={busy} validate={validateImage} onFiles={upload} />
+        <FileDropzone title={role === 'installation' ? 'Drop installation photos here' : 'Drop product photos here'} guidance="JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, JXL · up to 10MB per photo" accept={IMAGE_ACCEPT} multiple disabled={busy} validate={validateImage} onFiles={upload} />
       </div>
     </section>}
 

@@ -55,7 +55,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
   }}>
     <h2 className="font-bold">Edit showroom profile</h2>
     <div className="grid gap-3 sm:grid-cols-2">
-      {(['avatar', 'cover'] as const).map(role => <FileDropzone key={role} title={`Drop a ${SPECS[role].label.toLowerCase()} here`} guidance={`JPG, JFIF, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC · up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB · one photo`} accept={IMAGE_ACCEPT} disabled={busy || editing !== null} validate={validateImage} onFiles={(files, report) => {
+      {(['avatar', 'cover'] as const).map(role => <FileDropzone key={role} title={`Drop a ${SPECS[role].label.toLowerCase()} here`} guidance={`JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, JXL · up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB · one photo`} accept={IMAGE_ACCEPT} disabled={busy || editing !== null} validate={validateImage} onFiles={(files, report) => {
         const file = files[0]; if (!file || editingLock.current) return;
         editingLock.current = true;
         setError(''); report(file, { state: 'selected' }); setEditing({ role, file });

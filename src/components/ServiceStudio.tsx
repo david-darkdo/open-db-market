@@ -551,7 +551,7 @@ function ServiceWizard({
           {/* Upload Area */}
           <FileDropzone
             title="Drop portfolio photos or videos here"
-            guidance={`JPG, JFIF, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC · ${MEDIA_LIMITS.image.maxBytes / 1024 / 1024} MB per photo. MP4, WebM, MOV · ${MEDIA_LIMITS.video.maxBytes / 1024 / 1024} MB per video · up to ${MEDIA_LIMITS.video.maxSeconds} seconds.`}
+            guidance={`JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, JXL · ${MEDIA_LIMITS.image.maxBytes / 1024 / 1024} MB per photo. MP4, WebM, MOV · ${MEDIA_LIMITS.video.maxBytes / 1024 / 1024} MB per video · up to ${MEDIA_LIMITS.video.maxSeconds} seconds.`}
             accept={SERVICE_MEDIA_ACCEPT}
             multiple disabled={busy} validate={file => validateUploadRequest('service', file)} onFiles={handleUploadMedia}
           />
