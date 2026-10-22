@@ -3,29 +3,8 @@ import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-// Mock auth
-const mockAuth = vi.fn();
-vi.mock('@/lib/auth', () => ({
-  useAuth: () => mockAuth(),
-}));
-
-// Mock seller
-const mockSeller = vi.fn();
-vi.mock('@/lib/seller', () => ({
-  useMySeller: () => mockSeller(),
-  uploadMedia: vi.fn(),
-}));
-
-// Mock router
-vi.mock('@tanstack/react-router', () => ({
-  createFileRoute: () => (config: any) => config,
-  Link: ({ children, ...props }: any) => <a {...props}>{children}</a>,
-  useNavigate: () => vi.fn(),
-}));
-
-// Mock server fns
-vi.mock('@/lib/subscription.functions', () => ({
-  getAvailablePlansFn: vi.fn().mockResolvedValue([
+const { mockPlans, mockAccounts } = vi.hoisted(() => ({
+  mockPlans: [
     {
       id: 'plan-1',
       name: 'Starter Merchant',
@@ -46,8 +25,8 @@ vi.mock('@/lib/subscription.functions', () => ({
       plan_entitlements: [{ key: 'max_active_listings', int_value: 150 }],
       benefits: ['Benefit 2'],
     },
-  ]),
-  getReceivingAccountsFn: vi.fn().mockResolvedValue([
+  ],
+  mockAccounts: [
     {
       id: 'acc-1',
       bank_name: 'Zenith Bank',
@@ -56,7 +35,40 @@ vi.mock('@/lib/subscription.functions', () => ({
       currency_code: 'NGN',
       instructions: 'Pay here',
     },
-  ]),
+  ],
+}));
+
+// Mock auth
+const mockAuth = vi.fn();
+vi.mock('@/lib/auth', () => ({
+  useAuth: () => mockAuth(),
+}));
+
+// Mock seller
+const mockSeller = vi.fn();
+vi.mock('@/lib/seller', () => ({
+  useMySeller: () => mockSeller(),
+  uploadMedia: vi.fn(),
+}));
+
+// Mock only Link and useNavigate, keeping createFileRoute intact
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, any>>();
+  return {
+    ...actual,
+    Link: React.forwardRef<HTMLAnchorElement, any>(({ children, to, ...props }, ref) => (
+      <a ref={ref} href={typeof to === 'string' ? to : '#'} {...props}>
+        {children}
+      </a>
+    )),
+    useNavigate: () => vi.fn(),
+  };
+});
+
+// Mock server fns
+vi.mock('@/lib/subscription.functions', () => ({
+  getAvailablePlansFn: vi.fn().mockResolvedValue(mockPlans),
+  getReceivingAccountsFn: vi.fn().mockResolvedValue(mockAccounts),
   createPaymentSubmissionFn: vi.fn(),
 }));
 
@@ -68,7 +80,7 @@ vi.mock('@/lib/use-subscription-state', () => ({
 
 // Import the Route / Component
 import { Route } from '../routes/subscription';
-const SubscriptionPage = (Route as any).component;
+const SubscriptionPage = (Route as any).options?.component ?? (Route as any).component;
 
 describe('SubscriptionPage rendering', () => {
   let queryClient: QueryClient;

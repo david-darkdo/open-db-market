@@ -27,7 +27,6 @@ async function fetchAvailablePlans(mode: 'product' | 'service') {
     console.warn('[subscription] getAvailablePlansFn fallback to client:', err);
   }
 
-  // Client Supabase fallback (works seamlessly on client and SSR)
   try {
     const { data, error } = await supabase
       .from('plans')
@@ -40,7 +39,7 @@ async function fetchAvailablePlans(mode: 'product' | 'service') {
       console.error('[subscription] failed to fetch plans:', error);
       return [];
     }
-    return data ?? [];
+    return Array.isArray(data) ? data : [];
   } catch {
     return [];
   }
@@ -54,7 +53,6 @@ async function fetchReceivingAccounts() {
     console.warn('[subscription] getReceivingAccountsFn fallback to client:', err);
   }
 
-  // Client Supabase fallback
   try {
     const { data, error } = await supabase
       .from('receiving_bank_accounts')
@@ -67,7 +65,7 @@ async function fetchReceivingAccounts() {
       console.error('[subscription] failed to fetch receiving accounts:', error);
       return [];
     }
-    return data ?? [];
+    return Array.isArray(data) ? data : [];
   } catch {
     return [];
   }

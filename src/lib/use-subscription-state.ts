@@ -9,9 +9,10 @@ async function fetchSellerSubscriptionState(userId: string, sellerId: string) {
     const res = await getSellerSubscriptionStateFn({ data: sellerId ? { sellerId } : undefined });
     if (res && typeof res === 'object') return res;
   } catch (serverFnErr) {
-    console.warn('[subscription] serverFn fallback to direct client query:', serverFnErr);
+    console.warn('[subscription] serverFn fallback:', serverFnErr);
   }
 
+  // Resilient direct client query fallback
   if (typeof supabase?.from !== 'function') {
     return null;
   }
@@ -65,15 +66,8 @@ async function fetchSellerSubscriptionState(userId: string, sellerId: string) {
       processingSubmission: subs?.[0] ?? null,
     };
   } catch (clientErr) {
-    console.error('[subscription] client fallback query error:', clientErr);
-    return {
-      authenticated: true,
-      seller: null,
-      activeSubscription: null,
-      activePlanId: null,
-      activePlan: null,
-      processingSubmission: null,
-    };
+    console.warn('[subscription] client query fallback:', clientErr);
+    return null;
   }
 }
 
@@ -91,12 +85,16 @@ export function useSubscriptionState(userId: string | undefined, sellerId: strin
 
   useEffect(() => {
     if (!userId || !sellerId) return;
-    const channel = supabase.channel(`subscription-display:${userId}:${sellerId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'seller_subscriptions', filter: `seller_id=eq.${sellerId}` }, () => {
-        void qc.invalidateQueries({ queryKey: ['seller-subscription-state', userId, sellerId] });
-      })
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    try {
+      const channel = supabase.channel(`subscription-display:${userId}:${sellerId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'seller_subscriptions', filter: `seller_id=eq.${sellerId}` }, () => {
+          void qc.invalidateQueries({ queryKey: ['seller-subscription-state', userId, sellerId] });
+        })
+        .subscribe();
+      return () => { void supabase.removeChannel(channel); };
+    } catch {
+      return undefined;
+    }
   }, [qc, userId, sellerId]);
 
   const active = resolveActiveSubscription(query.data, userId ? sellerId : undefined);
