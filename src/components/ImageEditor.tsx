@@ -6,7 +6,12 @@ import { Label } from '@/components/ui/label';
 
 /** Renders the cropped/rotated/flipped region to a new image file at the target output size. */
 export async function renderEdited(src: string, area: Area, rotation: number, flipH: boolean, flipV: boolean, outWidth: number, type = 'image/jpeg'): Promise<Blob> {
-  const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  const img = await new Promise<HTMLImageElement>((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => rej(new Error('Browser could not render this image for cropping. You can upload the original photo directly.'));
+    i.src = src;
+  });
   const rad = (rotation * Math.PI) / 180;
   const bw = Math.abs(Math.cos(rad) * img.width) + Math.abs(Math.sin(rad) * img.height);
   const bh = Math.abs(Math.sin(rad) * img.width) + Math.abs(Math.cos(rad) * img.height);
@@ -59,7 +64,12 @@ export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, o
           <span className="text-xs text-muted-foreground">Preview</span>
           {preview && <img src={preview} alt="Edited preview" className={`border ${round ? 'size-20 rounded-full' : 'h-20 w-auto rounded-md'}`} style={round ? undefined : { aspectRatio: String(aspect) }} />}
         </div>
-        {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
+        {err && (
+          <div className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3">
+            <p role="alert" className="text-sm text-destructive">{err}</p>
+            <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => onConfirm(file)}>Upload original directly</Button>
+          </div>
+        )}
         <div className="flex gap-2"><Button type="button" disabled={busy || !area} onClick={() => void confirm()}>{busy ? 'Saving…' : 'Save photo'}</Button><Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button></div>
       </div>
     </div>

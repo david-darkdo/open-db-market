@@ -8,7 +8,7 @@ import { LocationSelector, type LocationValue } from '@/components/LocationSelec
 import { ImageEditor } from '@/components/ImageEditor';
 import { supabase } from '@/integrations/supabase/client';
 import { normalizeInternationalPhone } from '@/lib/format';
-import { uploadMedia, validateImage } from '@/lib/seller';
+import { uploadMedia, validateImage, IMAGE_ACCEPT } from '@/lib/seller';
 import { parseDbError } from '@/lib/db-errors';
 
 const SPECS = { avatar: { label: 'Profile photo', aspect: 1, round: true, out: 800 }, cover: { label: 'Cover photo', aspect: 3, round: false, out: 1800 } } as const;
@@ -18,6 +18,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [progress, setProgress] = useState<number | null>(null);
   const [location, setLocation] = useState<LocationValue | null>(null);
   const [editing, setEditing] = useState<{ role: 'avatar' | 'cover'; file: File } | null>(null);
+  const [dragRole, setDragRole] = useState<'avatar' | 'cover' | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const { data, isLoading } = useQuery({ queryKey: ['owner-profile', sellerId], queryFn: async () => {
     const [store, seller] = await Promise.all([supabase.from('storefronts').select('display_name,bio,country_code,region_id,city_id,address_line,city:cities(region_id)').eq('seller_id', sellerId).single(), supabase.from('sellers').select('whatsapp_e164,niche:niches(name)').eq('id', sellerId).single()]);
@@ -49,11 +50,52 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
     } catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); }
   }}>
     <h2 className="font-bold">Edit showroom profile</h2>
-    <div className="flex flex-wrap gap-3">
-      {(['avatar', 'cover'] as const).map(role => <label key={role} className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-semibold hover:bg-secondary">
-        <Camera className="size-4 text-primary" />Upload {SPECS[role].label.toLowerCase()}
-        <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; const bad = validateImage(file); if (bad) { setError(bad); return; } setError(''); setEditing({ role, file }); }} />
-      </label>)}
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap gap-3">
+        {(['avatar', 'cover'] as const).map(role => (
+          <label
+            key={role}
+            onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragRole(role); }}
+            onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setDragRole(role); }}
+            onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); if (dragRole === role) setDragRole(null); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDragRole(null);
+              const file = e.dataTransfer?.files?.[0];
+              if (!file) return;
+              const bad = validateImage(file);
+              if (bad) { setError(bad); return; }
+              setError('');
+              setEditing({ role, file });
+            }}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm font-semibold transition-colors ${
+              dragRole === role ? 'border-primary bg-primary/10' : 'hover:bg-secondary'
+            }`}
+          >
+            <Camera className="size-4 text-primary" />
+            Upload {SPECS[role].label.toLowerCase()}
+            <input
+              type="file"
+              className="sr-only"
+              accept={IMAGE_ACCEPT}
+              disabled={busy}
+              onChange={e => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const bad = validateImage(file);
+                if (bad) { setError(bad); return; }
+                setError('');
+                setEditing({ role, file });
+              }}
+            />
+          </label>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Drag and drop or browse photos. Supports JPG, JFIF, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC (up to 10MB)
+      </p>
     </div>
     {editing && <ImageEditor file={editing.file} aspect={SPECS[editing.role].aspect} round={SPECS[editing.role].round} outWidth={SPECS[editing.role].out} busy={busy} onCancel={() => setEditing(null)} onConfirm={f => void savePhoto(editing.role, f)} />}
     {progress !== null && <progress aria-label="Photo upload progress" value={progress} max={100} className="w-full" />}

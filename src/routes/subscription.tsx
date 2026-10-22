@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building, Check, CheckCircle2, Clock, Copy, CreditCard, Sparkles, Store, UploadCloud, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { useMySeller, uploadMedia } from '@/lib/seller';
+import { useMySeller, uploadMedia, IMAGE_ACCEPT } from '@/lib/seller';
 import { Button } from '@/components/ui/button';
 import { formatMoney } from '@/lib/format';
 import { pageHead } from '@/lib/seo';
@@ -132,6 +132,7 @@ function SubscriptionPage() {
   const [submitting, setSubmitting] = useState(false);
   const [activeSubmission, setActiveSubmission] = useState<any | null>(null);
   const [countdown, setCountdown] = useState<number>(120);
+  const [isDraggingReceipt, setIsDraggingReceipt] = useState(false);
 
   // 1. Fetch Subscription State
   const { data: subState, refetch: refetchState, activeSubscription: activeSub, activePlan, activePlanId, isPending: subscriptionLoading, error: subscriptionError } = useSubscriptionState(user?.id, seller?.id);
@@ -234,8 +235,7 @@ function SubscriptionPage() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const processReceiptFile = async (file: File) => {
     if (!file) return;
 
     setUploading(true);
@@ -257,6 +257,12 @@ function SubscriptionPage() {
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) void processReceiptFile(file);
+    e.target.value = '';
   };
 
   const handleSubmitPayment = async () => {
@@ -693,13 +699,27 @@ function SubscriptionPage() {
                     </Button>
                   </div>
                 ) : (
-                  <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-primary/40 bg-secondary/20 p-8 text-center cursor-pointer hover:bg-secondary/40 transition-colors">
+                  <label
+                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDraggingReceipt(true); }}
+                    onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setIsDraggingReceipt(true); }}
+                    onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setIsDraggingReceipt(false); }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setIsDraggingReceipt(false);
+                      const file = e.dataTransfer?.files?.[0];
+                      if (file) void processReceiptFile(file);
+                    }}
+                    className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center cursor-pointer transition-colors ${
+                      isDraggingReceipt ? 'border-primary bg-primary/15' : 'border-primary/40 bg-secondary/20 hover:bg-secondary/40'
+                    }`}
+                  >
                     <UploadCloud className="size-10 text-primary mb-2" />
-                    <span className="text-sm font-bold">Click to select receipt screenshot</span>
-                    <span className="text-xs text-muted-foreground mt-1">PNG, JPG, or WEBP up to 10MB</span>
+                    <span className="text-sm font-bold">Drag and drop or click to select receipt screenshot</span>
+                    <span className="text-xs text-muted-foreground mt-1">Supports JPG, JFIF, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC up to 10MB</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept={IMAGE_ACCEPT}
                       className="hidden"
                       onChange={handleFileUpload}
                       disabled={uploading}

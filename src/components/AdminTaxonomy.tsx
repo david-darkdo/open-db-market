@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { parseDbError } from '@/lib/db-errors';
 import { publicMediaUrl } from '@/lib/format';
-import { uploadMedia } from '@/lib/seller';
+import { uploadMedia, IMAGE_ACCEPT } from '@/lib/seller';
 import { slugify } from '@/lib/seller';
 import { ATTR_TYPES, ATTR_TYPE_LABELS } from '@/lib/catalogue';
 
@@ -161,7 +161,7 @@ function CategoriesPanel({ data, refresh }: { data: TaxData; refresh: () => void
       <Panel title="Create category" onSubmit={run} busy={busy} error={error} message={message} submitLabel="Create category">
         <div><Label htmlFor="niche_id">Niche</Label><select id="niche_id" name="niche_id" required className={selectClass}><option value="">Select niche</option>{data.niches.map(n => <option key={n.id} value={n.id}>{n.name} ({n.mode})</option>)}</select></div>
         <div><Label htmlFor="name">Name</Label><Input id="name" name="name" required /></div>
-        <div><Label htmlFor="new-category-image">Category photo (optional)</Label><Input id="new-category-image" name="image" type="file" accept="image/jpeg,image/png,image/webp" /></div>
+        <div><Label htmlFor="new-category-image">Category photo (optional)</Label><Input id="new-category-image" name="image" type="file" accept={IMAGE_ACCEPT} /></div>
       </Panel>
       <EditableRows table="categories" rows={data.categories} data={data} refresh={refresh} />
     </>
@@ -277,14 +277,14 @@ function EditableRows({ table,rows,data,refresh }: { table:EditableTable; rows:a
  {(table==='categories' || table==='attribute_definitions') && (() => {
    const currentRow = rows.find(r => r.id === selected.id) ?? selected;
    const previewUrl = publicMediaUrl(currentRow.media?.storage_path, 'thumb');
-   return <div className="space-y-2 rounded-lg border bg-card/50 p-3">
+   return <div onDragOver={e => { e.preventDefault(); e.stopPropagation(); }} onDrop={async e => { e.preventDefault(); e.stopPropagation(); const file = e.dataTransfer?.files?.[0]; if (!file) return; setBusy(true); setError(''); try { const up = await uploadMedia({ target: { kind: table === 'categories' ? 'category' : 'attribute', id: selected.id }, file }); setSelected((prev: any) => prev ? { ...prev, image_media_id: up.mediaId, media: { storage_path: up.storagePath } } : prev); refresh(); } catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); } }} className="space-y-2 rounded-lg border bg-card/50 p-3">
      <Label htmlFor="catalogue-image">{table === 'categories' ? 'Category circular photo' : 'Attribute image'}</Label>
      <div className="flex flex-wrap items-center gap-3">
        <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-primary/40 bg-secondary text-xs font-semibold text-muted-foreground">
          {previewUrl ? <img src={previewUrl} alt={currentRow.name ?? currentRow.label} className="h-full w-full object-cover" /> : 'None'}
        </span>
        <div className="flex flex-1 flex-wrap items-center gap-2">
-         <Input id="catalogue-image" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} className="max-w-xs" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;setBusy(true);setError('');try {const up = await uploadMedia({target:{kind:table==='categories'?'category':'attribute',id:selected.id},file});setSelected((prev: any) => prev ? { ...prev, image_media_id: up.mediaId, media: { storage_path: up.storagePath } } : prev);refresh();}catch(x){setError(parseDbError(x).message);}finally{setBusy(false);e.target.value='';}}} />
+         <Input id="catalogue-image" type="file" accept={IMAGE_ACCEPT} disabled={busy} className="max-w-xs" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;setBusy(true);setError('');try {const up = await uploadMedia({target:{kind:table==='categories'?'category':'attribute',id:selected.id},file});setSelected((prev: any) => prev ? { ...prev, image_media_id: up.mediaId, media: { storage_path: up.storagePath } } : prev);refresh();}catch(x){setError(parseDbError(x).message);}finally{setBusy(false);e.target.value='';}}} />
          {currentRow.image_media_id && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={async () => { await update(selected.id, { image_media_id: null }); setSelected((prev: any) => prev ? { ...prev, image_media_id: null, media: null } : prev); }}>Remove photo</Button>}
        </div>
      </div>

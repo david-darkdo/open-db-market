@@ -25,7 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatMoney, publicMediaUrl } from '@/lib/format';
-import { uploadMedia, type MySeller, slugify } from '@/lib/seller';
+import { uploadMedia, type MySeller, slugify, SERVICE_MEDIA_ACCEPT } from '@/lib/seller';
 import { parseDbError } from '@/lib/db-errors';
 
 type ServiceRow = {
@@ -223,6 +223,7 @@ function ServiceWizard({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   // Fetch categories in seller's niche
   const { data: categories = [] } = useQuery({
@@ -377,9 +378,8 @@ function ServiceWizard({
   };
 
   // Media Upload handler
-  const handleUploadMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files?.length) return;
+  const processFiles = async (files: FileList | File[] | null) => {
+    if (!files || !('length' in files) || files.length === 0) return;
 
     let targetService = current;
     if (!targetService) {
@@ -409,6 +409,11 @@ function ServiceWizard({
       setBusy(false);
       setUploadProgress(null);
     }
+  };
+
+  const handleUploadMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    await processFiles(e.target.files);
+    e.target.value = '';
   };
 
   // Delete Media Item
@@ -695,16 +700,31 @@ function ServiceWizard({
           </div>
 
           {/* Upload Area */}
-          <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary/40 bg-secondary/20 p-8 text-center cursor-pointer transition-colors hover:bg-secondary/40">
+          <label
+            onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(true); }}
+            onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(true); }}
+            onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(false); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragging(false);
+              if (e.dataTransfer?.files?.length) {
+                void processFiles(e.dataTransfer.files);
+              }
+            }}
+            className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer transition-colors ${
+              isDragging ? 'border-primary bg-primary/15' : 'border-primary/40 bg-secondary/20 hover:bg-secondary/40'
+            }`}
+          >
             <UploadCloud className="size-10 text-primary mb-2" />
-            <span className="text-sm font-bold">Click to upload photos or videos</span>
+            <span className="text-sm font-bold">Drag and drop or click to upload photos or videos</span>
             <span className="text-xs text-muted-foreground mt-1">
-              JPG, PNG, WebP photos (up to 10MB) or MP4, WebM videos (up to 100MB)
+              Supports JPG, JFIF, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC photos (up to 10MB) or MP4, WebM, MOV videos (up to 100MB)
             </span>
             <input
               type="file"
               multiple
-              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+              accept={SERVICE_MEDIA_ACCEPT}
               className="hidden"
               onChange={handleUploadMedia}
               disabled={busy}

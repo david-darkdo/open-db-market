@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { parseDbError } from '@/lib/db-errors';
 import { formatMoney } from '@/lib/format';
-import { signedUrls, uploadListingPhoto, validateImage, type MySeller, type ProductMediaRole } from '@/lib/seller';
+import { IMAGE_ACCEPT, signedUrls, uploadListingPhoto, validateImage, type MySeller, type ProductMediaRole } from '@/lib/seller';
 import { applicableAttributes, attributeError, attributeValueColumns, validFamily } from '@/lib/catalogue';
 import { LocationSelector, locationNames, useLocationReference, type LocationValue } from '@/components/LocationSelector';
 import type { Database } from '@/integrations/supabase/types';
@@ -32,6 +32,7 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   const [values, setValues] = useState<Record<string, string>>({}); const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [progress, setProgress] = useState<number | null>(null);
   const [role, setRole] = useState<ProductMediaRole>('gallery');
+  const [isDragging, setIsDragging] = useState(false);
   const [current, setCurrent] = useState<Listing | null>(listing);
   const ref = useLocationReference();
 
@@ -118,8 +119,8 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   };
   const move = (i: number, d: -1 | 1) => { const a = media[i], b = media[i + d]; if (!a || !b) return; void mediaAction(() => [supabase.from('listing_media').update({ position: b.position === a.position ? a.position + d : b.position }).eq('id', a.id), supabase.from('listing_media').update({ position: a.position }).eq('id', b.id)]); };
 
-  const upload = async (files: FileList | null) => {
-    if (!files?.length || !current) return; setBusy(true); setError('');
+  const upload = async (files: FileList | File[] | null) => {
+    if (!files?.length || !current) return; setBusy(true); setError(''); setMessage('');
     try {
       let pos = media.length; let hasPrimary = media.some(m => m.role === 'primary');
       for (const file of Array.from(files)) {
@@ -194,8 +195,45 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
         <Button size="sm" variant="ghost" className="w-full text-xs" disabled={busy} onClick={() => void mediaAction(() => [supabase.from('listing_media').delete().eq('id', m.id)])}>Remove</Button>
       </div>)}</div>
       <div className="flex flex-wrap items-end gap-3">
-        <div><Label htmlFor="w-role">Photo type</Label><select id="w-role" className={selectClass} value={role} onChange={e => setRole(e.target.value as ProductMediaRole)}><option value="gallery">Product photo</option><option value="installation">Installation photo</option></select></div>
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"><ImagePlus className="size-4" />Add photos<input type="file" multiple className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e => { void upload(e.target.files); e.target.value = ''; }} /></label>
+        <div><Label htmlFor="w-role">Upload role</Label><select id="w-role" className={selectClass} value={role} onChange={e => setRole(e.target.value as ProductMediaRole)}><option value="gallery">Product photo</option><option value="installation">Installation photo</option></select></div>
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"><ImagePlus className="size-4" />Add photos<input type="file" multiple className="sr-only" accept={IMAGE_ACCEPT} disabled={busy} onChange={e => { void upload(e.target.files); e.target.value = ''; }} /></label>
+      </div>
+      <div
+        onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(true); }}
+        onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(true); }}
+        onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(false); }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsDragging(false);
+          if (e.dataTransfer?.files?.length) {
+            void upload(e.dataTransfer.files);
+          }
+        }}
+        className={`mt-4 flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
+          isDragging ? 'border-primary bg-primary/10' : 'border-border/80 bg-card/60 hover:bg-secondary/20'
+        }`}
+      >
+        <ImagePlus className="size-8 text-primary mb-2" />
+        <p className="text-sm font-bold">Drag & drop product photos here, or browse files</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Supports JPG, JFIF, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC (up to 10MB each)
+        </p>
+        <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-md bg-secondary px-3 py-1.5 text-xs font-semibold hover:bg-secondary/80">
+          <ImagePlus className="size-3.5 text-primary" />
+          Choose Photos
+          <input
+            type="file"
+            multiple
+            className="sr-only"
+            accept={IMAGE_ACCEPT}
+            disabled={busy}
+            onChange={(e) => {
+              void upload(e.target.files);
+              e.target.value = '';
+            }}
+          />
+        </label>
       </div>
       {progress !== null && <progress aria-label="Photo upload progress" value={progress} max={100} className="mt-3 w-full" />}
     </section>}
