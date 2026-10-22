@@ -51,13 +51,23 @@ function AuthPage() {
     return () => clearInterval(interval);
   }, [resendCooldown]);
 
-  // Check URL hash/search for verification tokens on mount
+  // Check URL hash/search for verification tokens on mount and listen for real-time auth events
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) {
         postAuthNavigate();
       }
     });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session && (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'TOKEN_REFRESHED')) {
+        postAuthNavigate();
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {

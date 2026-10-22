@@ -146,8 +146,23 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   const names = locationNames(ref.data, location);
 
   return <div className="mt-6 max-w-3xl">
-    <Button variant="ghost" disabled={busy} onClick={onBack}><ArrowLeft className="size-4" />All products</Button>
-    <h2 className="my-4 text-2xl font-bold">{listing ? 'Edit product' : 'New product'}{current && <span className="ml-2 align-middle text-xs font-semibold uppercase text-muted-foreground">{current.status}</span>}</h2>
+
+    <div className="mb-4">
+      <div className="flex items-center justify-between">
+        <h1 className="font-display text-xl font-black tracking-wider uppercase text-foreground">
+          {listing ? 'EDIT PRODUCT' : 'NEW PRODUCTS'}
+          {current && <span className="ml-2 align-middle text-xs font-semibold uppercase text-muted-foreground">{current.status}</span>}
+        </h1>
+        {onBack && (
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onBack} className="text-xs text-muted-foreground hover:text-foreground">
+            Cancel
+          </Button>
+        )}
+      </div>
+      <p className="mt-1 text-sm font-semibold text-primary">
+        Step {step + 1} of {STEPS.length}: {STEPS[step]}
+      </p>
+    </div>
     <ol className="mb-6 flex gap-1 overflow-x-auto pb-1" aria-label="Steps">
       {STEPS.map((s, i) => <li key={s}><button type="button" disabled={busy || (i > 3 && !current)} aria-current={i === step ? 'step' : undefined} onClick={() => { if (i <= step || current) setStep(i); }} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${i === step ? 'bg-primary text-primary-foreground' : i < step ? 'bg-secondary text-foreground' : 'bg-card text-muted-foreground'} disabled:opacity-50`}>{i + 1}. {s}</button></li>)}
     </ol>

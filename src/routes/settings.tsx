@@ -1,125 +1,82 @@
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, CreditCard, Heart, LogOut, Moon, Settings, ShieldCheck, ShoppingCart, Store, Sun, UserRound } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { useAuth } from '@/lib/auth';
-import { useMySeller } from '@/lib/seller';
-import { useIsAdmin } from '@/lib/admin';
-import { supabase } from '@/integrations/supabase/client';
+import { createFileRoute } from '@tanstack/react-router';
+import { Moon, Sun } from 'lucide-react';
 import { pageHead } from '@/lib/seo';
 import { setTheme, useTheme } from '@/lib/theme';
+import { cn } from '@/lib/utils';
 
 export const Route = createFileRoute('/settings')({
-  head: () => pageHead('Settings', 'Your Zitro Market account settings.', { noindex: true }),
+  head: () => pageHead('Settings', 'Personalize your visual theme preferences on Zitro Market.', { noindex: true }),
   component: SettingsPage,
 });
 
 function SettingsPage() {
-  const { user, loading } = useAuth();
-  const { data: seller, isLoading: sellerLoading, isFetching: sellerFetching } = useMySeller(user?.id);
-  const { data: isAdmin } = useIsAdmin(user?.id);
-  const theme = useTheme();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
-
-  if (loading || sellerLoading || (user && sellerFetching)) {
-    return <main className="p-10 text-center text-sm text-muted-foreground">Loading settings…</main>;
-  }
-
-  if (!user) {
-    return (
-      <main className="mx-auto max-w-md px-5 py-20 text-center">
-        <Settings className="mx-auto size-12 text-muted-foreground" />
-        <h1 className="mt-4 text-2xl font-bold">Account Settings</h1>
-        <p className="mt-3 text-sm text-muted-foreground">Sign in to manage your account settings and preferences.</p>
-        <Button asChild className="mt-6">
-          <Link to="/auth" search={{ redirect: '/settings' }}>Sign in</Link>
-        </Button>
-      </main>
-    );
-  }
-
-  const row = 'flex items-center gap-3 rounded-lg border bg-card px-4 py-3.5 text-sm font-semibold transition-colors hover:border-primary';
+  const currentTheme = useTheme();
 
   return (
-    <main className="mx-auto max-w-xl px-4 pb-24 pt-6">
-      <div className="mb-6 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="grid size-14 shrink-0 place-items-center rounded-full bg-secondary font-display text-lg font-bold text-primary">
-            {(user.email ?? 'U').slice(0, 2).toUpperCase()}
-          </span>
-          <div className="min-w-0">
-            <h1 className="truncate font-display text-xl font-extrabold">{user.email}</h1>
-            <p className="text-xs text-muted-foreground">
-              {seller
-                ? `${seller.mode === 'product' ? 'Product merchant' : 'Service provider'} · ${seller.niche?.name ?? 'Active seller'}`
-                : 'Buyer account'}
-            </p>
+    <main className="mx-auto max-w-md px-4 pb-24 pt-8">
+      <div className="mb-6">
+        <h1 className="font-display text-2xl font-extrabold text-foreground">Settings</h1>
+        <p className="mt-1 text-xs text-muted-foreground">Select your visual theme preference for Zitro Market.</p>
+      </div>
+
+      <div className="space-y-4">
+        <div>
+          <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            Appearance
+          </label>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setTheme('light')}
+              aria-pressed={currentTheme === 'light'}
+              className={cn(
+                'flex flex-col items-center justify-center gap-3 rounded-xl border-2 p-5 text-center transition-all',
+                currentTheme === 'light'
+                  ? 'border-primary bg-primary/10 text-primary shadow-sm'
+                  : 'border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground'
+              )}
+            >
+              <div
+                className={cn(
+                  'grid size-12 place-items-center rounded-full',
+                  currentTheme === 'light' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
+                )}
+              >
+                <Sun className="size-6" />
+              </div>
+              <div>
+                <p className="font-display text-sm font-bold text-foreground">Light Mode</p>
+                <p className="text-[11px] text-muted-foreground">Clean, bright interface</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme('dark')}
+              aria-pressed={currentTheme === 'dark'}
+              className={cn(
+                'flex flex-col items-center justify-center gap-3 rounded-xl border-2 p-5 text-center transition-all',
+                currentTheme === 'dark'
+                  ? 'border-primary bg-primary/10 text-primary shadow-sm'
+                  : 'border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground'
+              )}
+            >
+              <div
+                className={cn(
+                  'grid size-12 place-items-center rounded-full',
+                  currentTheme === 'dark' ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
+                )}
+              >
+                <Moon className="size-6" />
+              </div>
+              <div>
+                <p className="font-display text-sm font-bold text-foreground">Dark Mode</p>
+                <p className="text-[11px] text-muted-foreground">Easy on the eyes</p>
+              </div>
+            </button>
           </div>
         </div>
       </div>
-
-      <div className="space-y-2">
-        <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Navigation & Shortcuts</h2>
-
-        {seller?.store && (
-          <Link to="/s/$slug" params={{ slug: seller.store.slug }} className={row}>
-            {seller.mode === 'service' ? <UserRound className="size-5 text-primary" /> : <Store className="size-5 text-primary" />}
-            {seller.mode === 'service' ? 'My Profile (Public Showroom)' : 'My Showroom'}
-            {seller.is_verified && <BadgeCheck className="size-4 text-primary" aria-label="Verified" />}
-          </Link>
-        )}
-
-        <Link to="/sell" className={row}>
-          <Store className="size-5 text-primary" />
-          {seller ? (seller.mode === 'service' ? 'Service Studio' : 'Seller Centre') : 'Open a Seller Showroom'}
-        </Link>
-
-        <Link to="/subscription" className={row}>
-          <CreditCard className="size-5 text-primary" />Subscriptions & Plans
-        </Link>
-
-        <Link to="/cart" className={row}>
-          <ShoppingCart className="size-5 text-primary" />Shopping Cart
-        </Link>
-
-        <Link to="/saved" className={row}>
-          <Heart className="size-5 text-primary" />Saved Items
-        </Link>
-
-        {isAdmin && (
-          <Link to="/admin" className={row}>
-            <ShieldCheck className="size-5 text-primary" />Command Center
-            <span className="ml-auto text-[9px] font-medium text-muted-foreground">ADMIN ONLY</span>
-          </Link>
-        )}
-      </div>
-
-      <div className="mt-6 space-y-2">
-        <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">Preferences</h2>
-
-        <button
-          type="button"
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          className={`${row} w-full text-left`}
-        >
-          {theme === 'dark' ? <Sun className="size-5 text-primary" /> : <Moon className="size-5 text-primary" />}
-          <span>Theme: {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}</span>
-        </button>
-      </div>
-
-      <Button
-        variant="outline"
-        className="mt-8 w-full"
-        onClick={async () => {
-          await qc.cancelQueries();
-          qc.clear();
-          await supabase.auth.signOut();
-          navigate({ to: '/auth', replace: true });
-        }}
-      >
-        <LogOut className="size-4" />Sign out
-      </Button>
     </main>
   );
 }

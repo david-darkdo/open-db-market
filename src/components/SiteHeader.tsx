@@ -1,9 +1,8 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, Copy, CreditCard, Heart, Home, LogOut, Menu, Moon, Plus, Search, Settings, ShieldCheck, ShoppingCart, Store, Sun, UserRound, X } from 'lucide-react';
+import { Bell, Check, Copy, CreditCard, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { setTheme, useTheme } from '@/lib/theme';
 import { useIsAdmin } from '@/lib/admin';
 import { supabase } from '@/integrations/supabase/client';
 import { useMySeller } from '@/lib/seller';
@@ -39,7 +38,6 @@ export function SiteHeader() {
   const signOut = useSignOut();
   const [open, setOpen] = useState(false);
   const [showroomLinkCopied, setShowroomLinkCopied] = useState(false);
-  const theme = useTheme();
   const { data: isAdmin } = useIsAdmin(user?.id);
   const { data: seller } = useMySeller(user?.id);
   const { activePlan } = useSubscriptionState(user?.id, seller?.id);
@@ -67,8 +65,8 @@ export function SiteHeader() {
             </span>
           </Link>
           <div className="flex items-center gap-1">
-            <Link to="/settings" aria-label="Notifications & Settings" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
-              <Bell className="size-5" />
+            <Link to="/settings" aria-label="Settings" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
+              <Settings className="size-5" />
             </Link>
             <button type="button" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
               <Menu className="size-6" />
@@ -95,34 +93,50 @@ export function SiteHeader() {
               </div>
               <Button type="button" variant="ghost" size="icon" aria-label="Close menu" onClick={close} className="size-9 justify-self-end rounded-full hover:text-primary"><X className="size-5" /></Button>
             </div>
-            {user && seller?.store?.slug ? (
-              <Link to="/s/$slug" params={{ slug: seller.store.slug }} onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
-                <UserRound className="size-5 text-primary" />Profile
-              </Link>
-            ) : (
-              <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
-                <UserRound className="size-5 text-primary" />Profile
-              </Link>
-            )}
-            <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{user ? (seller?.mode === 'service' ? 'Service Studio' : 'Seller centre') : 'Become a seller'}</Link>
+
+            {/* Profile Navigation for both product merchants and service providers */}
+            <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+              <UserRound className="size-5 text-primary" />Profile
+            </Link>
+
+            <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+              <Plus className="size-5 text-primary" />{user ? (seller?.mode === 'service' ? 'Service Studio' : 'Seller centre') : 'Become a seller'}
+            </Link>
+
             {user && seller?.store?.slug && (
               <button type="button" onClick={() => void copyShowroomLink()} className="flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold hover:bg-secondary">
                 {showroomLinkCopied ? <Check className="size-5 text-emerald-500" /> : <Copy className="size-5 text-primary" />}
                 {seller?.mode === 'service' ? (showroomLinkCopied ? 'Profile Link Copied' : 'Copy Profile Link') : (showroomLinkCopied ? 'Showroom Link Copied' : 'Copy Showroom Link')}
               </button>
             )}
-            <Link to="/subscription" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><CreditCard className="size-5 text-primary" />Subscriptions</Link>
-            <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Heart className="size-5 text-primary" />Saved Items</Link>
-            <Link to="/settings" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Settings className="size-5 text-primary" />Settings</Link>
-            {isAdmin && <Link to="/admin" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><ShieldCheck className="size-5 text-primary" />Command Center<span className="text-[9px] font-medium text-ink-muted">ADMIN ONLY</span></Link>}
-            <button type="button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary" aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
-              {theme === 'dark' ? <Sun className="size-5 text-primary" /> : <Moon className="size-5 text-primary" />}{theme === 'dark' ? 'Light mode' : 'Dark mode'}
-            </button>
+
+            <Link to="/subscription" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+              <CreditCard className="size-5 text-primary" />Subscriptions
+            </Link>
+
+            <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+              <Heart className="size-5 text-primary" />Saved Items
+            </Link>
+
+            <Link to="/settings" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+              <Settings className="size-5 text-primary" />Settings
+            </Link>
+
+            {isAdmin && (
+              <Link to="/admin" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+                <ShieldCheck className="size-5 text-primary" />Command Center<span className="text-[9px] font-medium text-ink-muted">ADMIN ONLY</span>
+              </Link>
+            )}
+
             <div className="mt-auto">
               {user ? (
-                <button type="button" onClick={() => { close(); void signOut(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><LogOut className="size-5 text-primary" />Sign out</button>
+                <button type="button" onClick={() => { close(); void signOut(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+                  <LogOut className="size-5 text-primary" />Sign out
+                </button>
               ) : (
-                <Link to="/auth" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Sign in</Link>
+                <Link to="/auth" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+                  <UserRound className="size-5 text-primary" />Sign in
+                </Link>
               )}
             </div>
           </div>
@@ -135,7 +149,6 @@ export function SiteHeader() {
 export function BottomNav() {
   const { user } = useAuth();
   const { data: cartCount } = useCartCount(user?.id);
-  const { data: seller } = useMySeller(user?.id);
   const item = 'flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold text-ink-muted [&.active]:text-primary';
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-ink-border bg-ink pb-[env(safe-area-inset-bottom)]">
@@ -148,11 +161,7 @@ export function BottomNav() {
       <Link to="/cart" className={item} aria-label={cartCount ? `Cart, ${cartCount} items` : 'Cart'}>
         <span className="relative"><ShoppingCart className="size-5" />{!!cartCount && <span className="absolute -right-2 -top-1.5 grid min size-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 text-[9px] font-bold text-primary-foreground">{cartCount}</span>}</span>Cart
       </Link>
-      {seller?.store?.slug ? (
-        <Link to="/s/$slug" params={{ slug: seller.store.slug }} className={item}><UserRound className="size-5" />Profile</Link>
-      ) : (
-        <Link to="/profile" className={item}><UserRound className="size-5" />Profile</Link>
-      )}
+      <Link to="/profile" className={item}><UserRound className="size-5" />Profile</Link>
     </nav>
   );
 }
