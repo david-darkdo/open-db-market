@@ -18,21 +18,36 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
     const supabase = context.supabase;
     const userId = context.userId;
 
-    // Resolve seller
-    let sellerId = data?.sellerId;
-    if (!sellerId) {
-      const { data: s } = await supabase.from('sellers').select('id, mode, status, plan_id').eq('owner_id', userId).maybeSingle();
-      if (!s) return { authenticated: true, seller: null, activeSubscription: null, processingSubmission: null };
-      sellerId = s.id;
+    // 1. Resolve seller belonging to the authenticated user
+    const { data: seller, error: sellerError } = await supabase
+      .from('sellers')
+      .select('id, owner_id, mode, status, plan_id, storefronts(country_code, state, city)')
+      .eq('owner_id', userId)
+      .maybeSingle();
+
+    if (sellerError) {
+      console.error('[subscription] seller lookup error', sellerError);
+      throw new Error(`SELLER_LOOKUP_FAILED: ${sellerError.message}`);
     }
 
-    const { data: seller } = await supabase
-      .from('sellers')
-      .select('id, mode, status, plan_id, seller_locations(country_code, state, city)')
-      .eq('id', sellerId)
-      .single();
+    if (!seller) {
+      return {
+        authenticated: true,
+        seller: null,
+        activeSubscription: null,
+        activePlanId: null,
+        activePlan: null,
+        processingSubmission: null,
+      };
+    }
 
-    if (!seller) return { authenticated: true, seller: null, activeSubscription: null, processingSubmission: null };
+    // Security check: do not allow a user to retrieve another seller's subscription state
+    if (data?.sellerId && data.sellerId !== seller.id) {
+      const { data: adminCheck } = await supabase.rpc('is_admin');
+      if (!adminCheck) {
+        throw new Error('UNAUTHORIZED_SELLER_ACCESS');
+      }
+    }
 
     // Activate any due submissions for this seller immediately
     try {
@@ -41,16 +56,16 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
       console.warn('[subscription] check_and_activate_due_submissions error', checkErr);
     }
 
-
     // Fetch active subscription
+    const nowIso = new Date().toISOString();
     const { data: activeSubs, error: activeSubsError } = await supabase
       .from('seller_subscriptions')
-       .select('id, plan_id, status, starts_at, expires_at, plans(*, plan_entitlements(*))')
+      .select('id, seller_id, plan_id, status, starts_at, expires_at, plans(*, plan_entitlements(*))')
       .eq('seller_id', seller.id)
-       .eq('status', 'active')
-      .lte('starts_at', new Date().toISOString())
-      .gt('expires_at', new Date().toISOString())
-      .order('expires_at', { ascending: false })
+      .eq('status', 'active')
+      .lte('starts_at', nowIso)
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+      .order('expires_at', { ascending: false, nullsFirst: false })
       .limit(1);
 
     if (activeSubsError) throw new Error(`ACTIVE_SUBSCRIPTION_LOOKUP_FAILED: ${activeSubsError.message}`);
@@ -72,6 +87,11 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
       activePlan = resolvedPlan;
     }
 
+    // Target mode isolation: ensure active plan matches seller mode
+    if (activePlan?.target_mode && activePlan.target_mode !== seller.mode) {
+      activePlan = null;
+    }
+
     // Legacy sellers may have a paid plan_id but no subscription-history rows.
     // Support that state without reviving an expired subscription: if any
     // subscription history exists, the active-subscription query above remains
@@ -90,7 +110,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
           .eq('is_default', false)
           .maybeSingle();
         if (legacyPlanError) throw legacyPlanError;
-        if (legacyPlan && Number(legacyPlan.amount_monthly) > 0) {
+        if (legacyPlan && Number(legacyPlan.amount_monthly) > 0 && (!legacyPlan.target_mode || legacyPlan.target_mode === seller.mode)) {
           activePlan = legacyPlan;
         }
       }
@@ -111,7 +131,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
       authenticated: true,
       seller,
       activeSubscription,
-      activePlanId: activeSubscription?.plan_id ?? (activePlan ? seller.plan_id : null),
+      activePlanId: activeSubscription?.plan_id ?? (activePlan ? activePlan.id : null),
       activePlan,
       processingSubmission,
     };
@@ -190,7 +210,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
       .from('sellers')
       .select('id, mode, status')
       .eq('owner_id', userId)
-      .single();
+      .maybeSingle();
 
     if (sErr || !seller || seller.status !== 'active') throw new Error('ACTIVE_SELLER_REQUIRED');
 
@@ -199,7 +219,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
       .from('plans')
       .select('id, name, target_mode, amount_monthly, currency_code, is_active')
       .eq('id', input.planId)
-      .single();
+      .maybeSingle();
 
     if (pErr || !plan || !plan.is_active) throw new Error('PLAN_NOT_FOUND_OR_INACTIVE');
     if (plan.target_mode !== seller.mode) {
@@ -209,18 +229,27 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
     // Enforce upgrades on the server, not only in the plan-card UI.
     const quotaKey = seller.mode === 'service' ? 'max_active_services' : 'max_active_listings';
     const { data: requestedQuota, error: requestedQuotaError } = await supabase
-      .from('plan_entitlements').select('int_value').eq('plan_id', plan.id).eq('key', quotaKey).maybeSingle();
+      .from('plan_entitlements')
+      .select('int_value')
+      .eq('plan_id', plan.id)
+      .eq('key', quotaKey)
+      .maybeSingle();
     if (requestedQuotaError) throw requestedQuotaError;
     const requestedLimit = requestedQuota?.int_value;
     if (typeof requestedLimit !== 'number' || requestedLimit <= 0) {
       throw new Error('PLAN_LIMIT_NOT_CONFIGURED: This plan does not have a valid active listing/service limit yet.');
     }
 
+    const nowIso = new Date().toISOString();
     const { data: currentSubscriptions, error: currentSubscriptionError } = await supabase
       .from('seller_subscriptions')
       .select('id, plan_id, plans(id, name, amount_monthly, currency_code, plan_entitlements(int_value,key))')
-      .eq('seller_id', seller.id).eq('status', 'active').gt('expires_at', new Date().toISOString())
-      .order('expires_at', { ascending: false }).limit(1);
+      .eq('seller_id', seller.id)
+      .eq('status', 'active')
+      .lte('starts_at', nowIso)
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+      .order('expires_at', { ascending: false, nullsFirst: false })
+      .limit(1);
     if (currentSubscriptionError) throw currentSubscriptionError;
     const currentSubscription = currentSubscriptions?.[0] as any;
     if (currentSubscription) {
@@ -235,7 +264,11 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
     }
 
     const { data: pendingSubmissions, error: pendingError } = await supabase
-      .from('payment_submissions').select('id').eq('seller_id', seller.id).in('status', ['pending', 'processing']).limit(1);
+      .from('payment_submissions')
+      .select('id')
+      .eq('seller_id', seller.id)
+      .in('status', ['pending', 'processing'])
+      .limit(1);
     if (pendingError) throw pendingError;
     if (pendingSubmissions?.length) throw new Error('SUBMISSION_ALREADY_PROCESSING: Your current plan submission is still processing.');
 
@@ -370,8 +403,7 @@ export const adminRejectSubmissionFn = createServerFn({ method: 'POST' })
         updated_at: new Date().toISOString(),
       })
       .eq('id', input.submissionId)
-      .select()
-      .single();
+      .select();
 
     if (error) throw error;
     return { success: true, submission: data };

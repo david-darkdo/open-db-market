@@ -46,7 +46,7 @@ function SubscriptionPage() {
   const [countdown, setCountdown] = useState<number>(120);
 
   // 1. Fetch Subscription State
-  const { data: subState, refetch: refetchState, activeSubscription: activeSub, activePlan, activePlanId, isPending: subscriptionLoading } = useSubscriptionState(user?.id, seller?.id);
+  const { data: subState, refetch: refetchState, activeSubscription: activeSub, activePlan, activePlanId, isPending: subscriptionLoading, error: subscriptionError } = useSubscriptionState(user?.id, seller?.id);
 
   // 2. Fetch Available Plans matching mode
   const { data: availablePlans = [], isLoading: plansLoading } = useQuery({
@@ -209,6 +209,13 @@ function SubscriptionPage() {
         </p>
       </div>
 
+      {subscriptionError && (
+        <div className="mb-6 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive flex items-center justify-between">
+          <span>Failed to load subscription status.</span>
+          <Button variant="outline" size="sm" onClick={() => void refetchState()}>Retry</Button>
+        </div>
+      )}
+
       {/* Processing Status Banner */}
       {processingSub && processingSub.status === 'processing' && (
         <section aria-label="Processing submission" className="mb-8 rounded-2xl border-2 border-amber-500/30 bg-amber-500/5 p-6">
@@ -244,7 +251,7 @@ function SubscriptionPage() {
       )}
 
       {/* Current Active Subscription Status */}
-      {activeSub && (
+      {(activeSub || activePlan) && (
         <section aria-label="Active subscription" className="mb-8 rounded-2xl border bg-card p-6 shadow-sm">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
             <div>
@@ -255,9 +262,9 @@ function SubscriptionPage() {
                 <h2 className="font-display text-xl font-extrabold">{activePlan?.name}</h2>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
-                Active since {new Date(activeSub.starts_at).toLocaleDateString()} · Renews / Expires:{' '}
+                Active since {activeSub?.starts_at ? new Date(activeSub.starts_at).toLocaleDateString() : 'Account setup'} · Renews / Expires:{' '}
                 <span className="font-semibold text-foreground">
-                  {activeSub.expires_at ? new Date(activeSub.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'No expiry'}
+                  {activeSub?.expires_at ? new Date(activeSub.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'No expiry'}
                 </span>
               </p>
             </div>
@@ -302,7 +309,7 @@ function SubscriptionPage() {
             const candidateCapacity = planCapacity(plan, seller.mode);
             // A plan is upgradeable only when its configured capacity is strictly greater.
             // Missing capacity is treated as unconfigured, never as unlimited.
-            const canUpgrade = !activeSub
+            const canUpgrade = !activeSub && !activePlan
               ? candidateCapacity !== null && candidateCapacity > 0
               : plan.currency_code === activePlan?.currency_code
                 && candidateCapacity !== null

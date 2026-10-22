@@ -80,21 +80,20 @@ export function SiteHeader() {
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/70" onClick={close} />
           <div className="absolute right-0 top-0 flex h-full w-72 flex-col gap-1 border-l border-ink-border bg-ink p-5 text-ink-foreground">
-            <div className="relative mb-4 grid min-h-12 grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <span className="flex min-w-0 items-center gap-1 font-display text-sm font-extrabold">
+            <div className="mb-4 grid min-h-12 grid-cols-[1fr_auto_1fr] items-center gap-2">
+              <span className="flex min-w-0 items-center gap-1 font-display text-sm font-extrabold justify-self-start">
                 <img src="/logo.png" alt="" width={28} height={28} className="size-7 shrink-0 object-contain" />
                 <span className="flex min-w-0 flex-col leading-none">ZITRO<span className="text-primary"> MARKET</span></span>
               </span>
-              <span className="absolute left-1/2 -translate-x-1/2">
-              {activePlan?.icon_key && (
-                <span aria-label="Active subscription plan" className="flex shrink-0 flex-col items-center gap-0.5 text-success">
-                  <PlanIcon iconKey={activePlan.icon_key} className="size-7" />
-                  <span className="text-[9px] font-extrabold">ACTIVE</span>
-                </span>
-
-              )}
-              </span>
-              <Button type="button" variant="ghost" size="icon" aria-label="Close menu" onClick={close} className="col-start-3 size-9 justify-self-end rounded-full hover:text-primary"><X className="size-5" /></Button>
+              <div className="flex justify-center items-center">
+                {activePlan?.icon_key ? (
+                  <span aria-label="Active subscription plan" className="flex shrink-0 flex-col items-center gap-0.5 text-success">
+                    <PlanIcon iconKey={activePlan.icon_key} className="size-7" />
+                    <span className="text-[9px] font-extrabold tracking-wider">ACTIVE</span>
+                  </span>
+                ) : null}
+              </div>
+              <Button type="button" variant="ghost" size="icon" aria-label="Close menu" onClick={close} className="size-9 justify-self-end rounded-full hover:text-primary"><X className="size-5" /></Button>
             </div>
             <Link to="/profile" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Profile</Link>
             <Link to="/sell" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><Plus className="size-5 text-primary" />{user ? (seller?.mode === 'service' ? 'Service Studio' : 'Seller centre') : 'Become a seller'}</Link>
@@ -116,7 +115,6 @@ export function SiteHeader() {
                 <button type="button" onClick={() => { close(); void signOut(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><LogOut className="size-5 text-primary" />Sign out</button>
               ) : (
                 <Link to="/auth" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary"><UserRound className="size-5 text-primary" />Sign in</Link>
-
               )}
             </div>
           </div>
