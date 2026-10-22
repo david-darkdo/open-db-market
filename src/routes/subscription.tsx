@@ -1,3 +1,4 @@
+import { supabase } from '@/integrations/supabase/client';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,8 +18,92 @@ import { finalizeMediaUpload, signMediaUpload } from '@/lib/media.functions';
 import { PRODUCT_ENTITLEMENT_KEYS, SERVICE_ENTITLEMENT_KEYS } from '@/lib/admin';
 import { PlanIcon } from '@/components/PlanIcon';
 
+
+async function fetchAvailablePlans(mode: 'product' | 'service') {
+  try {
+    const plans = await getAvailablePlansFn({ data: { mode } });
+    if (Array.isArray(plans) && plans.length > 0) return plans;
+  } catch (err) {
+    console.warn('[subscription] getAvailablePlansFn fallback to client:', err);
+  }
+
+  // Client Supabase fallback (works seamlessly on client and SSR)
+  try {
+    const { data, error } = await supabase
+      .from('plans')
+      .select('*, plan_entitlements(*)')
+      .eq('is_active', true)
+      .eq('target_mode', mode)
+      .order('sort_order', { ascending: true });
+
+    if (error) {
+      console.error('[subscription] failed to fetch plans:', error);
+      return [];
+    }
+    return data ?? [];
+  } catch {
+    return [];
+  }
+}
+
+async function fetchReceivingAccounts() {
+  try {
+    const accs = await getReceivingAccountsFn({ data: { currencyCode: 'NGN' } });
+    if (Array.isArray(accs) && accs.length > 0) return accs;
+  } catch (err) {
+    console.warn('[subscription] getReceivingAccountsFn fallback to client:', err);
+  }
+
+  // Client Supabase fallback
+  try {
+    const { data, error } = await supabase
+      .from('receiving_bank_accounts')
+      .select('*')
+      .eq('is_active', true)
+      .eq('currency_code', 'NGN')
+      .order('sort_order', { ascending: true });
+
+    if (error) {
+      console.error('[subscription] failed to fetch receiving accounts:', error);
+      return [];
+    }
+    return data ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function SubscriptionError({ reset }: { error?: unknown; reset: () => void }) {
+  return (
+    <main className="mx-auto max-w-xl px-4 py-16 text-center">
+      <div className="mx-auto grid size-12 place-items-center rounded-full bg-primary/10 text-primary mb-3">
+        <CreditCard className="size-6" />
+      </div>
+      <h1 className="text-xl font-bold">Could not load subscriptions</h1>
+      <p className="mt-2 text-sm text-muted-foreground">
+        We encountered a temporary issue loading your subscription details.
+      </p>
+      <div className="mt-6 flex justify-center gap-3">
+        <Button onClick={() => reset()}>Try again</Button>
+        <Button variant="outline" asChild><Link to="/">Return to Feed</Link></Button>
+      </div>
+    </main>
+  );
+}
+
+function formatDateSafe(iso: string | null | undefined, fallback = 'No expiry') {
+  if (!iso) return fallback;
+  try {
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? fallback : d.toLocaleDateString(undefined, { dateStyle: 'medium' });
+  } catch {
+    return fallback;
+  }
+}
+
 export const Route = createFileRoute('/subscription')({
   head: () => pageHead('Subscriptions', 'Upgrade your Zitro Market showroom plan.', { noindex: true }),
+  errorComponent: SubscriptionError,
   component: SubscriptionPage,
 });
 
@@ -54,14 +139,14 @@ function SubscriptionPage() {
     enabled: !!seller?.mode,
     queryFn: () => {
       if (!seller) return [];
-      return getAvailablePlansFn({ data: { mode: seller.mode } });
+      return fetchAvailablePlans(seller.mode);
     },
   });
 
   // 3. Fetch Receiving Bank Accounts
   const { data: receivingAccounts = [] } = useQuery({
     queryKey: ['receiving-bank-accounts'],
-    queryFn: () => getReceivingAccountsFn({ data: { currencyCode: 'NGN' } }),
+    queryFn: () => fetchReceivingAccounts(),
   });
 
   const processingSub = subState?.processingSubmission || activeSubmission;
@@ -132,7 +217,8 @@ function SubscriptionPage() {
     );
   }
 
-  const primaryAccount = receivingAccounts[0] ?? {
+  const accountsList = Array.isArray(receivingAccounts) ? receivingAccounts : [];
+  const primaryAccount = accountsList[0] ?? {
     bank_name: 'Zenith Bank',
     account_name: 'Zitro Market Global Ltd',
     account_number: '1012345678',
@@ -262,9 +348,9 @@ function SubscriptionPage() {
                 <h2 className="font-display text-xl font-extrabold">{activePlan?.name}</h2>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
-                Active since {activeSub?.starts_at ? new Date(activeSub.starts_at).toLocaleDateString() : 'Account setup'} · Renews / Expires:{' '}
+                Active since {formatDateSafe(activeSub?.starts_at, 'Account setup')} · Renews / Expires:{' '}
                 <span className="font-semibold text-foreground">
-                  {activeSub?.expires_at ? new Date(activeSub.expires_at).toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'No expiry'}
+                  {formatDateSafe(activeSub?.expires_at, 'No expiry')}
                 </span>
               </p>
             </div>
@@ -295,13 +381,13 @@ function SubscriptionPage() {
 
       {plansLoading ? (
         <p className="text-sm text-muted-foreground">Loading available plans…</p>
-      ) : availablePlans.length === 0 ? (
+      ) : (Array.isArray(availablePlans) ? availablePlans.length : 0) === 0 ? (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
           No plans currently available for your business mode.
         </div>
       ) : (
         <div className="grid gap-6 md:grid-cols-3">
-          {availablePlans.map((plan: any) => {
+          {(Array.isArray(availablePlans) ? availablePlans : []).map((plan: any) => {
             const isCurrent = Boolean(activePlanId && activePlanId === plan.id);
             const isFree = Number(plan.amount_monthly) === 0;
             const currentAmount = Number(activePlan?.amount_monthly ?? 0);
@@ -317,6 +403,7 @@ function SubscriptionPage() {
                 && candidateCapacity > currentCapacity
                 && Number(plan.amount_monthly) > currentAmount;
             const isLowerOrSameTier = !isCurrent && !isFree && Boolean(activePlanId && activePlan) && !canUpgrade;
+            const plansList = Array.isArray(availablePlans) ? availablePlans : [];
             const isPurchaseBlocked = subscriptionLoading || isCurrent || isLowerOrSameTier || isFree || (!!processingSub && processingSub.status === 'processing');
 
             return (
