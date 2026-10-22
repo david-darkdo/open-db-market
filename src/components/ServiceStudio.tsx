@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -16,7 +16,6 @@ import {
   Sparkles,
   Store,
   Trash2,
-  UploadCloud,
   Video,
   X,
 } from 'lucide-react';
@@ -27,6 +26,9 @@ import { Label } from '@/components/ui/label';
 import { formatMoney, publicMediaUrl } from '@/lib/format';
 import { uploadMedia, type MySeller, slugify } from '@/lib/seller';
 import { parseDbError } from '@/lib/db-errors';
+import { FileDropzone } from '@/components/FileDropzone';
+import { MEDIA_LIMITS, validateUploadRequest } from '@/lib/media-policy';
+import { runUploadBatch, type UploadReporter } from '@/lib/upload-batch';
 
 type ServiceRow = {
   id: string;
@@ -222,7 +224,7 @@ function ServiceWizard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const uploadLock = useRef(false);
 
   // Fetch categories in seller's niche
   const { data: categories = [] } = useQuery({
@@ -257,8 +259,9 @@ function ServiceWizard({
 
   // Set default category if not set
   useEffect(() => {
-    if (!categoryId && categories.length > 0) {
-      setCategoryId(categories[0].id);
+    const firstCategory = categories[0];
+    if (!categoryId && firstCategory) {
+      setCategoryId(firstCategory.id);
     }
   }, [categories, categoryId]);
 
@@ -377,37 +380,39 @@ function ServiceWizard({
   };
 
   // Media Upload handler
-  const handleUploadMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files?.length) return;
-
-    let targetService = current;
-    if (!targetService) {
-      targetService = await saveDraft();
-      if (!targetService) return;
-    }
-
-    setBusy(true);
-    setError('');
-    setMessage('');
-
+  const handleUploadMedia = async (files: File[], report: UploadReporter) => {
+    if (!files.length || busy || uploadLock.current) return;
+    uploadLock.current = true;
     try {
-      let pos = mediaItems.length;
-      for (const file of Array.from(files)) {
-        await uploadMedia({
-          target: { kind: 'service', id: targetService.id },
-          file,
-          position: pos++,
-          onProgress: setUploadProgress,
-        });
+      let targetService = current;
+      if (!targetService) {
+        targetService = await saveDraft();
+        if (!targetService) throw new Error('Save service details before uploading portfolio media.');
       }
-      await refetchMedia();
-      setMessage('Portfolio media uploaded successfully.');
-    } catch (err: any) {
+      const serviceId = targetService.id;
+      setBusy(true); setError(''); setMessage('');
+      let pos = mediaItems.length;
+      const successful = await runUploadBatch(files, async (file, onProgress) => {
+        const bad = validateUploadRequest('service', file);
+        if (bad) throw new Error(bad);
+        await uploadMedia({
+          target: { kind: 'service', id: serviceId },
+          file,
+          position: pos,
+          onProgress,
+        });
+        pos++;
+      }, report, err => parseDbError(err).message);
+      if (successful) {
+        await qc.invalidateQueries({ predicate: q => ['service-media', 'seller-services', 'showroom', 'public-feed', 'public-search', 'seller-subscription-state'].includes(String(q.queryKey[0])) });
+        setMessage(`${successful} portfolio file${successful === 1 ? '' : 's'} uploaded.`);
+      }
+    } catch (err) {
       setError(parseDbError(err).message);
+      throw err;
     } finally {
+      uploadLock.current = false;
       setBusy(false);
-      setUploadProgress(null);
     }
   };
 
@@ -695,27 +700,12 @@ function ServiceWizard({
           </div>
 
           {/* Upload Area */}
-          <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary/40 bg-secondary/20 p-8 text-center cursor-pointer transition-colors hover:bg-secondary/40">
-            <UploadCloud className="size-10 text-primary mb-2" />
-            <span className="text-sm font-bold">Click to upload photos or videos</span>
-            <span className="text-xs text-muted-foreground mt-1">
-              JPG, PNG, WebP photos (up to 10MB) or MP4, WebM videos (up to 100MB)
-            </span>
-            <input
-              type="file"
-              multiple
-              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
-              className="hidden"
-              onChange={handleUploadMedia}
-              disabled={busy}
-            />
-            {busy && (
-              <div className="mt-3 flex items-center gap-2 text-xs font-bold text-primary animate-pulse">
-                <Loader2 className="size-4 animate-spin" />
-                <span>Uploading to Cloudinary… {uploadProgress ? `${uploadProgress}%` : ''}</span>
-              </div>
-            )}
-          </label>
+          <FileDropzone
+            title="Drop portfolio photos or videos here"
+            guidance={`JPG, PNG, WebP · ${MEDIA_LIMITS.image.maxBytes / 1024 / 1024} MB per photo. MP4, WebM, MOV · ${MEDIA_LIMITS.video.maxBytes / 1024 / 1024} MB per video · up to ${MEDIA_LIMITS.video.maxSeconds} seconds.`}
+            accept={[...MEDIA_LIMITS.image.mimes, ...MEDIA_LIMITS.video.mimes].join(',')}
+            multiple disabled={busy} validate={file => validateUploadRequest('service', file)} onFiles={handleUploadMedia}
+          />
 
           {/* Media Grid */}
           <div>
@@ -746,6 +736,7 @@ function ServiceWizard({
 
                       <button
                         type="button"
+                        disabled={busy}
                         onClick={() => handleDeleteMedia(m.id)}
                         className="absolute right-2 top-2 grid size-7 place-items-center rounded-full bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive"
                         title="Delete photo/video"
@@ -760,10 +751,10 @@ function ServiceWizard({
           </div>
 
           <div className="flex items-center justify-between border-t pt-4">
-            <Button variant="outline" size="sm" onClick={() => setStep('details')}>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setStep('details')}>
               ← Back to Details
             </Button>
-            <Button size="sm" onClick={() => setStep('preview')}>
+            <Button size="sm" disabled={busy} onClick={() => setStep('preview')}>
               Next: Review & Publish →
             </Button>
           </div>
