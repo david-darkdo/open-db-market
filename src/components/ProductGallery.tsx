@@ -99,16 +99,19 @@ export function ProductGallery({
   const totalItems = rotationItems.length;
   const currentItem = rotationItems[activeIndex] ?? rotationItems[0];
 
-  // Automatic cycling: rotates through child products and returns to original
+  // Automatic cycling: show the primary product for 3 seconds,
+  // then move between subsequent gallery/child images every 2 seconds.
+  // A timeout is used because the delay depends on the currently displayed item.
   useEffect(() => {
     if (totalItems <= 1 || isPaused) return;
 
-    const interval = setInterval(() => {
+    const delay = activeIndex === 0 ? 3000 : 2000;
+    const timeout = setTimeout(() => {
       setActiveIndex(prev => (prev + 1) % totalItems);
-    }, autoRotateIntervalMs);
+    }, delay);
 
-    return () => clearInterval(interval);
-  }, [totalItems, isPaused, autoRotateIntervalMs]);
+    return () => clearTimeout(timeout);
+  }, [activeIndex, totalItems, isPaused]);
 
   // Keep the page in place while the full-screen image viewer is open.
   useEffect(() => {
