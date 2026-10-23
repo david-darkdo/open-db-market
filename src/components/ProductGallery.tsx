@@ -185,28 +185,6 @@ export function ProductGallery({
           />
         </button>
 
-        {/* Carousel Prev/Next Buttons */}
-        {totalItems > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={prevItem}
-              aria-label="Previous product image"
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 grid size-9 place-items-center rounded-full bg-background/80 text-foreground backdrop-blur-sm transition-all hover:bg-background hover:scale-105 shadow-sm border border-border/50"
-            >
-              <ChevronLeft className="size-5" />
-            </button>
-            <button
-              type="button"
-              onClick={nextItem}
-              aria-label="Next product image"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 grid size-9 place-items-center rounded-full bg-background/80 text-foreground backdrop-blur-sm transition-all hover:bg-background hover:scale-105 shadow-sm border border-border/50"
-            >
-              <ChevronRight className="size-5" />
-            </button>
-          </>
-        )}
-
         {/* Rotation indicator dots */}
         {totalItems > 1 && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full bg-black/40 px-2.5 py-1 backdrop-blur-sm">
@@ -244,6 +222,26 @@ export function ProductGallery({
           >
             <X className="size-6" />
           </button>
+          {totalItems > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={event => { event.stopPropagation(); prevItem(); }}
+                aria-label="Previous product image"
+                className="absolute left-3 top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-white/10 text-white shadow-lg backdrop-blur-sm transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:left-6"
+              >
+                <ChevronLeft className="size-6" />
+              </button>
+              <button
+                type="button"
+                onClick={event => { event.stopPropagation(); nextItem(); }}
+                aria-label="Next product image"
+                className="absolute right-3 top-1/2 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-white/10 text-white shadow-lg backdrop-blur-sm transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:right-6"
+              >
+                <ChevronRight className="size-6" />
+              </button>
+            </>
+          )}
           <img
             src={currentUrl ?? ''}
             alt={currentItem.title}
