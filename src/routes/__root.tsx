@@ -16,6 +16,7 @@ import { SiteHeader, BottomNav } from "@/components/SiteHeader";
 import { AuthProvider } from "@/lib/auth";
 import { Toaster } from "@/components/ui/sonner";
 import { initTheme } from "@/lib/theme";
+import { InstallEncouragement } from "@/components/InstallEncouragement";
 
 function NotFoundComponent() {
   return (
@@ -145,7 +146,7 @@ function RootComponent() {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground">Skip to content</a>
       <SiteHeader />
       <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0"><Suspense fallback={null}><Outlet /></Suspense></div>
-      <BottomNav /><Toaster />
+      <BottomNav /><InstallEncouragement /><Toaster />
     </AuthProvider></QueryClientProvider>
   );
 }
