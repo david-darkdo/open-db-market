@@ -14,6 +14,7 @@ import { ProductGallery } from '@/components/ProductGallery';
 import { ProductLike } from '@/components/ProductLike';
 import { useMySeller } from '@/lib/seller';
 import { useAuth } from '@/lib/auth';
+import { publicMediaUrl } from '@/lib/format';
 
 const productQuery = (slug: string) => queryOptions({
   queryKey: ['public-product', slug],
@@ -66,9 +67,25 @@ function Product() {
           {(l.city || l.state) && <p className="flex items-center gap-1 text-sm text-muted-foreground"><MapPin className="size-4" />{[l.city, l.state].filter(Boolean).join(', ')}</p>}
           <p className="my-6 whitespace-pre-wrap text-sm leading-relaxed">{l.description}</p>
           {data.store && (
-            <Link to="/s/$slug" params={{ slug: data.store.slug }} className="flex items-center gap-2 text-sm font-bold hover:text-primary">
-              {data.store.display_name}
-              {data.seller?.is_verified && <BadgeCheck className="size-4 text-primary" aria-label="Verified seller" />}
+            <Link
+              to="/s/$slug"
+              params={{ slug: data.store.slug }}
+              aria-label={`Visit ${data.store.display_name}'s showroom`}
+              className="flex min-w-0 items-center gap-2 text-sm font-bold hover:text-primary"
+            >
+              <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border bg-secondary text-xs font-bold text-primary">
+                {publicMediaUrl((data.store as typeof data.store & { avatar?: { storage_path: string } | null }).avatar?.storage_path, 'thumb') ? (
+                  <img
+                    src={publicMediaUrl((data.store as typeof data.store & { avatar?: { storage_path: string } | null }).avatar?.storage_path, 'thumb')!}
+                    alt={`${data.store.display_name} profile picture`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  data.store.display_name.slice(0, 2).toUpperCase()
+                )}
+              </span>
+              <span className="truncate">{data.store.display_name}</span>
+              {data.seller?.is_verified && <BadgeCheck className="size-4 shrink-0 text-primary" aria-label="Verified seller" />}
             </Link>
           )}
           {data.specs.length > 0 && (
