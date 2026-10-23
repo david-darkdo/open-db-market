@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -13,6 +13,7 @@ import {
   Loader2,
   MapPin,
   Plus,
+  SlidersHorizontal,
   Sparkles,
   Store,
   Trash2,
@@ -29,8 +30,9 @@ import { parseDbError } from '@/lib/db-errors';
 import { FileDropzone } from '@/components/FileDropzone';
 import { MEDIA_LIMITS, validateUploadRequest } from '@/lib/media-policy';
 import { runUploadBatch, type UploadReporter } from '@/lib/upload-batch';
+import { attributeError, attributeValueColumns } from '@/lib/catalogue';
 
-type ServiceRow = {
+export type ServiceRow = {
   id: string;
   seller_id: string;
   category_id: string;
@@ -50,14 +52,16 @@ type ServiceRow = {
   updated_at: string;
 };
 
-const SERVICE_UNITS = [
+export const SERVICE_UNITS = [
   { value: 'project', label: 'per project' },
   { value: 'sqm', label: 'per square meter (sqm)' },
   { value: 'room', label: 'per room' },
-  { value: 'day', label: 'per day' },
+  { value: 'day', label: 'per day (daily artisan rate)' },
   { value: 'hour', label: 'per hour' },
-  { value: 'unit', label: 'per unit / fixture' },
-  { value: 'consultation', label: 'per consultation' },
+  { value: 'point', label: 'per point / fixture' },
+  { value: 'consultation', label: 'per consultation / site inspection' },
+  { value: 'flat', label: 'per apartment / flat' },
+  { value: 'custom', label: 'custom quotation' },
 ];
 
 export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller; initialNew?: boolean }) {
@@ -112,7 +116,7 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
         <div>
           <h2 className="font-display text-xl font-bold">Your Services Portfolio</h2>
           <p className="text-xs text-muted-foreground">
-            Manage your service offerings, portfolio media, and showcase what you deliver to clients.
+            Manage your service offerings, capabilities, portfolio media, and showcase what you deliver to clients.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -141,7 +145,7 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
           <Briefcase className="mx-auto size-12 text-muted-foreground" />
           <h3 className="mt-3 font-display text-lg font-bold">No Services Added Yet</h3>
           <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-            Add your professional services, describe your expertise, and upload photos or videos of completed projects so clients can discover and message you on WhatsApp.
+            Add your professional services, describe your expertise, specify your technical capabilities, and upload photos or videos of completed projects so clients can discover and message you on WhatsApp.
           </p>
           <Button className="mt-6" onClick={() => setCreating(true)}>
             <Plus className="mr-1.5 size-4" /> Create Your First Service
@@ -206,7 +210,7 @@ function ServiceWizard({
   onBack: () => void;
 }) {
   const qc = useQueryClient();
-  const [step, setStep] = useState<'details' | 'media' | 'preview'>('details');
+  const [step, setStep] = useState<'details' | 'specifications' | 'media' | 'preview'>('details');
 
   // Form fields
   const [current, setCurrent] = useState<ServiceRow | null>(service);
@@ -221,9 +225,230 @@ function ServiceWizard({
   const [city, setCity] = useState(service?.city ?? seller.store?.city ?? '');
   const [state, setState] = useState(service?.state ?? seller.store?.state ?? '');
 
+  // Specifications
+  const [attrValues, setAttrValues] = useState<Record<string, string>>({});
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const uploadLock = useRef(false);
+
+  // Taxonomy queries
+  const { data: tax } = useQuery({
+    queryKey: ['service-taxonomy', seller.id],
+    queryFn: async () => {
+      const [c, s, a] = await Promise.all([
+        supabase
+          .from('categories')
+          .select('*, niche:niches!inner(mode)')
+          .eq('niche.mode', 'service')
+          .eq('is_active', true)
+          .order('sort_order'),
+        supabase.from('subcategories').select('*').eq('is_active', true).order('sort_order'),
+        supabase.from('attribute_definitions').select('*').eq('is_active', true).order('sort_order'),
+      ]);
+      if (c.error) throw c.error;
+      if (s.error) throw s.error;
+      if (a.error) throw a.error;
+      return {
+        categories: c.data ?? [],
+        subs: s.data ?? [],
+        attrs: a.data ?? [],
+      };
+    },
+  });
+
+  const categories = tax?.categories ?? [];
+  const subcategories = (tax?.subs ?? []).filter((s) => s.category_id === categoryId);
+
+  // Default category
+  useEffect(() => {
+    if (!categoryId && categories.length > 0) {
+      setCategoryId(categories[0].id);
+    }
+  }, [categoryId, categories]);
+
+  // Applicable attributes for this service category & subcategory
+  const applicableAttrs = useMemo(() => {
+    if (!categoryId) return [];
+    return (tax?.attrs ?? []).filter(
+      (a) => a.category_id === categoryId && (!a.subcategory_id || a.subcategory_id === subcategoryId)
+    );
+  }, [tax, categoryId, subcategoryId]);
+
+  // Saved attribute values for this service
+  const { data: savedAttrs = [] } = useQuery({
+    queryKey: ['service-attr-values', current?.id],
+    enabled: !!current?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('service_attribute_values')
+        .select('*')
+        .eq('service_id', current!.id);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  useEffect(() => {
+    if (savedAttrs.length) {
+      setAttrValues((prev) => ({
+        ...Object.fromEntries(
+          savedAttrs.map((s) => [s.attribute_id, String(s.value_text ?? s.value_number ?? s.value_bool ?? '').split('|').join(', ')])
+        ),
+        ...prev,
+      }));
+    }
+  }, [savedAttrs]);
+
+  // Service Media Query
+  const { data: mediaItems = [], refetch: refetchMedia } = useQuery({
+    queryKey: ['service-media', current?.id],
+    enabled: !!current?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('service_media')
+        .select('id, position, role, media:media_assets(storage_path, kind)')
+        .eq('service_id', current!.id)
+        .order('position');
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  // Save Service Draft
+  const saveDraft = async (): Promise<ServiceRow | null> => {
+    if (!title.trim()) {
+      setError('Service title is required.');
+      return null;
+    }
+    if (!categoryId) {
+      setError('Service category is required.');
+      return null;
+    }
+
+    setBusy(true);
+    setError('');
+    setMessage('');
+
+    try {
+      const payload = {
+        seller_id: seller.id,
+        category_id: categoryId,
+        subcategory_id: subcategoryId || null,
+        title: title.trim(),
+        description: description.trim(),
+        amount: amount === '' ? null : Number(amount),
+        currency_code: currency,
+        price_unit: unit || null,
+        is_starting_price: isStartingPrice,
+        city: city.trim() || null,
+        state: state.trim() || null,
+        country_code: seller.country_code || 'NG',
+        ...(current?.status === 'published' ? {} : { status: 'draft' as const }),
+      };
+
+      let saved: ServiceRow;
+      if (current) {
+        const { data, error: err } = await supabase
+          .from('services')
+          .update(payload)
+          .eq('id', current.id)
+          .select()
+          .single();
+        if (err) throw err;
+        saved = data as ServiceRow;
+      } else {
+        const slug = slugify(title);
+        const { data, error: err } = await supabase
+          .from('services')
+          .insert({ ...payload, slug })
+          .select()
+          .single();
+        if (err) throw err;
+        saved = data as ServiceRow;
+      }
+
+      // Save attribute values
+      const applicableIds = new Set(applicableAttrs.map((a) => a.id));
+      const stale = savedAttrs.filter((v) => !applicableIds.has(v.attribute_id) || !attrValues[v.attribute_id]);
+      if (stale.length) {
+        const { error: delErr } = await supabase
+          .from('service_attribute_values')
+          .delete()
+          .in('id', stale.map((v) => v.id));
+        if (delErr) throw delErr;
+      }
+
+      const rows = applicableAttrs
+        .filter((a) => attrValues[a.id])
+        .map((a) => ({
+          service_id: saved.id,
+          attribute_id: a.id,
+          ...attributeValueColumns(a, attrValues[a.id]!),
+        }));
+
+      if (rows.length) {
+        const { error: upErr } = await supabase
+          .from('service_attribute_values')
+          .upsert(rows, { onConflict: 'service_id,attribute_id' });
+        if (upErr) throw upErr;
+      }
+
+      setCurrent(saved);
+      await qc.invalidateQueries({ queryKey: ['service-attr-values', saved.id] });
+      await onSaved(saved);
+      setMessage('Service draft saved successfully.');
+      return saved;
+    } catch (err: any) {
+      setError(parseDbError(err).message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Publish Service
+  const publishService = async () => {
+    if (!title.trim() || !description.trim()) {
+      setError('Title and description are required to publish.');
+      return;
+    }
+
+    // Check required attributes
+    for (const a of applicableAttrs) {
+      if (a.is_required && !attrValues[a.id]) {
+        setStep('specifications');
+        setError(`"${a.label}" is required before publishing.`);
+        return;
+      }
+    }
+
+    const s = await saveDraft();
+    if (!s) return;
+
+    setBusy(true);
+    setError('');
+
+    try {
+      const { data, error: pubErr } = await supabase
+        .from('services')
+        .update({ status: 'published' })
+        .eq('id', s.id)
+        .select()
+        .single();
+
+      if (pubErr) throw pubErr;
+      setCurrent(data as ServiceRow);
+      await onSaved(data as ServiceRow);
+      setMessage('Published! Your service is live on your showroom and in search.');
+    } catch (err: any) {
+      setError(parseDbError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleUploadMedia = async (files: File[], report: UploadReporter) => {
     if (!files.length || busy || uploadLock.current) return;
     uploadLock.current = true;
@@ -234,21 +459,33 @@ function ServiceWizard({
         if (!targetService) throw new Error('Save service details before uploading portfolio media.');
       }
       const serviceId = targetService.id;
-      setBusy(true); setError(''); setMessage('');
+      setBusy(true);
+      setError('');
+      setMessage('');
       let pos = mediaItems.length;
-      const successful = await runUploadBatch(files, async (file, onProgress) => {
-        const bad = validateUploadRequest('service', file);
-        if (bad) throw new Error(bad);
-        await uploadMedia({
-          target: { kind: 'service', id: serviceId },
-          file,
-          position: pos,
-          onProgress,
-        });
-        pos++;
-      }, report, err => parseDbError(err).message);
+      const successful = await runUploadBatch(
+        files,
+        async (file, onProgress) => {
+          const bad = validateUploadRequest('service', file);
+          if (bad) throw new Error(bad);
+          await uploadMedia({
+            target: { kind: 'service', id: serviceId },
+            file,
+            position: pos,
+            onProgress,
+          });
+          pos++;
+        },
+        report,
+        (err) => parseDbError(err).message
+      );
       if (successful) {
-        await qc.invalidateQueries({ predicate: q => ['service-media', 'seller-services', 'showroom', 'public-feed', 'public-search', 'seller-subscription-state'].includes(String(q.queryKey[0])) });
+        await qc.invalidateQueries({
+          predicate: (q) =>
+            ['service-media', 'seller-services', 'showroom', 'public-feed', 'public-search', 'seller-subscription-state'].includes(
+              String(q.queryKey[0])
+            ),
+        });
         setMessage(`${successful} portfolio file${successful === 1 ? '' : 's'} uploaded.`);
       }
     } catch (err) {
@@ -260,14 +497,13 @@ function ServiceWizard({
     }
   };
 
-
   // Delete Media Item
   const handleDeleteMedia = async (mediaId: string) => {
     if (!confirm('Remove this photo/video from your service portfolio?')) return;
     setBusy(true);
     try {
-      const { error } = await supabase.from('service_media').delete().eq('id', mediaId);
-      if (error) throw error;
+      const { error: err } = await supabase.from('service_media').delete().eq('id', mediaId);
+      if (err) throw err;
       await refetchMedia();
     } catch (err: any) {
       setError(err?.message ?? 'Failed to remove media.');
@@ -275,6 +511,8 @@ function ServiceWizard({
       setBusy(false);
     }
   };
+
+  const currentCategoryName = categories.find((c) => c.id === categoryId)?.name ?? 'Service';
 
   return (
     <div className="mx-auto max-w-3xl pb-20 pt-6">
@@ -306,6 +544,26 @@ function ServiceWizard({
             onClick={async () => {
               if (!current) {
                 const s = await saveDraft();
+                if (s) setStep('specifications');
+              } else {
+                setStep('specifications');
+              }
+            }}
+            className={`rounded px-2.5 py-1 ${
+              step === 'specifications'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            2. Specifications
+          </button>
+          <span>→</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              if (!current) {
+                const s = await saveDraft();
                 if (s) setStep('media');
               } else {
                 setStep('media');
@@ -315,7 +573,7 @@ function ServiceWizard({
               step === 'media' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            2. Portfolio Media
+            3. Portfolio Media
           </button>
           <span>→</span>
           <button
@@ -326,7 +584,7 @@ function ServiceWizard({
               step === 'preview' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            3. Review & Live
+            4. Review & Live
           </button>
         </div>
       </div>
@@ -529,6 +787,122 @@ function ServiceWizard({
               disabled={busy}
               onClick={async () => {
                 const s = await saveDraft();
+                if (s) setStep('specifications');
+              }}
+            >
+              Next: Specifications & Capabilities →
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* STEP 2: Specifications & Capabilities */}
+      {step === 'specifications' && (
+        <div className="mt-6 space-y-6">
+          <div>
+            <h1 className="font-display text-xl font-bold">Specifications & Capabilities</h1>
+            <p className="text-xs text-muted-foreground">
+              Define the specialized materials, equipment models, warranties, and scope options for {currentCategoryName}.
+            </p>
+          </div>
+
+          {applicableAttrs.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-8 text-center text-xs text-muted-foreground">
+              <SlidersHorizontal className="mx-auto size-8 text-muted-foreground/60 mb-2" />
+              <p>No predefined specifications required for this service category.</p>
+              <p className="mt-1">You can continue to portfolio media upload.</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {applicableAttrs.map((a) => {
+                const val = attrValues[a.id] ?? '';
+                const setVal = (v: string) => setAttrValues((prev) => ({ ...prev, [a.id]: v }));
+
+                return (
+                  <div key={a.id} className="rounded-xl border bg-card p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-bold">
+                        {a.label} {a.unit ? `(${a.unit})` : ''}
+                        {a.is_required && <span className="text-primary ml-1">*</span>}
+                      </Label>
+                      {a.data_type === 'multiselect' && (
+                        <span className="text-[10px] text-muted-foreground uppercase font-semibold">Select all that apply</span>
+                      )}
+                    </div>
+
+                    {a.data_type === 'select' ? (
+                      <select
+                        value={val}
+                        onChange={(e) => setVal(e.target.value)}
+                        className="h-10 w-full rounded-md border bg-card px-3 text-xs"
+                      >
+                        <option value="">Not specified</option>
+                        {(a.options ?? []).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    ) : a.data_type === 'multiselect' ? (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {(a.options ?? []).map((opt) => {
+                          const parts = val.split(/[|,]/).map((x) => x.trim()).filter(Boolean);
+                          const isSelected = parts.includes(opt);
+                          return (
+                            <button
+                              type="button"
+                              key={opt}
+                              onClick={() => {
+                                const next = isSelected ? parts.filter((x) => x !== opt) : [...parts, opt];
+                                setVal(next.join(', '));
+                              }}
+                              className={`rounded-full border px-3 py-1 text-xs transition ${
+                                isSelected
+                                  ? 'border-primary bg-primary/10 text-primary font-bold shadow-sm'
+                                  : 'border-border bg-secondary/50 text-foreground hover:bg-secondary'
+                              }`}
+                            >
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : a.data_type === 'boolean' ? (
+                      <select
+                        value={val}
+                        onChange={(e) => setVal(e.target.value)}
+                        className="h-10 w-full rounded-md border bg-card px-3 text-xs"
+                      >
+                        <option value="">Not specified</option>
+                        <option value="true">Yes / Included</option>
+                        <option value="false">No / Excluded</option>
+                      </select>
+                    ) : (
+                      <Input
+                        type={['number', 'decimal', 'measurement'].includes(a.data_type) ? 'number' : 'text'}
+                        value={val}
+                        onChange={(e) => setVal(e.target.value)}
+                        className="text-xs"
+                        placeholder={`Enter ${a.label.toLowerCase()}…`}
+                      />
+                    )}
+
+                    {a.help_text && <p className="text-[11px] text-muted-foreground">{a.help_text}</p>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between border-t pt-4">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setStep('details')}>
+              ← Back to Details
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={async () => {
+                const s = await saveDraft();
                 if (s) setStep('media');
               }}
             >
@@ -538,7 +912,7 @@ function ServiceWizard({
         </div>
       )}
 
-      {/* STEP 2: Portfolio Media */}
+      {/* STEP 3: Portfolio Media */}
       {step === 'media' && (
         <div className="mt-6 space-y-6">
           <div>
@@ -553,7 +927,10 @@ function ServiceWizard({
             title="Drop portfolio photos or videos here"
             guidance={`JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, JXL · ${MEDIA_LIMITS.image.maxBytes / 1024 / 1024} MB per photo. MP4, WebM, MOV · ${MEDIA_LIMITS.video.maxBytes / 1024 / 1024} MB per video · up to ${MEDIA_LIMITS.video.maxSeconds} seconds.`}
             accept={SERVICE_MEDIA_ACCEPT}
-            multiple disabled={busy} validate={file => validateUploadRequest('service', file)} onFiles={handleUploadMedia}
+            multiple
+            disabled={busy}
+            validate={(file) => validateUploadRequest('service', file)}
+            onFiles={handleUploadMedia}
           />
 
           {/* Media Grid */}
@@ -600,8 +977,8 @@ function ServiceWizard({
           </div>
 
           <div className="flex items-center justify-between border-t pt-4">
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => setStep('details')}>
-              ← Back to Details
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setStep('specifications')}>
+              ← Back to Specifications
             </Button>
             <Button size="sm" disabled={busy} onClick={() => setStep('preview')}>
               Next: Review & Publish →
@@ -610,13 +987,13 @@ function ServiceWizard({
         </div>
       )}
 
-      {/* STEP 3: Preview & Publish */}
+      {/* STEP 4: Review & Publish */}
       {step === 'preview' && (
         <div className="mt-6 space-y-6">
           <div>
             <h1 className="font-display text-xl font-bold">Review & Showroom Visibility</h1>
             <p className="text-xs text-muted-foreground">
-              Preview your service as clients will see it in your showroom.
+              Preview your service as clients will see it in your showroom and in directory search.
             </p>
           </div>
 
@@ -625,7 +1002,7 @@ function ServiceWizard({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <span className="rounded bg-primary/10 px-2.5 py-0.5 text-xs font-bold uppercase text-primary">
-                  {categories.find((c) => c.id === categoryId)?.name ?? 'Service'}
+                  {currentCategoryName}
                 </span>
                 <h2 className="mt-2 font-display text-2xl font-extrabold">{title || 'Service Title'}</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -647,6 +1024,30 @@ function ServiceWizard({
             <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/90">
               {description || 'No description provided.'}
             </p>
+
+            {/* Specifications Pill List */}
+            {applicableAttrs.some((a) => attrValues[a.id]) && (
+              <div className="rounded-xl border bg-secondary/20 p-4 space-y-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Capabilities & Specs</h4>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {applicableAttrs
+                    .filter((a) => attrValues[a.id])
+                    .map((a) => (
+                      <div key={a.id} className="text-xs">
+                        <span className="text-muted-foreground font-medium">{a.label}: </span>
+                        <span className="font-semibold text-foreground">
+                          {attrValues[a.id] === 'true'
+                            ? 'Yes'
+                            : attrValues[a.id] === 'false'
+                            ? 'No'
+                            : attrValues[a.id]}
+                          {a.unit ? ` ${a.unit}` : ''}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
 
             {/* Media Carousel / Grid */}
             {mediaItems.length > 0 && (
@@ -707,7 +1108,11 @@ function ServiceWizard({
                 {busy ? 'Saving…' : 'Save as Draft'}
               </Button>
               <Button size="sm" disabled={busy} onClick={publishService}>
-                {busy ? 'Publishing…' : current?.status === 'published' ? 'Update Published Service' : 'Publish to Showroom'}
+                {busy
+                  ? 'Publishing…'
+                  : current?.status === 'published'
+                  ? 'Update Published Service'
+                  : 'Publish to Showroom'}
               </Button>
             </div>
           </div>

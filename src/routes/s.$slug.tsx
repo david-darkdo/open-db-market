@@ -134,30 +134,87 @@ function Showroom() {
         {/* Showroom grid */}
         {seller.mode === 'service' && subscriptionActive && (
           <section aria-label="Service portfolio" className="space-y-6">
-            {data.services.map(s => (
-              <article key={s.id} className="border-b pb-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold">{s.title}</h2>
+            {data.services.map((s: any) => (
+              <article key={s.id} className="rounded-2xl border bg-card p-6 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    {s.category?.name && (
+                      <span className="rounded bg-primary/10 px-2.5 py-0.5 text-xs font-bold uppercase text-primary">
+                        {s.category.name}
+                      </span>
+                    )}
+                    <h2 className="mt-2 font-display text-xl font-bold">{s.title}</h2>
+                    {(s.city || s.state) && (
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Coverage: {[s.city, s.state].filter(Boolean).join(', ')}
+                      </p>
+                    )}
+                  </div>
                   {s.amount !== null && (
-                    <span className="font-mono text-sm font-bold text-primary">
-                      {formatMoney(Number(s.amount), s.currency_code)}
-                    </span>
+                    <div className="text-right">
+                      <span className="font-mono text-base font-bold text-primary">
+                        {s.is_starting_price ? 'From ' : ''}
+                        {formatMoney(Number(s.amount), s.currency_code)}
+                      </span>
+                      {s.price_unit && (
+                        <p className="text-[11px] text-muted-foreground">/ {s.price_unit}</p>
+                      )}
+                    </div>
                   )}
                 </div>
-                <p className="my-2 text-sm">{s.description}</p>
-                <div className="grid grid-cols-2 gap-3">
-                  {s.service_media.map((m, i) =>
-                    m.media?.kind === 'video' ? (
-                      <video key={i} controls className="col-span-2 w-full rounded-xl" src={publicMediaUrl(m.media.storage_path) ?? ''} />
-                    ) : (
-                      m.media && <img key={i} alt={s.title} className="aspect-square w-full rounded-xl object-cover" src={publicMediaUrl(m.media.storage_path) ?? ''} />
-                    )
-                  )}
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
+
+                <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/90">
+                  {s.description}
+                </p>
+
+                {/* Capabilities & Specifications */}
+                {s.service_attribute_values && s.service_attribute_values.length > 0 && (
+                  <div className="rounded-xl border bg-secondary/20 p-3.5 space-y-1.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Capabilities & Specs</p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {s.service_attribute_values.map((v: any) => {
+                        const val = v.value_text ?? (v.value_number !== null ? String(v.value_number) : v.value_bool ? 'Yes' : 'No');
+                        if (!val) return null;
+                        return (
+                          <div key={v.id} className="rounded-lg border bg-background/80 px-2.5 py-1 text-xs">
+                            <span className="text-muted-foreground font-medium">{v.attr?.label}: </span>
+                            <span className="font-semibold text-foreground">{val}{v.attr?.unit ? ' ' + v.attr.unit : ''}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Media grid */}
+                {s.service_media && s.service_media.length > 0 && (
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    {s.service_media.map((m: any, i: number) =>
+                      m.media?.kind === 'video' ? (
+                        <video
+                          key={i}
+                          controls
+                          className="col-span-2 aspect-video w-full rounded-xl bg-black object-contain"
+                          src={publicMediaUrl(m.media.storage_path) ?? ''}
+                        />
+                      ) : (
+                        m.media && (
+                          <img
+                            key={i}
+                            alt={s.title}
+                            className="aspect-square w-full rounded-xl object-cover border"
+                            src={publicMediaUrl(m.media.storage_path) ?? ''}
+                          />
+                        )
+                      )
+                    )}
+                  </div>
+                )}
+
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-3">
                   <Button asChild variant="whatsapp">
                     <a href={whatsappLink(seller.whatsapp_e164, s.title, [])} target="_blank" rel="noopener noreferrer">
-                      <MessageCircle className="size-4" />Enquire on WhatsApp
+                      <MessageCircle className="size-4" /> Enquire on WhatsApp
                     </a>
                   </Button>
                   {isOwner && (
@@ -171,7 +228,7 @@ function Showroom() {
             {!data.services.length && <p className="py-8 text-muted-foreground">No published services yet.</p>}
           </section>
         )}
-        {seller.mode === 'product' && subscriptionActive && <ShowroomProducts sellerId={seller.id} facets={data.facets} total={data.productCount} initialListings={data.initialListings} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
+        {seller.mode === 'product' && subscriptionActive && <ShowroomProducts sellerId={seller.id} facets={data.facets} families={data.families ?? []} total={data.productCount} initialListings={data.initialListings} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
         {seller.mode === 'product' && !subscriptionActive && isOwner && (
           <ExpiredOwnerProducts
             sellerId={seller.id}
@@ -185,30 +242,37 @@ function Showroom() {
 
 
 type Facet = { category_id: string; category_name: string; category_slug: string; subcategory_id: string | null; subcategory_name: string | null; listings: number };
+type ShowroomFamily = { id: string; name: string; slug: string; category_id: string; listings: number };
 type InitialShowroomItem = Awaited<ReturnType<typeof getShowroomListingsFn>>[number];
-function ShowroomProducts({ sellerId, facets, total, initialListings, isOwner, card, label }: { sellerId: string; facets: Facet[]; total: number; initialListings?: InitialShowroomItem[]; isOwner: boolean; card: { seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean }; label: string }) {
-  const [cat, setCat] = useState(''); const [sub, setSub] = useState('');
+function ShowroomProducts({ sellerId, facets, families = [], total, initialListings, isOwner, card, label }: { sellerId: string; facets: Facet[]; families?: ShowroomFamily[]; total: number; initialListings?: InitialShowroomItem[]; isOwner: boolean; card: { seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean }; label: string }) {
+  const [cat, setCat] = useState(''); const [sub, setSub] = useState(''); const [fam, setFam] = useState('');
   const cats = [...new Map(facets.map(f => [f.category_id, { id: f.category_id, name: f.category_name, n: 0 }])).values()];
   for (const f of facets) { const c = cats.find(x => x.id === f.category_id); if (c) c.n += Number(f.listings); }
   const subs = facets.filter(f => f.category_id === cat && f.subcategory_id);
-  const isUnfiltered = !cat && !sub;
+  const relevantFamilies = families.filter(f => !cat || f.category_id === cat);
+  const isUnfiltered = !cat && !sub && !fam;
   const q = useInfiniteQuery({
-    queryKey: ['showroom-listings', sellerId, cat, sub],
+    queryKey: ['showroom-listings', sellerId, cat, sub, fam],
     initialPageParam: 0,
     ...(isUnfiltered && initialListings ? { initialData: { pages: [initialListings], pageParams: [0] } } : {}),
-    queryFn: ({ pageParam }) => getShowroomListingsFn({ data: { sellerId, category: cat, subcategory: sub, offset: pageParam } }),
+    queryFn: ({ pageParam }) => getShowroomListingsFn({ data: { sellerId, category: cat, subcategory: sub, family: fam, offset: pageParam } }),
     getNextPageParam: (last, all) => (last.length === SHOWROOM_PAGE ? all.length * SHOWROOM_PAGE : undefined),
   });
   const items = q.data?.pages.flat() ?? [];
   const chip = (on: boolean) => `shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${on ? 'bg-primary text-primary-foreground' : 'bg-secondary text-foreground hover:bg-secondary/70'}`;
   return <section aria-label={label}>
     {cats.length > 0 && <nav aria-label="Showroom categories" className="mb-2 flex gap-2 overflow-x-auto pb-1">
-      <button type="button" className={chip(!cat)} aria-pressed={!cat} onClick={() => { setCat(''); setSub(''); }}>All · {total}</button>
-      {cats.map(c => <button type="button" key={c.id} className={chip(cat === c.id)} aria-pressed={cat === c.id} onClick={() => { setCat(c.id); setSub(''); }}>{c.name} · {c.n}</button>)}
+      <button type="button" className={chip(!cat)} aria-pressed={!cat} onClick={() => { setCat(''); setSub(''); setFam(''); }}>All · {total}</button>
+      {cats.map(c => <button type="button" key={c.id} className={chip(cat === c.id)} aria-pressed={cat === c.id} onClick={() => { setCat(c.id); setSub(''); setFam(''); }}>{c.name} · {c.n}</button>)}
     </nav>}
-    {subs.length > 0 && <nav aria-label="Subcategories" className="mb-3 flex gap-1.5 overflow-x-auto pb-1 text-xs">
-      <button type="button" className={`shrink-0 rounded-full border px-2.5 py-0.5 ${!sub ? 'border-primary text-primary' : 'text-muted-foreground'}`} onClick={() => setSub('')}>All</button>
-      {subs.map(s => <button type="button" key={s.subcategory_id} className={`shrink-0 rounded-full border px-2.5 py-0.5 ${sub === s.subcategory_id ? 'border-primary text-primary' : 'text-muted-foreground'}`} aria-pressed={sub === s.subcategory_id} onClick={() => setSub(s.subcategory_id!)}>{s.subcategory_name} · {s.listings}</button>)}
+    {subs.length > 0 && <nav aria-label="Subcategories" className="mb-2 flex gap-1.5 overflow-x-auto pb-1 text-xs">
+      <button type="button" className={`shrink-0 rounded-full border px-2.5 py-0.5 ${!sub ? 'border-primary text-primary font-medium' : 'text-muted-foreground'}`} onClick={() => { setSub(''); setFam(''); }}>All subcategories</button>
+      {subs.map(s => <button type="button" key={s.subcategory_id} className={`shrink-0 rounded-full border px-2.5 py-0.5 ${sub === s.subcategory_id ? 'border-primary text-primary font-semibold' : 'text-muted-foreground'}`} aria-pressed={sub === s.subcategory_id} onClick={() => { setSub(s.subcategory_id!); setFam(''); }}>{s.subcategory_name} · {s.listings}</button>)}
+    </nav>}
+    {relevantFamilies.length > 0 && <nav aria-label="Collections and product families" className="mb-3 flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+      <span className="shrink-0 text-[10px] font-bold text-muted-foreground uppercase tracking-wider mr-1">Collections:</span>
+      <button type="button" className={`shrink-0 rounded-full border px-2.5 py-0.5 ${!fam ? 'border-primary bg-primary/10 text-primary font-medium' : 'text-muted-foreground'}`} onClick={() => setFam('')}>All</button>
+      {relevantFamilies.map(f => <button type="button" key={f.id} className={`shrink-0 rounded-full border px-2.5 py-0.5 ${fam === f.id ? 'border-primary bg-primary/10 text-primary font-semibold' : 'text-muted-foreground hover:text-foreground'}`} aria-pressed={fam === f.id} onClick={() => setFam(f.id)}>{f.name} · {f.listings}</button>)}
     </nav>}
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
       {items.map(l => <div key={l.id} className="relative"><ListingCard l={{ ...l, ...card }} />{isOwner && <OwnerProductMenu id={l.id} slug={l.slug} />}</div>)}

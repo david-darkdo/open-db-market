@@ -74,7 +74,7 @@ export const getListingFn = createServerFn({ method: "GET" })
     const { data: l } = await sb
       .from("listings")
       .select(
-        "id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,catalogue_family_id,seller_id,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug)",
+        "id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,catalogue_family_id,seller_id,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug),catalogue_family:catalogue_families(name,slug)",
       )
       .eq("slug", data.slug)
       .eq("status", "published")
@@ -160,11 +160,11 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     }
     if (!store) return null;
 
-    const [sellerResult, facetsResult, countResult, servicesResult, followersResult, listingsResult] = await Promise.all([
+    const [sellerResult, facetsResult, countResult, servicesResult, followersResult, listingsResult, familyResult] = await Promise.all([
       sb.from("sellers").select("id,mode,whatsapp_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
       sb.rpc("showroom_facets", { p_seller: store.seller_id }),
       sb.from("listings").select("id", { count: "exact", head: true }).eq("seller_id", store.seller_id).eq("status", "published"),
-      sb.from("services").select("id,title,description,amount,currency_code,service_media(media:media_assets(storage_path,kind))").eq("seller_id", store.seller_id).eq("status", "published"),
+      sb.from("services").select("id,title,description,amount,currency_code,price_unit,is_starting_price,city,state,category:categories(name,slug),service_media(media:media_assets(storage_path,kind)),service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type))").eq("seller_id", store.seller_id).eq("status", "published"),
       sb.rpc("showroom_follower_count", { p_seller: store.seller_id }),
       sb.from("listings")
         .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
@@ -172,6 +172,11 @@ export const getShowroomFn = createServerFn({ method: "GET" })
         .eq("status", "published")
         .order("published_at", { ascending: false })
         .range(0, SHOWROOM_PAGE - 1),
+      sb.from("listings")
+        .select("catalogue_family_id,catalogue_family:catalogue_families(id,name,slug,category_id)")
+        .eq("seller_id", store.seller_id)
+        .eq("status", "published")
+        .not("catalogue_family_id", "is", null),
     ]);
 
     const requiredErrors = [
@@ -211,10 +216,24 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       state: r.state as string | null,
       primary_path: (r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path as string | null) ?? null,
     }));
+    const famMap = new Map<string, { id: string; name: string; slug: string; category_id: string; listings: number }>();
+    for (const row of ((familyResult as any)?.data ?? []) as any[]) {
+      const fam = row.catalogue_family;
+      if (!fam?.id) continue;
+      const prev = famMap.get(fam.id);
+      if (prev) {
+        prev.listings++;
+      } else {
+        famMap.set(fam.id, { id: fam.id, name: fam.name, slug: fam.slug, category_id: fam.category_id, listings: 1 });
+      }
+    }
+    const showroomFamilies = Array.from(famMap.values());
+
     return {
       store,
       seller: sellerResult.data,
       facets: subscriptionActive ? facetsResult.data ?? [] : [],
+      families: subscriptionActive ? showroomFamilies : [],
       productCount: subscriptionActive ? countResult.count ?? 0 : 0,
       followerCount: Number(followersResult.data ?? 0),
       services: subscriptionActive ? servicesResult.data ?? [] : [],
@@ -240,7 +259,7 @@ export const getRequestOrigin = createServerFn({ method: "GET" }).handler(() => 
 export const SHOWROOM_PAGE = 24;
 /** Incremental, filterable showroom grid: published listings only, one page at a time. */
 export const getShowroomListingsFn = createServerFn({ method: "GET" })
-  .inputValidator((i: { sellerId: string; category?: string; subcategory?: string; offset?: number }) => i)
+  .inputValidator((i: { sellerId: string; category?: string; subcategory?: string; family?: string; offset?: number }) => i)
   .handler(async ({ data }) => {
     const sb = await db();
     const { data: quota, error: quotaError } = await sb.rpc('seller_entitlement', { _seller: data.sellerId, _key: 'max_active_listings' });
@@ -251,6 +270,7 @@ export const getShowroomListingsFn = createServerFn({ method: "GET" })
       .eq("seller_id", data.sellerId).eq("status", "published");
     if (data.category) q = q.eq("category_id", data.category);
     if (data.subcategory) q = q.eq("subcategory_id", data.subcategory);
+    if (data.family) q = q.eq("catalogue_family_id", data.family);
     const off = Math.max(0, data.offset ?? 0);
     const { data: rows, error } = await q.order("published_at", { ascending: false }).range(off, off + SHOWROOM_PAGE - 1);
     if (error) throw new Error(error.message);
@@ -294,4 +314,104 @@ export const getOwnerInactiveShowroomListingsFn = createServerFn({ method: "GET"
       primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
       is_draft: r.status === "draft",
     }));
+  });
+
+export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
+  .inputValidator(
+    (i?: {
+      q?: string;
+      category?: string;
+      subcategory?: string;
+      city?: string;
+      limit?: number;
+      offset?: number;
+    }) => i ?? {}
+  )
+  .handler(async ({ data }) => {
+    try {
+      const sb = await db();
+      let query = sb
+        .from("services")
+        .select(`
+          id,
+          title,
+          slug,
+          description,
+          amount,
+          currency_code,
+          price_unit,
+          is_starting_price,
+          city,
+          state,
+          seller_id,
+          created_at,
+          category:categories(id,name,slug),
+          subcategory:subcategories(id,name,slug),
+          seller:sellers(id,is_verified,whatsapp_e164,status),
+          service_media(id,position,media:media_assets(storage_path,kind)),
+          service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type))
+        `)
+        .eq("status", "published");
+
+      if (data?.city) {
+        query = query.ilike("city", `%${data.city}%`);
+      }
+      if (data?.q) {
+        query = query.or(`title.ilike.%${data.q}%,description.ilike.%${data.q}%`);
+      }
+
+      const offset = data?.offset ?? 0;
+      const limit = data?.limit ?? 30;
+
+      const { data: rows, error } = await query
+        .order("created_at", { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (error) {
+        console.error("getServicesMarketplaceFn query error:", error);
+        return { items: [], total: 0 };
+      }
+
+      // Filter active sellers & filter category / subcategory if specified
+      let activeServices = (rows ?? []).filter(
+        (s: any) => !s.seller || s.seller.status === "active"
+      );
+
+      if (data?.category) {
+        activeServices = activeServices.filter(
+          (s: any) => s.category?.slug === data.category
+        );
+      }
+      if (data?.subcategory) {
+        activeServices = activeServices.filter(
+          (s: any) => s.subcategory?.slug === data.subcategory
+        );
+      }
+
+      // Fetch storefront details for sellers
+      const sellerIds = [...new Set(activeServices.map((s: any) => s.seller_id).filter(Boolean))];
+      const stores = sellerIds.length
+        ? (
+            await sb
+              .from("storefronts")
+              .select("seller_id,display_name,slug,city,state,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
+              .in("seller_id", sellerIds)
+          ).data ?? []
+        : [];
+
+      const storeBySeller = new Map(stores.map((st: any) => [st.seller_id, st]));
+
+      const items = activeServices.map((s: any) => ({
+        ...s,
+        store: storeBySeller.get(s.seller_id) ?? null,
+      }));
+
+      return {
+        items,
+        total: items.length,
+      };
+    } catch (err) {
+      console.error("getServicesMarketplaceFn error:", err);
+      return { items: [], total: 0 };
+    }
   });

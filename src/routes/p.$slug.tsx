@@ -91,7 +91,7 @@ function Product() {
       </div>
       {data.related.length > 0 && (
         <section className="mt-12">
-          <h2 className="mb-5 font-display text-xl font-bold">More from this seller's {data.listing.family?.name ?? 'collection'}</h2>
+          <h2 className="mb-5 font-display text-xl font-bold">More from this seller's {((data.listing as any).catalogue_family?.name) ?? data.listing.family?.name ?? 'collection'}</h2>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{data.related.map(l => <ListingCard key={l.id} l={l} />)}</div>
         </section>
       )}
