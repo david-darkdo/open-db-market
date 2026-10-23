@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { publicMediaUrl } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -93,6 +93,7 @@ export function ProductGallery({
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [isImageViewerOpen, setIsImageViewerOpen] = useState(false);
   const resumeTimer = useRef<NodeJS.Timeout | null>(null);
 
   const totalItems = rotationItems.length;
@@ -108,6 +109,21 @@ export function ProductGallery({
 
     return () => clearInterval(interval);
   }, [totalItems, isPaused, autoRotateIntervalMs]);
+
+  // Keep the page in place while the full-screen image viewer is open.
+  useEffect(() => {
+    if (!isImageViewerOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsImageViewerOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isImageViewerOpen]);
 
   // Cleanup resume timer on unmount
   useEffect(() => {
@@ -155,12 +171,19 @@ export function ProductGallery({
     >
       {/* Main hero image display with smooth transition */}
       <div className="relative aspect-square w-full overflow-hidden rounded-2xl border bg-card shadow-sm">
-        <img
-          key={currentItem.key}
-          src={currentUrl ?? ''}
-          alt={currentItem.title}
-          className="size-full object-cover transition-opacity duration-300 motion-reduce:transition-none"
-        />
+        <button
+          type="button"
+          onClick={() => setIsImageViewerOpen(true)}
+          aria-label={`View full image: ${currentItem.title}`}
+          className="absolute inset-0 z-0 size-full cursor-zoom-in"
+        >
+          <img
+            key={currentItem.key}
+            src={currentUrl ?? ''}
+            alt={currentItem.title}
+            className="size-full object-cover transition-opacity duration-300 motion-reduce:transition-none"
+          />
+        </button>
 
         {/* Carousel Prev/Next Buttons */}
         {totalItems > 1 && (
@@ -204,6 +227,31 @@ export function ProductGallery({
           </div>
         )}
       </div>
+
+      {isImageViewerOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/95 p-3 backdrop-blur-sm sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Full-size image: ${currentItem.title}`}
+          onClick={() => setIsImageViewerOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setIsImageViewerOpen(false)}
+            aria-label="Close full-size image"
+            className="absolute right-4 top-4 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-white/10 text-white shadow-lg transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <X className="size-6" />
+          </button>
+          <img
+            src={currentUrl ?? ''}
+            alt={currentItem.title}
+            onClick={event => event.stopPropagation()}
+            className="max-h-[calc(100dvh-2rem)] max-w-full select-none object-contain sm:max-h-[calc(100dvh-3rem)]"
+          />
+        </div>
+      )}
 
       {/* Two explicit thumbnail sections: Section 1 (Current listing views) & Section 2 (Child Products) */}
       <div className="space-y-3">
