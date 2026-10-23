@@ -97,7 +97,7 @@ export const getListingFn = createServerFn({ method: "GET" })
         .eq("listing_id", l.id)
         .order("position"),
       sb.from("sellers").select("id,whatsapp_e164,is_verified,mode").eq("id", l.seller_id).maybeSingle(),
-      sb.from("storefronts").select("display_name,slug,city,state,tagline,logo_path").eq("seller_id", l.seller_id).maybeSingle(),
+      sb.from("storefronts").select("display_name,slug,city,state,tagline,logo_path,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)").eq("seller_id", l.seller_id).maybeSingle(),
       (l.catalogue_family_id || l.family_id)
         ? sb
             .from("listings")
