@@ -1,8 +1,7 @@
-import { useState, useId } from 'react';
+import { useState } from 'react';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import {
-  BadgeCheck,
   Briefcase,
   MapPin,
   Search,
@@ -10,6 +9,8 @@ import {
   Store,
   X,
 } from 'lucide-react';
+import { ListingCard } from '@/components/ListingCard';
+import { ServiceCard } from '@/components/ServiceCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -25,20 +26,25 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import { ListingCard } from '@/components/ListingCard';
-import { ServiceCard } from '@/components/ServiceCard';
 import {
-  searchListingsFn,
-  getTaxonomyFn,
-  searchSellersFn,
   getServicesMarketplaceFn,
+  getTaxonomyFn,
+  searchListingsFn,
+  searchSellersFn,
 } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
-import { NG_STATES, publicMediaUrl } from '@/lib/format';
+
+const NG_STATES = [
+  'Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno',
+  'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu', 'FCT (Abuja)', 'Gombe',
+  'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara',
+  'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo', 'Plateau',
+  'Rivers', 'Sokoto', 'Taraba', 'Yobe', 'Zamfara'
+];
 
 type ListingType = 'all' | 'products' | 'services';
 
-export type SearchFilters = {
+type SearchFilters = {
   q: string;
   type: ListingType;
   category: string;
@@ -137,7 +143,9 @@ function SearchPage() {
   const navigate = useNavigate();
 
   const [draftQuery, setDraftQuery] = useState(search.q);
-  const [filterOpen, setFilterOpen] = useState(false);
+  // Separate desktop and mobile states to avoid concurrent portal unmounting conflicts
+  const [desktopFilterOpen, setDesktopFilterOpen] = useState(false);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   const { data: taxData } = useQuery(taxonomyQuery);
   const tax = taxData ?? { niches: [], categories: [], subcategories: [] };
@@ -176,7 +184,8 @@ function SearchPage() {
   };
 
   const handleApplyFilters = (filters: Partial<SearchFilters>) => {
-    setFilterOpen(false);
+    setDesktopFilterOpen(false);
+    setMobileFilterOpen(false);
     void navigate({
       to: '/search',
       search: (prev) => ({
@@ -187,7 +196,8 @@ function SearchPage() {
   };
 
   const handleResetFilters = () => {
-    setFilterOpen(false);
+    setDesktopFilterOpen(false);
+    setMobileFilterOpen(false);
     void navigate({
       to: '/search',
       search: () => ({
@@ -211,10 +221,30 @@ function SearchPage() {
   const activeCatObj = search.category ? categories.find((c) => c.slug === search.category) : null;
   const activeSubObj = search.sub ? subcategories.find((s) => s.slug === search.sub) : null;
 
-  const totalResults =
-    (search.type === 'all' || search.type === 'products' ? productRows.length : 0) +
-    (search.type === 'all' || search.type === 'services' ? serviceItems.length : 0) +
-    (sellerRows.length);
+  // Interleave products and services into a unified mixed result stream for "all" mode
+  type MixedResult =
+    | { kind: 'product'; data: (typeof productRows)[0] }
+    | { kind: 'service'; data: (typeof serviceItems)[0] };
+
+  const mixedStream: MixedResult[] = [];
+  if (search.type === 'all') {
+    let pIdx = 0;
+    let sIdx = 0;
+    while (pIdx < productRows.length || sIdx < serviceItems.length) {
+      if (pIdx < productRows.length) {
+        mixedStream.push({ kind: 'product', data: productRows[pIdx++] });
+      }
+      if (sIdx < serviceItems.length) {
+        mixedStream.push({ kind: 'service', data: serviceItems[sIdx++] });
+      }
+    }
+  }
+
+  const hasAnyResults =
+    (search.type === 'all' && (productRows.length > 0 || serviceItems.length > 0)) ||
+    (search.type === 'products' && productRows.length > 0) ||
+    (search.type === 'services' && serviceItems.length > 0) ||
+    (search.q.trim().length >= 2 && sellerRows.length > 0);
 
   return (
     <main className="mx-auto min-h-[75vh] max-w-6xl px-4 pb-16 pt-4">
@@ -246,7 +276,7 @@ function SearchPage() {
 
         {/* Desktop Filter Popover */}
         <div className="hidden sm:block">
-          <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+          <Popover open={desktopFilterOpen} onOpenChange={setDesktopFilterOpen}>
             <PopoverTrigger asChild>
               <Button
                 type="button"
@@ -278,7 +308,7 @@ function SearchPage() {
 
         {/* Mobile Filter Sheet */}
         <div className="sm:hidden">
-          <Sheet open={filterOpen} onOpenChange={setFilterOpen}>
+          <Sheet open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
             <SheetTrigger asChild>
               <Button
                 type="button"
@@ -382,94 +412,96 @@ function SearchPage() {
         </div>
       )}
 
-      {/* Results Count & Overview */}
-      <div className="mt-4 flex items-center justify-between border-b pb-3">
-        <p className="text-xs font-semibold text-muted-foreground" aria-live="polite">
-          {totalResults} result{totalResults === 1 ? '' : 's'}
-          {search.q && <span> for &ldquo;{search.q}&rdquo;</span>}
-        </p>
-      </div>
-
-      {/* Main Results View */}
-      <div className="mt-6 space-y-10">
-        {/* Products Grid */}
-        {(search.type === 'all' || search.type === 'products') && (
-          <section aria-label="Products">
-            {search.type === 'all' && productRows.length > 0 && (
-              <h2 className="mb-3 font-display text-lg font-bold text-foreground">
-                Products ({productRows.length})
-              </h2>
+      {/* Main Results Grid — Directly beneath search & filter chips without inventory count disclosure */}
+      <div className="mt-5 space-y-8">
+        {/* Unified Mixed Results Stream (Type === 'all') */}
+        {search.type === 'all' && mixedStream.length > 0 && (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {mixedStream.map((item) =>
+              item.kind === 'product' ? (
+                <ListingCard key={`p-${item.data.listing_id || item.data.id}`} l={item.data} />
+              ) : (
+                <ServiceCard
+                  key={`s-${item.data.id}`}
+                  s={{
+                    id: item.data.id,
+                    slug: item.data.slug,
+                    title: item.data.title,
+                    description: item.data.description,
+                    amount: item.data.amount,
+                    currency_code: item.data.currency_code,
+                    price_unit: item.data.price_unit,
+                    is_starting_price: item.data.is_starting_price,
+                    city: item.data.city,
+                    state: item.data.state,
+                    primary_media_path: item.data.service_media?.[0]?.media?.storage_path ?? null,
+                    primary_media_kind: item.data.service_media?.[0]?.media?.kind ?? 'image',
+                    category_name: item.data.category?.name ?? null,
+                    seller_id: item.data.seller_id,
+                    seller_name: item.data.store?.display_name ?? null,
+                    seller_slug: item.data.store?.slug ?? null,
+                    seller_avatar_path: item.data.store?.avatar?.storage_path ?? null,
+                    seller_verified: item.data.seller?.is_verified ?? null,
+                    seller_whatsapp: item.data.seller?.whatsapp_e164 ?? null,
+                  }}
+                />
+              )
             )}
-            {productRows.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                {productRows.map((l: any) => (
-                  <ListingCard key={l.slug} l={l} />
-                ))}
-              </div>
-            ) : search.type === 'products' ? (
-              <p className="py-12 text-center text-sm text-muted-foreground">
-                No published products match this search.
-              </p>
-            ) : null}
-          </section>
+          </div>
         )}
 
-        {/* Services Grid */}
-        {(search.type === 'all' || search.type === 'services') && (
-          <section aria-label="Services">
-            {search.type === 'all' && serviceItems.length > 0 && (
-              <h2 className="mb-3 font-display text-lg font-bold text-foreground">
-                Services & Portfolios ({serviceItems.length})
-              </h2>
-            )}
-            {serviceItems.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                {serviceItems.map((s: any) => {
-                  const primaryMedia = s.service_media?.[0]?.media;
-                  const store = s.store;
-                  const seller = s.seller;
-                  return (
-                    <ServiceCard
-                      key={s.id}
-                      s={{
-                        id: s.id,
-                        slug: s.slug,
-                        title: s.title,
-                        description: s.description,
-                        amount: s.amount,
-                        currency_code: s.currency_code,
-                        price_unit: s.price_unit,
-                        is_starting_price: s.is_starting_price,
-                        city: s.city,
-                        state: s.state,
-                        primary_media_path: primaryMedia?.storage_path ?? null,
-                        primary_media_kind: primaryMedia?.kind ?? 'image',
-                        category_name: s.category?.name ?? null,
-                        seller_id: s.seller_id,
-                        seller_name: store?.display_name ?? null,
-                        seller_slug: store?.slug ?? null,
-                        seller_avatar_path: store?.avatar?.storage_path ?? null,
-                        seller_verified: seller?.is_verified ?? null,
-                        seller_whatsapp: seller?.whatsapp_e164 ?? null,
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            ) : search.type === 'services' ? (
-              <p className="py-12 text-center text-sm text-muted-foreground">
-                No published services match this search.
-              </p>
-            ) : null}
-          </section>
+        {/* Products-Only Grid (Type === 'products') */}
+        {search.type === 'products' && productRows.length > 0 && (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {productRows.map((p: any) => (
+              <ListingCard key={`p-${p.listing_id || p.id}`} l={p} />
+            ))}
+          </div>
         )}
 
-        {/* Verified Public Storefronts: ONLY SHOWN WHEN SEARCH QUERY >= 2 CHARS */}
+        {/* Services-Only Grid (Type === 'services') */}
+        {search.type === 'services' && serviceItems.length > 0 && (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {serviceItems.map((s: any) => {
+              const primaryMedia = s.service_media?.[0]?.media;
+              const store = s.store;
+              const seller = s.seller;
+              return (
+                <ServiceCard
+                  key={`s-${s.id}`}
+                  s={{
+                    id: s.id,
+                    slug: s.slug,
+                    title: s.title,
+                    description: s.description,
+                    amount: s.amount,
+                    currency_code: s.currency_code,
+                    price_unit: s.price_unit,
+                    is_starting_price: s.is_starting_price,
+                    city: s.city,
+                    state: s.state,
+                    primary_media_path: primaryMedia?.storage_path ?? null,
+                    primary_media_kind: primaryMedia?.kind ?? 'image',
+                    category_name: s.category?.name ?? null,
+                    seller_id: s.seller_id,
+                    seller_name: store?.display_name ?? null,
+                    seller_slug: store?.slug ?? null,
+                    seller_avatar_path: store?.avatar?.storage_path ?? null,
+                    seller_verified: seller?.is_verified ?? null,
+                    seller_whatsapp: seller?.whatsapp_e164 ?? null,
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
+
+        {/* Verified Public Storefronts (only rendered if meaningful search query >= 2 chars) */}
         {search.q.trim().length >= 2 && sellerRows.length > 0 && (
-          <section aria-label="Verified Storefronts" className="border-t pt-8">
-            <h2 className="mb-4 font-display text-lg font-bold text-foreground flex items-center gap-2">
+          <section aria-label="Verified Storefronts" className="border-t pt-6">
+            <h2 className="mb-4 font-display text-base font-bold text-foreground flex items-center gap-2">
               <Store className="size-4 text-primary" />
-              <span>Verified Storefronts ({sellerRows.length})</span>
+              <span>Verified Storefronts</span>
             </h2>
             <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
               {sellerRows.map((s: any) => (
@@ -479,17 +511,18 @@ function SearchPage() {
                   params={{ slug: s.slug }}
                   className="flex items-center gap-3 rounded-xl border bg-card p-3 shadow-xs hover:border-primary/50 transition"
                 >
-                  <span className="grid size-11 shrink-0 place-items-center rounded-full bg-secondary font-display text-sm font-bold text-primary">
-                    {s.display_name.slice(0, 2).toUpperCase()}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-foreground flex items-center gap-1">
-                      <span>{s.display_name}</span>
-                      <BadgeCheck className="size-3.5 text-primary shrink-0" />
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {[s.city, s.state].filter(Boolean).join(', ') || s.tagline || 'Zitro Market Verified Storefront'}
-                    </p>
+                  <div className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-primary">
+                    {s.display_name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-bold text-foreground">{s.display_name}</p>
+                    {s.tagline && <p className="truncate text-[11px] text-muted-foreground">{s.tagline}</p>}
+                    {(s.city || s.state) && (
+                      <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                        <MapPin className="size-2.5 shrink-0" />
+                        {[s.city, s.state].filter(Boolean).join(', ')}
+                      </p>
+                    )}
                   </div>
                 </Link>
               ))}
@@ -498,7 +531,7 @@ function SearchPage() {
         )}
 
         {/* Global Empty State */}
-        {totalResults === 0 && (
+        {!hasAnyResults && (
           <div className="py-16 text-center space-y-3">
             <Search className="mx-auto size-10 text-muted-foreground/40" />
             <p className="text-base font-semibold text-foreground">No marketplace matches found</p>
@@ -554,7 +587,6 @@ function FilterPanel({
 
   const handleTypeChange = (newType: ListingType) => {
     setDraftType(newType);
-    // If the currently selected category is incompatible with the new type, clear it
     if (draftCat) {
       const cat = categories.find((c) => c.slug === draftCat);
       if (cat) {
@@ -573,7 +605,7 @@ function FilterPanel({
 
   const handleCategoryChange = (newCat: string) => {
     setDraftCat(newCat);
-    setDraftSub(''); // Changing category always clears previous subcategory
+    setDraftSub('');
   };
 
   return (

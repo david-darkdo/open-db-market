@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { parseDbError } from '@/lib/db-errors';
 import { formatMoney } from '@/lib/format';
-import { IMAGE_ACCEPT, MAX_IMAGE_BYTES, signedUrls, uploadListingPhoto, validateImage, type MySeller, type ProductMediaRole } from '@/lib/seller';
+import { MAX_IMAGE_BYTES, PRODUCT_MEDIA_ACCEPT, signedUrls, uploadListingPhoto, type MySeller, type ProductMediaRole } from '@/lib/seller';
+import { resolveMediaMime, resourceTypeForMime, MEDIA_LIMITS, PHOTO_FORMATS_ERROR } from '@/lib/media-policy';
 import { FileDropzone } from '@/components/FileDropzone';
 import { runUploadBatch, type UploadReporter } from '@/lib/upload-batch';
 import { applicableAttributes, attributeError, attributeValueColumns, validFamily } from '@/lib/catalogue';
@@ -65,7 +66,7 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   });
 
   const mediaKey = ['editor-media', current?.id];
-  const { data: media = [] } = useQuery({ queryKey: mediaKey, enabled: !!current, queryFn: async () => { const r = await supabase.from('listing_media').select('id,role,position,media_id,media_assets(storage_path)').eq('listing_id', current?.id ?? '').order('position'); if (r.error) throw r.error; const urls = await signedUrls((r.data ?? []).map(m => m.media_assets?.storage_path ?? '')); return (r.data ?? []).map(m => ({ ...m, url: urls[m.media_assets?.storage_path ?? ''] })); } });
+  const { data: media = [] } = useQuery({ queryKey: mediaKey, enabled: !!current, queryFn: async () => { const r = await supabase.from('listing_media').select('id,role,position,media_id,media_assets(storage_path,resource_type,mime_type)').eq('listing_id', current?.id ?? '').order('position'); if (r.error) throw r.error; const urls = await signedUrls((r.data ?? []).map(m => (m.media_assets as any)?.storage_path ?? '')); return (r.data ?? []).map(m => ({ ...m, url: urls[(m.media_assets as any)?.storage_path ?? ''] })); } });
 
   const attrs = useMemo(() => applicableAttributes(tax?.attrs ?? [], category, sub, family), [tax, category, sub, family]);
   const families = (tax?.families ?? []).filter(f => validFamily(f, category, sub));
@@ -143,27 +144,77 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
     catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); }
   };
   const makePrimary = (id: string) => {
+    const targetItem = media.find(m => m.id === id);
+    if ((targetItem as any)?.media_assets?.resource_type === 'video') {
+      setError('A product cannot have a video as its primary image. The primary asset must be an image.');
+      return;
+    }
     if (current?.status === 'published') { setError('Unpublish (save as draft) before changing the primary photo.'); return; }
     const old = media.find(m => m.role === 'primary');
     void mediaAction(() => [...(old ? [supabase.from('listing_media').update({ role: 'gallery' }).eq('id', old.id)] : []), supabase.from('listing_media').update({ role: 'primary', position: 0 }).eq('id', id)]);
   };
   const move = (i: number, d: -1 | 1) => { const a = media[i], b = media[i + d]; if (!a || !b) return; void mediaAction(() => [supabase.from('listing_media').update({ position: b.position === a.position ? a.position + d : b.position }).eq('id', a.id), supabase.from('listing_media').update({ position: a.position }).eq('id', b.id)]); };
 
+  const validateProductFile = (file: { type?: string; name?: string; size: number }): string | null => {
+    const mime = resolveMediaMime(file);
+    const rt = mime ? resourceTypeForMime(mime) : null;
+    if (!mime || !rt) return PHOTO_FORMATS_ERROR;
+    const existingImages = media.filter(m => (m as any).media_assets?.resource_type === 'image' || m.role === 'primary');
+    if (rt === 'video') {
+      if (existingImages.length === 0) {
+        return 'A valid product image must be uploaded before adding a video. The first product asset must be an image.';
+      }
+      if (file.size > MEDIA_LIMITS.video.maxBytes) return 'Video must be 100 MB or smaller.';
+    } else {
+      if (file.size > MAX_IMAGE_BYTES) return 'Photo must be 10 MB or smaller.';
+    }
+    return null;
+  };
+
   const upload = async (files: File[], report: UploadReporter) => {
     if (!files.length || !current || busy || uploadLock.current) return;
     uploadLock.current = true; setBusy(true); setError(''); setMessage('');
     try {
-      let pos = media.length; let hasPrimary = media.some(m => m.role === 'primary');
+      let pos = media.length;
+      let hasPrimary = media.some(m => m.role === 'primary');
+      const existingImages = media.filter(m => (m as any).media_assets?.resource_type === 'image' || m.role === 'primary');
+      let imageCount = existingImages.length;
+
+      // Verify that if no images exist, the first file in batch MUST be an image
+      const firstMime = resolveMediaMime(files[0]);
+      const firstRt = firstMime ? resourceTypeForMime(firstMime) : null;
+      if (imageCount === 0 && firstRt === 'video') {
+        throw new Error('A valid product image must be uploaded before adding a video. The first product asset must be an image.');
+      }
+
       const successful = await runUploadBatch(files, async (file, onProgress) => {
-        const bad = validateImage(file); if (bad) throw new Error(bad);
-        const r: ProductMediaRole = !hasPrimary && role !== 'installation' ? 'primary' : role;
+        const mime = resolveMediaMime(file);
+        const rt = mime ? resourceTypeForMime(mime) : null;
+        if (!mime || !rt) throw new Error(PHOTO_FORMATS_ERROR);
+
+        if (rt === 'video') {
+          if (imageCount === 0) {
+            throw new Error('A valid product image must be uploaded before adding a video. The first product asset must be an image.');
+          }
+          if (file.size > MEDIA_LIMITS.video.maxBytes) throw new Error('Video must be 100 MB or smaller.');
+        } else {
+          if (file.size > MAX_IMAGE_BYTES) throw new Error('Photo must be 10 MB or smaller.');
+        }
+
+        const isVideo = rt === 'video';
+        const r: ProductMediaRole = isVideo
+          ? (role === 'installation' ? 'installation' : 'gallery')
+          : (!hasPrimary && role !== 'installation' ? 'primary' : role);
+
         await uploadListingPhoto({ sellerId: seller.id, listingId: current.id, file, role: r, position: pos, onProgress });
         pos++;
         if (r === 'primary') hasPrimary = true;
+        if (rt === 'image') imageCount++;
       }, report, x => parseDbError(x).message);
+
       if (successful) {
         await qc.invalidateQueries({ predicate: q => ['editor-media', 'showroom', 'showroom-listings', 'public-feed', 'public-search', 'public-product', 'seller-subscription-state'].includes(String(q.queryKey[0])) });
-        setMessage(`${successful} photo${successful === 1 ? '' : 's'} uploaded.`);
+        setMessage(`${successful} asset${successful === 1 ? '' : 's'} uploaded.`);
       }
     } catch (x) { setError(parseDbError(x).message); } finally { uploadLock.current = false; setBusy(false); }
   };
@@ -265,19 +316,25 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
 
     {step === 4 && current && <section>
       <p className="mb-3 text-sm text-muted-foreground">The first product photo becomes the primary image. Tap the star to change it and the arrows to reorder.</p>
-      <div className="mb-5 grid grid-cols-3 gap-3 sm:grid-cols-4">{media.map((m, i) => <div key={m.id} className="rounded-md border p-1">
-        {m.url ? <img src={m.url} alt={`${m.role} product photo`} loading="lazy" className="aspect-square w-full rounded object-cover" /> : <div className="grid aspect-square place-items-center bg-secondary text-xs text-muted-foreground">Legacy photo</div>}
-        <p className="mt-1 text-center text-[11px] font-semibold uppercase">{m.role}</p>
+      <div className="mb-5 grid grid-cols-3 gap-3 sm:grid-cols-4">{media.map((m: any, i) => <div key={m.id} className="rounded-md border p-1">
+        {m.media_assets?.resource_type === 'video' ? (
+          <video src={m.url} playsInline muted loop className="aspect-square w-full rounded object-cover" />
+        ) : m.url ? (
+          <img src={m.url} alt={`${m.role} product photo`} loading="lazy" className="aspect-square w-full rounded object-cover" />
+        ) : (
+          <div className="grid aspect-square place-items-center bg-secondary text-xs text-muted-foreground">Legacy media</div>
+        )}
+        <p className="mt-1 text-center text-[11px] font-semibold uppercase">{m.media_assets?.resource_type === 'video' ? 'Video' : m.role}</p>
         <div className="flex justify-center gap-1">
           <Button size="icon" variant="ghost" aria-label="Move earlier" disabled={busy || i === 0} onClick={() => move(i, -1)}>‹</Button>
-          <Button size="icon" variant="ghost" aria-label="Make primary" disabled={busy || m.role === 'primary'} onClick={() => makePrimary(m.id)}><Star className={`size-4 ${m.role === 'primary' ? 'fill-primary text-primary' : ''}`} /></Button>
+          <Button size="icon" variant="ghost" aria-label="Make primary" disabled={busy || m.role === 'primary' || m.media_assets?.resource_type === 'video'} onClick={() => makePrimary(m.id)}><Star className={`size-4 ${m.role === 'primary' ? 'fill-primary text-primary' : ''}`} /></Button>
           <Button size="icon" variant="ghost" aria-label="Move later" disabled={busy || i === media.length - 1} onClick={() => move(i, 1)}>›</Button>
         </div>
         <Button size="sm" variant="ghost" className="w-full text-xs" disabled={busy} onClick={() => void mediaAction(() => [supabase.from('listing_media').delete().eq('id', m.id)])}>Remove</Button>
       </div>)}</div>
       <div className="space-y-4">
-        <div className="max-w-xs"><Label htmlFor="w-role">Photo type</Label><select id="w-role" disabled={busy} className={selectClass} value={role} onChange={e => setRole(e.target.value as ProductMediaRole)}><option value="gallery">Product photo</option><option value="installation">Installation photo</option></select></div>
-        <FileDropzone title={role === 'installation' ? 'Drop installation photos here' : 'Drop product photos here'} guidance="JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, JXL · up to 10MB per photo" accept={IMAGE_ACCEPT} multiple disabled={busy} validate={validateImage} onFiles={upload} />
+        <div className="max-w-xs"><Label htmlFor="w-role">Media role</Label><select id="w-role" disabled={busy} className={selectClass} value={role} onChange={e => setRole(e.target.value as ProductMediaRole)}><option value="gallery">Product photo / video</option><option value="installation">Installation photo / video</option></select></div>
+        <FileDropzone title={role === 'installation' ? 'Drop installation media here' : 'Drop product media here'} guidance="JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC · MP4, WebM up to 100MB (Photo required first)" accept={PRODUCT_MEDIA_ACCEPT} multiple disabled={busy} validate={validateProductFile} onFiles={upload} />
       </div>
     </section>}
 

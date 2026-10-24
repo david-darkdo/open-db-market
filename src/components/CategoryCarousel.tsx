@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Grid2X2, LayoutGrid } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef, useEffect } from "react";
 import { publicMediaUrl } from "@/lib/format";
 
 export type CategoryBubble = { name: string; slug: string; image_path?: string | null; icon?: ReactNode };
@@ -11,7 +11,8 @@ export type LinkSpec = { to: string; search?: Record<string, string> };
  * - Stationary "All" circular button on the left (z-10, no bleed-through).
  * - Seamlessly moving category bubbles.
  * - RTL for product categories, LTR for service categories.
- * - Automatically pauses when a category is actively selected, or on hover/focus/touch.
+ * - Manual drag/swipe in both directions (pointer & touch) with seamless auto-resuming.
+ * - Avoids accidental clicks while dragging.
  * - Respects reduced motion preferences.
  */
 export function CategoryCarousel({
@@ -35,6 +36,139 @@ export function CategoryCarousel({
   const isSelectedActive = !!selected && items.some((i) => i.slug === selected);
   const allActive = !selected;
   const doubled = [...items, ...items];
+
+  const trackRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{
+    startX: number;
+    initialX: number;
+    hasMoved: boolean;
+    isDragging: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const resumeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resumeTimerRef.current) {
+        clearTimeout(resumeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Only handle primary pointer (left click or touch)
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const track = trackRef.current;
+    if (!track) return;
+
+    if (resumeTimerRef.current) {
+      clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+
+    try {
+      const computed = window.getComputedStyle(track);
+      const matrix = new DOMMatrixReadOnly(computed.transform);
+      const currentX = matrix.m41;
+
+      dragStateRef.current = {
+        startX: e.clientX,
+        initialX: currentX,
+        hasMoved: false,
+        isDragging: true,
+      };
+
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // Fallback if matrix calculation is unavailable
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = dragStateRef.current;
+    if (!state?.isDragging) return;
+    const track = trackRef.current;
+    if (!track) return;
+
+    const dx = e.clientX - state.startX;
+
+    if (!state.hasMoved) {
+      if (Math.abs(dx) > 6) {
+        state.hasMoved = true;
+        suppressClickRef.current = true;
+        track.style.animation = "none";
+      } else {
+        return;
+      }
+    }
+
+    const halfWidth = track.scrollWidth / 2;
+    if (halfWidth <= 0) return;
+
+    let targetX = state.initialX + dx;
+    let normX = targetX % halfWidth;
+    if (normX > 0) normX -= halfWidth;
+
+    track.style.transform = `translateX(${normX}px)`;
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = dragStateRef.current;
+    if (!state) return;
+
+    try {
+      if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+
+    if (state.hasMoved) {
+      suppressClickRef.current = true;
+      setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 250);
+
+      const track = trackRef.current;
+      if (track) {
+        const halfWidth = track.scrollWidth / 2;
+        try {
+          const computed = window.getComputedStyle(track);
+          const matrix = new DOMMatrixReadOnly(computed.transform);
+          let currentX = matrix.m41;
+          let normX = currentX % halfWidth;
+          if (normX > 0) normX -= halfWidth;
+
+          // Resume marquee animation after 1200ms
+          resumeTimerRef.current = window.setTimeout(() => {
+            if (!trackRef.current || isSelectedActive) return;
+            const hw = trackRef.current.scrollWidth / 2;
+            if (hw <= 0) return;
+
+            let delaySeconds = 0;
+            if (direction === "rtl") {
+              const fraction = -normX / hw;
+              delaySeconds = -(fraction * 36);
+            } else {
+              const fraction = (hw + normX) / hw;
+              delaySeconds = -(fraction * 36);
+            }
+
+            trackRef.current.style.transform = "";
+            trackRef.current.style.animation = "";
+            trackRef.current.style.animationDelay = `${delaySeconds.toFixed(3)}s`;
+          }, 1200);
+        } catch {
+          // If transform inspection fails, reset animation
+          track.style.transform = "";
+          track.style.animation = "";
+        }
+      }
+    }
+
+    dragStateRef.current = null;
+  };
 
   return (
     <div className="relative flex items-center gap-2 py-1.5" role="region" aria-label={label}>
@@ -62,17 +196,30 @@ export function CategoryCarousel({
         </span>
       </div>
 
-      {/* Moving categories track with clipped viewport & edge masks */}
+      {/* Moving categories track with clipped viewport, manual swipe/drag, & edge masks */}
       {items.length > 0 && (
         <div
-          className="marquee relative min-w-0 flex-1 overflow-hidden"
+          className="marquee relative min-w-0 flex-1 overflow-hidden select-none cursor-grab active:cursor-grabbing touch-pan-y"
           style={{
             ["--marquee-dir" as string]: direction === "rtl" ? "normal" : "reverse",
-            WebkitMaskImage: "linear-gradient(to right, transparent 0, black 12px, black calc(100% - 12px), transparent 100%)",
-            maskImage: "linear-gradient(to right, transparent 0, black 12px, black calc(100% - 12px), transparent 100%)",
+            WebkitMaskImage:
+              "linear-gradient(to right, transparent 0, black 12px, black calc(100% - 12px), transparent 100%)",
+            maskImage:
+              "linear-gradient(to right, transparent 0, black 12px, black calc(100% - 12px), transparent 100%)",
+          }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUpOrCancel}
+          onPointerCancel={handlePointerUpOrCancel}
+          onClickCapture={(e) => {
+            if (suppressClickRef.current) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
           }}
         >
           <div
+            ref={trackRef}
             className="marquee-track flex w-max items-start gap-3 py-1 pr-3"
             style={{
               animationPlayState: isSelectedActive ? "paused" : undefined,
@@ -92,7 +239,8 @@ export function CategoryCarousel({
                   aria-hidden={isDuplicate}
                   aria-pressed={active}
                   tabIndex={isDuplicate ? -1 : 0}
-                  className="group flex w-14 shrink-0 flex-col items-center gap-1 focus-visible:outline-2 focus-visible:outline-ring"
+                  draggable={false}
+                  className="group flex w-14 shrink-0 flex-col items-center gap-1 focus-visible:outline-2 focus-visible:outline-ring select-none"
                 >
                   <span
                     className={`grid size-12 place-items-center overflow-hidden rounded-full border-2 transition-all ${
@@ -107,7 +255,8 @@ export function CategoryCarousel({
                         alt={c.name}
                         loading="lazy"
                         decoding="async"
-                        className="h-full w-full object-cover"
+                        draggable={false}
+                        className="h-full w-full object-cover pointer-events-none select-none"
                       />
                     ) : (
                       c.icon ?? <Grid2X2 className="size-5" strokeWidth={1.5} />

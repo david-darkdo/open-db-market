@@ -11,10 +11,11 @@ import {
   SUPPORTED_IMAGE_MIMES,
   IMAGE_ACCEPT,
   SERVICE_MEDIA_ACCEPT,
+  PRODUCT_MEDIA_ACCEPT,
 } from '@/lib/media-policy';
 import { finalizeMediaUpload, ownerMediaUrls, signMediaUpload } from '@/lib/media.functions';
 
-export { IMAGE_ACCEPT, SERVICE_MEDIA_ACCEPT };
+export { IMAGE_ACCEPT, SERVICE_MEDIA_ACCEPT, PRODUCT_MEDIA_ACCEPT };
 export const BUCKET = 'listing-media';
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const IMAGE_TYPES = [...SUPPORTED_IMAGE_MIMES];

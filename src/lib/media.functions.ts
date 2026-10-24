@@ -52,6 +52,47 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
     const sellerId = await ownedSeller(context, data.target.kind);
     await assertTargetOwned(context, sellerId, data.target);
     const resourceType = resourceTypeForMime(data.mime) as ResourceType;
+    if (data.target.kind === 'listing' && resourceType === 'video') {
+      const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+      const existingImages = await supabaseAdmin
+        .from('listing_media')
+        .select('id, media_assets!inner(resource_type)')
+        .eq('listing_id', data.target.id)
+        .eq('media_assets.resource_type', 'image');
+      if (!existingImages.data || existingImages.data.length === 0) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: 'A valid product image must be uploaded before adding a video. The first product asset must be an image.',
+        };
+      }
+
+      const entitlement = await context.supabase.rpc('seller_entitlement', {
+        _seller_id: sellerId,
+        _key: 'max_videos_per_listing',
+      });
+      const maxAllowed = entitlement.data != null ? Number(entitlement.data) : 0;
+      if (maxAllowed <= 0) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: 'Your current plan does not include product video uploads. Upgrade your plan to add videos.',
+        };
+      }
+
+      const existingVideos = await supabaseAdmin
+        .from('listing_media')
+        .select('id, media_assets!inner(resource_type)')
+        .eq('listing_id', data.target.id)
+        .eq('media_assets.resource_type', 'video');
+      if ((existingVideos.data?.length ?? 0) >= maxAllowed) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: `Your plan allows a maximum of ${maxAllowed} video(s) per product.`,
+        };
+      }
+    }
     const signed = await createSignedUpload(cfg, { publicId: `openmarkets/${sellerId}/${crypto.randomUUID()}`, resourceType });
     return { ok: true as const, resourceType, ...signed };
   });
@@ -77,6 +118,28 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     const invalidRequest = validateUploadRequest(data.target.kind, { type: data.mime, size: r.bytes });
     if (invalidRequest) return { ok: false as const, code: 'invalid' as const, message: invalidRequest };
     if (data.target.kind === 'listing' && (data.role === 'avatar' || data.role === 'cover')) throw new Error('Invalid product media role.');
+    if (data.target.kind === 'listing' && expected === 'video') {
+      if (data.role === 'primary') {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: 'A valid product image must be uploaded before adding a video. The first product asset must be an image.',
+        };
+      }
+      const { supabaseAdmin: sbAdmin } = await import('@/integrations/supabase/client.server');
+      const existingImages = await sbAdmin
+        .from('listing_media')
+        .select('id, media_assets!inner(resource_type)')
+        .eq('listing_id', data.target.id)
+        .eq('media_assets.resource_type', 'image');
+      if (!existingImages.data || existingImages.data.length === 0) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: 'A valid product image must be uploaded before adding a video. The first product asset must be an image.',
+        };
+      }
+    }
     const bad = !expected ? 'Unsupported file type.' : validateUploadResult(expected, r as any);
     if (bad || !expected) return { ok: false as const, code: 'invalid' as const, message: bad ?? 'Unsupported file type.' };
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server');

@@ -104,9 +104,11 @@ export const IMAGE_ACCEPT =
   'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/tiff,image/avif,image/heic,image/heif,image/jxl,image/jp2,image/jxr,image/svg+xml,' +
   '.jpg,.jpeg,.jfif,.jfi,.jpe,.png,.webp,.gif,.bmp,.tiff,.tif,.avif,.heic,.heif,.hif,.jxl,.jp2,.j2k,.jxr,.wdp,.hdp,.svg,.tga,.psd';
 export const SERVICE_MEDIA_ACCEPT = `${IMAGE_ACCEPT},video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov`;
+export const PRODUCT_MEDIA_ACCEPT = SERVICE_MEDIA_ACCEPT;
 
 export const PHOTO_FORMATS_ERROR = 'Use a JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, or HEIC photo.';
 export const SERVICE_MEDIA_ERROR = 'Use a JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, or HEIC photo or MP4/WebM/MOV video.';
+export const PRODUCT_MEDIA_ERROR = 'Use a JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, or HEIC photo or MP4/WebM/MOV video.';
 
 export const MEDIA_LIMITS = {
   image: {
@@ -296,9 +298,13 @@ export function validateVideoMagicBytes(bytes: Uint8Array): boolean {
   return false;
 }
 
-/** Products are image-only; service portfolios accept images and videos. */
-export function allowedResourceTypes(target: MediaTarget): ResourceType[] {
-  return target === 'service' ? ['image', 'video'] : ['image'];
+/** Services accept images and videos; listings accept videos when existingImageCount > 0; other targets are image-only. */
+export function allowedResourceTypes(target: MediaTarget, options?: { existingImageCount?: number }): ResourceType[] {
+  if (target === 'service') return ['image', 'video'];
+  if (target === 'listing' && options?.existingImageCount !== undefined && options.existingImageCount > 0) {
+    return ['image', 'video'];
+  }
+  return ['image'];
 }
 
 export function resourceTypeForMime(mime: string): ResourceType | null {
@@ -308,10 +314,23 @@ export function resourceTypeForMime(mime: string): ResourceType | null {
   return null;
 }
 
-export function validateUploadRequest(target: MediaTarget, file: { type: string; name?: string; size: number }): string | null {
+export function validateUploadRequest(
+  target: MediaTarget,
+  file: { type: string; name?: string; size: number },
+  options?: { existingImageCount?: number }
+): string | null {
   const mime = resolveMediaMime(file) ?? file.type;
   const rt = resourceTypeForMime(mime);
-  if (!rt || !allowedResourceTypes(target).includes(rt)) return target === 'service' ? SERVICE_MEDIA_ERROR : PHOTO_FORMATS_ERROR;
+  if (target === 'listing' && rt === 'video' && options?.existingImageCount !== undefined) {
+    if (options.existingImageCount === 0) {
+      return 'A valid product image must be uploaded before adding a video. The first product asset must be an image.';
+    }
+    if (file.size > MEDIA_LIMITS.video.maxBytes) return 'Video must be 100 MB or smaller.';
+    return null;
+  }
+  if (!rt || !allowedResourceTypes(target, options).includes(rt)) {
+    return target === 'service' ? SERVICE_MEDIA_ERROR : PHOTO_FORMATS_ERROR;
+  }
   if (!Number.isFinite(file.size) || file.size <= 0) return 'The file is empty.';
   if (file.size > MEDIA_LIMITS[rt].maxBytes) return rt === 'image' ? 'Photo must be 10 MB or smaller.' : 'Video must be 100 MB or smaller.';
   return null;
