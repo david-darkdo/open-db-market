@@ -37,9 +37,11 @@ export const ADMIN_NAV = [
 /** Numeric limits a plan can define; the database rejects unknown keys and enforces these in triggers. */
 export const ENTITLEMENT_KEYS = [
   { key: 'max_active_listings', label: 'Maximum active products', enforced: true },
+  { key: 'max_categories', label: 'Maximum product categories', enforced: true },
   { key: 'max_images_per_listing', label: 'Images per product', enforced: true },
   { key: 'max_videos_per_listing', label: 'Videos per product', enforced: true },
   { key: 'max_active_services', label: 'Maximum active services', enforced: true },
+  { key: 'max_service_categories', label: 'Maximum service categories', enforced: true },
   { key: 'max_service_images', label: 'Images per service portfolio', enforced: true },
   { key: 'max_service_videos', label: 'Videos per service portfolio', enforced: true },
   { key: 'max_families', label: 'Seller product families', enforced: false },
@@ -48,6 +50,7 @@ export const ENTITLEMENT_KEYS = [
 
 export const PRODUCT_ENTITLEMENT_KEYS = [
   { key: 'max_active_listings', label: 'Maximum active products', enforced: true },
+  { key: 'max_categories', label: 'Maximum product categories', enforced: true },
   { key: 'max_images_per_listing', label: 'Images per product', enforced: true },
   { key: 'max_videos_per_listing', label: 'Videos per product', enforced: true },
   { key: 'max_families', label: 'Seller product families', enforced: false },
@@ -56,6 +59,7 @@ export const PRODUCT_ENTITLEMENT_KEYS = [
 
 export const SERVICE_ENTITLEMENT_KEYS = [
   { key: 'max_active_services', label: 'Maximum active services', enforced: true },
+  { key: 'max_service_categories', label: 'Maximum service categories', enforced: true },
   { key: 'max_service_images', label: 'Images per service portfolio', enforced: true },
   { key: 'max_service_videos', label: 'Videos per service portfolio', enforced: true },
   { key: 'featured_slots', label: 'Featured discovery slots', enforced: false },

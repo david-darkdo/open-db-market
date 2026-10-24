@@ -78,23 +78,44 @@ function PlansPage() {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
 
-  const edit = (p: any) =>
+  const edit = (p: any) => {
+    let benefitsText = '';
+    if (Array.isArray(p.benefits)) {
+      benefitsText = p.benefits.join('\n');
+    } else if (typeof p.benefits === 'string') {
+      try {
+        const parsed = JSON.parse(p.benefits);
+        benefitsText = Array.isArray(parsed) ? parsed.join('\n') : p.benefits;
+      } catch {
+        benefitsText = p.benefits;
+      }
+    }
+
+    const limitsObj: Record<string, string> = {};
+    const entitlements = Array.isArray(p.plan_entitlements) ? p.plan_entitlements : [];
+    for (const e of entitlements) {
+      if (e && e.key != null) {
+        limitsObj[e.key] = String(e.int_value ?? '');
+      }
+    }
+
     setD({
       id: p.id,
       code: p.code,
       name: p.name,
       description: p.description ?? '',
       amount: String(p.amount_monthly ?? 0),
-      currency: p.currency_code,
+      currency: p.currency_code ?? 'NGN',
       targetMode: (p.target_mode as TargetMode) || 'product',
       countryCode: p.country_code ?? '',
-      active: p.is_active,
-      isDefault: p.is_default,
-      benefits: (p.benefits ?? []).join('\n'),
-      limits: Object.fromEntries((p.plan_entitlements ?? []).map((e: any) => [e.key, String(e.int_value)])),
-      features: p.features ?? {},
+      active: !!p.is_active,
+      isDefault: !!p.is_default,
+      benefits: benefitsText,
+      limits: limitsObj,
+      features: typeof p.features === 'object' && p.features !== null ? p.features : {},
       iconKey: p.icon_key ?? ((p.target_mode as TargetMode) === 'service' ? 'wrench' : 'package'),
     });
+  };
 
   const save = async () => {
     if (!d) return;
@@ -297,7 +318,7 @@ function PlansPage() {
                   Choose one icon for this {d.targetMode === 'product' ? 'product' : 'service'} plan. It identifies active subscriptions in the menu and on product cards.
                 </p>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                  {(d.targetMode === 'product' ? PRODUCT_PLAN_ICONS : SERVICE_PLAN_ICONS).map(({ key, label, Icon }) => (
+                  {(d.targetMode === 'product' ? PRODUCT_PLAN_ICONS : SERVICE_PLAN_ICONS).map(({ key, label }) => (
                     <button
                       key={key}
                       type="button"
@@ -305,7 +326,7 @@ function PlansPage() {
                       onClick={() => setD({ ...d, iconKey: key })}
                       className={`flex flex-col items-center gap-1 rounded-lg border p-3 text-xs transition-colors ${d.iconKey === key ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary' : 'border-border hover:border-primary/50'}`}
                     >
-                      <Icon className="size-6" />
+                      <PlanIcon iconKey={key} className="size-6" />
                       <span>{label}</span>
                     </button>
                   ))}
