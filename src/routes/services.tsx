@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ServiceCard } from '@/components/ServiceCard';
 import { formatMoney, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { getServicesMarketplaceFn, getTaxonomyFn } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
@@ -302,157 +303,33 @@ function ServicesPage() {
           </div>
         </div>
       ) : (
-        <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {items.map((s: any) => {
-            const primaryMedia = s.service_media?.[0]?.media;
-            const primaryUrl = primaryMedia?.storage_path ? publicMediaUrl(primaryMedia.storage_path) : null;
-            const isVideo = primaryMedia?.kind === 'video';
-            const store = s.store;
-            const seller = s.seller;
-            const avatarUrl = store?.avatar?.storage_path ? publicMediaUrl(store.avatar.storage_path) : null;
-
-            return (
-              <article
-                key={s.id}
-                className="group flex flex-col justify-between overflow-hidden rounded-2xl border bg-card shadow-xs transition hover:shadow-md"
-              >
-                <div>
-                  {/* Media Thumbnail */}
-                  <div className="relative aspect-video w-full overflow-hidden bg-black/5">
-                    {primaryUrl ? (
-                      isVideo ? (
-                        <div className="relative size-full bg-black/90">
-                          <video src={primaryUrl} className="size-full object-cover" />
-                          <div className="absolute inset-0 grid place-items-center bg-black/30">
-                            <Video className="size-8 text-white drop-shadow" />
-                          </div>
-                        </div>
-                      ) : (
-                        <img
-                          src={primaryUrl}
-                          alt={s.title}
-                          className="size-full object-cover transition duration-300 group-hover:scale-105"
-                          loading="lazy"
-                        />
-                      )
-                    ) : (
-                      <div className="grid size-full place-items-center bg-secondary/50 text-xs text-muted-foreground">
-                        <Briefcase className="size-8 opacity-40 mb-1" />
-                        <span>Portfolio media coming soon</span>
-                      </div>
-                    )}
-
-                    {s.category?.name && (
-                      <span className="absolute left-3 top-3 rounded-full bg-background/90 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-primary shadow-sm backdrop-blur-xs">
-                        {s.category.name}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Body Content */}
-                  <div className="p-5 space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <h3 className="font-display text-base font-bold text-foreground line-clamp-2">
-                        {s.title}
-                      </h3>
-                      {s.amount !== null && (
-                        <div className="text-right shrink-0">
-                          <span className="font-mono text-sm font-bold text-primary">
-                            {s.is_starting_price ? 'From ' : ''}
-                            {formatMoney(Number(s.amount), s.currency_code)}
-                          </span>
-                          {s.price_unit && (
-                            <p className="text-[10px] text-muted-foreground">/ {s.price_unit}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                      {s.description}
-                    </p>
-
-                    {/* Capabilities & Specs Badges */}
-                    {s.service_attribute_values && s.service_attribute_values.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {s.service_attribute_values.slice(0, 3).map((v: any) => {
-                          const val = v.value_text ?? (v.value_number !== null ? String(v.value_number) : v.value_bool ? 'Yes' : 'No');
-                          if (!val) return null;
-                          return (
-                            <span
-                              key={v.id}
-                              className="rounded-md bg-secondary/60 px-2 py-0.5 text-[10px] font-medium text-foreground"
-                            >
-                              {v.attr?.label}: {val}
-                            </span>
-                          );
-                        })}
-                        {s.service_attribute_values.length > 3 && (
-                          <span className="rounded-md bg-secondary/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                            +{s.service_attribute_values.length - 3} more
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Storefront Provider Info */}
-                    {store && (
-                      <div className="flex items-center gap-2.5 border-t pt-3">
-                        {avatarUrl ? (
-                          <img
-                            src={avatarUrl}
-                            alt={store.display_name}
-                            className="size-8 rounded-full object-cover border"
-                          />
-                        ) : (
-                          <div className="grid size-8 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                            {store.display_name.charAt(0)}
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <Link
-                            to="/s/$slug"
-                            params={{ slug: store.slug }}
-                            className="block truncate text-xs font-bold hover:text-primary transition"
-                          >
-                            {store.display_name}
-                          </Link>
-                          {(s.city || store.city) && (
-                            <p className="flex items-center gap-1 text-[10px] text-muted-foreground truncate">
-                              <MapPin className="size-2.5 shrink-0" />
-                              {[s.city || store.city, s.state || store.state].filter(Boolean).join(', ')}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Card Action Footer */}
-                <div className="flex items-center gap-2 border-t bg-secondary/20 p-3.5">
-                  {seller?.whatsapp_e164 && (
-                    <Button asChild size="sm" variant="whatsapp" className="flex-1 text-xs">
-                      <a
-                        href={whatsappLink(seller.whatsapp_e164, s.title, [])}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <MessageCircle className="size-3.5" /> WhatsApp
-                      </a>
-                    </Button>
-                  )}
-                  {store && (
-                    <Button asChild size="sm" variant="outline" className="text-xs">
-                      <Link to="/s/$slug" params={{ slug: store.slug }}>
-                        Showroom <ExternalLink className="ml-1 size-3" />
-                      </Link>
-                    </Button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+        <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {items.map((s: any) => (
+            <ServiceCard
+              key={s.id}
+              s={{
+                id: s.id,
+                slug: s.slug,
+                title: s.title,
+                description: s.description,
+                amount: s.amount,
+                currency_code: s.currency_code,
+                price_unit: s.price_unit,
+                is_starting_price: s.is_starting_price,
+                city: s.city || s.store?.city,
+                state: s.state || s.store?.state,
+                primary_media_path: s.service_media?.[0]?.media?.storage_path ?? null,
+                primary_media_kind: s.service_media?.[0]?.media?.kind ?? 'image',
+                category_name: s.category?.name ?? null,
+                seller_id: s.seller?.id,
+                seller_name: s.store?.display_name ?? null,
+                seller_slug: s.store?.slug ?? null,
+                seller_avatar_path: s.store?.avatar?.storage_path ?? null,
+                seller_verified: s.seller?.is_verified ?? false,
+                seller_whatsapp: s.seller?.whatsapp_e164 ?? null,
+              }}
+            />
+          ))}
         </div>
       )}
 

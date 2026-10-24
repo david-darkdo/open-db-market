@@ -39,6 +39,7 @@ import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as MediaSplatRouteImport } from './routes/media.$'
 import { Route as PSlugRouteImport } from './routes/p.$slug'
 import { Route as SSlugRouteImport } from './routes/s.$slug'
+import { Route as ServiceSlugRouteImport } from './routes/service.$slug'
 import { Route as AuthenticatedSellIndexRouteImport } from './routes/_authenticated/sell.index'
 
 const IndexRoute = IndexRouteImport.update({
@@ -192,6 +193,11 @@ const SSlugRoute = SSlugRouteImport.update({
   path: '/s/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ServiceSlugRoute = ServiceSlugRouteImport.update({
+  id: '/service/$slug',
+  path: '/service/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedSellIndexRoute = AuthenticatedSellIndexRouteImport.update({
   id: '/sell/',
   path: '/sell/',
@@ -227,6 +233,7 @@ export interface FileRoutesByFullPath {
   '/media/$': typeof MediaSplatRoute
   '/p/$slug': typeof PSlugRoute
   '/s/$slug': typeof SSlugRoute
+  '/service/$slug': typeof ServiceSlugRoute
   '/admin/': typeof AdminIndexRoute
   '/sell/': typeof AuthenticatedSellIndexRoute
 }
@@ -258,6 +265,7 @@ export interface FileRoutesByTo {
   '/media/$': typeof MediaSplatRoute
   '/p/$slug': typeof PSlugRoute
   '/s/$slug': typeof SSlugRoute
+  '/service/$slug': typeof ServiceSlugRoute
   '/admin': typeof AdminIndexRoute
   '/sell': typeof AuthenticatedSellIndexRoute
 }
@@ -292,6 +300,7 @@ export interface FileRoutesById {
   '/media/$': typeof MediaSplatRoute
   '/p/$slug': typeof PSlugRoute
   '/s/$slug': typeof SSlugRoute
+  '/service/$slug': typeof ServiceSlugRoute
   '/admin/': typeof AdminIndexRoute
   '/_authenticated/sell/': typeof AuthenticatedSellIndexRoute
 }
@@ -326,6 +335,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/p/$slug'
     | '/s/$slug'
+    | '/service/$slug'
     | '/admin/'
     | '/sell/'
   fileRoutesByTo: FileRoutesByTo
@@ -357,6 +367,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/p/$slug'
     | '/s/$slug'
+    | '/service/$slug'
     | '/admin'
     | '/sell'
   id:
@@ -390,6 +401,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/p/$slug'
     | '/s/$slug'
+    | '/service/$slug'
     | '/admin/'
     | '/_authenticated/sell/'
   fileRoutesById: FileRoutesById
@@ -411,6 +423,7 @@ export interface RootRouteChildren {
   MediaSplatRoute: typeof MediaSplatRoute
   PSlugRoute: typeof PSlugRoute
   SSlugRoute: typeof SSlugRoute
+  ServiceSlugRoute: typeof ServiceSlugRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -625,6 +638,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/service/$slug': {
+      id: '/service/$slug'
+      path: '/service/$slug'
+      fullPath: '/service/$slug'
+      preLoaderRoute: typeof ServiceSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/sell/': {
       id: '/_authenticated/sell/'
       path: '/sell'
@@ -707,6 +727,7 @@ const rootRouteChildren: RootRouteChildren = {
   MediaSplatRoute: MediaSplatRoute,
   PSlugRoute: PSlugRoute,
   SSlugRoute: SSlugRoute,
+  ServiceSlugRoute: ServiceSlugRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

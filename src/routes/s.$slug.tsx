@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
 import { ListingCard } from '@/components/ListingCard';
+import { ServiceCard } from '@/components/ServiceCard';
 import { Button } from '@/components/ui/button';
 import { ShowroomProfileEditor } from '@/components/ShowroomProfileEditor';
 import { OwnerProductMenu } from '@/components/OwnerProductMenu';
@@ -133,99 +134,39 @@ function Showroom() {
 
         {/* Showroom grid */}
         {seller.mode === 'service' && subscriptionActive && (
-          <section aria-label="Service portfolio" className="space-y-6">
-            {data.services.map((s: any) => (
-              <article key={s.id} className="rounded-2xl border bg-card p-6 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    {s.category?.name && (
-                      <span className="rounded bg-primary/10 px-2.5 py-0.5 text-xs font-bold uppercase text-primary">
-                        {s.category.name}
-                      </span>
-                    )}
-                    <h2 className="mt-2 font-display text-xl font-bold">{s.title}</h2>
-                    {(s.city || s.state) && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        Coverage: {[s.city, s.state].filter(Boolean).join(', ')}
-                      </p>
-                    )}
-                  </div>
-                  {s.amount !== null && (
-                    <div className="text-right">
-                      <span className="font-mono text-base font-bold text-primary">
-                        {s.is_starting_price ? 'From ' : ''}
-                        {formatMoney(Number(s.amount), s.currency_code)}
-                      </span>
-                      {s.price_unit && (
-                        <p className="text-[11px] text-muted-foreground">/ {s.price_unit}</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/90">
-                  {s.description}
-                </p>
-
-                {/* Capabilities & Specifications */}
-                {s.service_attribute_values && s.service_attribute_values.length > 0 && (
-                  <div className="rounded-xl border bg-secondary/20 p-3.5 space-y-1.5">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Capabilities & Specs</p>
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {s.service_attribute_values.map((v: any) => {
-                        const val = v.value_text ?? (v.value_number !== null ? String(v.value_number) : v.value_bool ? 'Yes' : 'No');
-                        if (!val) return null;
-                        return (
-                          <div key={v.id} className="rounded-lg border bg-background/80 px-2.5 py-1 text-xs">
-                            <span className="text-muted-foreground font-medium">{v.attr?.label}: </span>
-                            <span className="font-semibold text-foreground">{val}{v.attr?.unit ? ' ' + v.attr.unit : ''}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Media grid */}
-                {s.service_media && s.service_media.length > 0 && (
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    {s.service_media.map((m: any, i: number) =>
-                      m.media?.kind === 'video' ? (
-                        <video
-                          key={i}
-                          controls
-                          className="col-span-2 aspect-video w-full rounded-xl bg-black object-contain"
-                          src={publicMediaUrl(m.media.storage_path) ?? ''}
-                        />
-                      ) : (
-                        m.media && (
-                          <img
-                            key={i}
-                            alt={s.title}
-                            className="aspect-square w-full rounded-xl object-cover border"
-                            src={publicMediaUrl(m.media.storage_path) ?? ''}
-                          />
-                        )
-                      )
-                    )}
-                  </div>
-                )}
-
-                <div className="mt-2 flex flex-wrap items-center gap-2 border-t pt-3">
-                  <Button asChild variant="whatsapp">
-                    <a href={whatsappLink(seller.whatsapp_e164, s.title, [])} target="_blank" rel="noopener noreferrer">
-                      <MessageCircle className="size-4" /> Enquire on WhatsApp
-                    </a>
-                  </Button>
-                  {isOwner && (
-                    <Button asChild variant="outline" size="sm">
-                      <Link to="/sell">Manage in Studio</Link>
-                    </Button>
-                  )}
-                </div>
-              </article>
-            ))}
-            {!data.services.length && <p className="py-8 text-muted-foreground">No published services yet.</p>}
+          <section aria-label="Service portfolio" className="space-y-4">
+            {data.services.length > 0 ? (
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+                {data.services.map((s: any) => (
+                  <ServiceCard
+                    key={s.id}
+                    s={{
+                      id: s.id,
+                      slug: s.slug,
+                      title: s.title,
+                      description: s.description,
+                      amount: s.amount,
+                      currency_code: s.currency_code,
+                      price_unit: s.price_unit,
+                      is_starting_price: s.is_starting_price,
+                      city: s.city,
+                      state: s.state,
+                      primary_media_path: s.service_media?.[0]?.media?.storage_path ?? null,
+                      primary_media_kind: s.service_media?.[0]?.media?.kind ?? 'image',
+                      category_name: s.category?.name ?? null,
+                      seller_id: seller.id,
+                      seller_name: store.display_name,
+                      seller_slug: store.slug,
+                      seller_avatar_path: store.avatar?.storage_path ?? null,
+                      seller_verified: seller.is_verified,
+                      seller_whatsapp: seller.whatsapp_e164,
+                    }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="py-8 text-muted-foreground">No published services yet.</p>
+            )}
           </section>
         )}
         {seller.mode === 'product' && subscriptionActive && <ShowroomProducts sellerId={seller.id} facets={data.facets} families={data.families ?? []} total={data.productCount} initialListings={data.initialListings} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}

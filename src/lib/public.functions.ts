@@ -107,10 +107,20 @@ export const getListingFn = createServerFn({ method: "GET" })
             .eq("status", "published")
             .neq("id", l.id)
             .limit(8)
-        : Promise.resolve({ data: [] as never[] }),
+        : Promise.resolve({ data: [] as never[], error: null }),
     ]);
+    if ((related as any)?.error) {
+      console.warn("[getListingFn] related products query error:", (related as any).error);
+    }
     // Recommendations are a separate discovery signal (category/family/location/likes/freshness), never the related set.
-    const recIds = ((await sb.rpc("recommend_listings", { p_listing: l.id, p_limit: 8 })).data ?? []).map((r: { listing_id: string }) => r.listing_id);
+    let recIds: string[] = [];
+    try {
+      const recRpc = await sb.rpc("recommend_listings", { p_listing: l.id, p_limit: 8 });
+      if (recRpc.error) console.warn("[getListingFn] recommend_listings rpc error:", recRpc.error);
+      else recIds = ((recRpc.data ?? []) as { listing_id: string }[]).map((r) => r.listing_id);
+    } catch (e) {
+      console.warn("[getListingFn] recommend_listings exception:", e);
+    }
     const recRows = recIds.length
       ? (await sb.from("listings").select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,listing_media(role,media:media_assets(storage_path))").in("id", recIds).eq("status", "published")).data ?? []
       : [];
@@ -164,7 +174,7 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       sb.from("sellers").select("id,mode,whatsapp_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
       sb.rpc("showroom_facets", { p_seller: store.seller_id }),
       sb.from("listings").select("id", { count: "exact", head: true }).eq("seller_id", store.seller_id).eq("status", "published"),
-      sb.from("services").select("id,title,description,amount,currency_code,price_unit,is_starting_price,city,state,category:categories(name,slug),service_media(media:media_assets(storage_path,kind)),service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type))").eq("seller_id", store.seller_id).eq("status", "published"),
+      sb.from("services").select("id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,category:categories(name,slug),service_media(media:media_assets(storage_path,kind)),service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type))").eq("seller_id", store.seller_id).eq("status", "published"),
       sb.rpc("showroom_follower_count", { p_seller: store.seller_id }),
       sb.from("listings")
         .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
@@ -245,9 +255,22 @@ export const getShowroomFn = createServerFn({ method: "GET" })
 export const searchDirectoryFn = createServerFn({ method: 'GET' })
  .inputValidator((i:{q:string;kind?:'all'|'seller'|'service';category?:string;niche?:string;city?:string;offset?:number})=>i)
  .handler(async ({data})=>{ const sb=await db();const r=await sb.rpc('search_directory',{p_query:data.q,p_kind:data.kind ?? 'all',p_category:data.category ?? '',p_niche:data.niche ?? '',p_city:data.city ?? '',p_offset:data.offset ?? 0});if(r.error)throw new Error(r.error.message);return r.data ?? []; });
-export const searchSellersFn = createServerFn({ method: 'GET' }).inputValidator((i:{q:string})=>i).handler(async ({data})=>{
- const sb=await db();const r=await sb.rpc('search_directory',{p_query:data.q,p_kind:'seller'});if(r.error)throw new Error(r.error.message);return (r.data ?? []).map(r=>({display_name:r.title,slug:r.slug,tagline:r.description,city:r.city,state:r.state}));
-});
+export const searchSellersFn = createServerFn({ method: 'GET' })
+  .inputValidator((i: { q: string }) => i)
+  .handler(async ({ data }) => {
+    const q = (data?.q ?? '').trim();
+    if (q.length < 2) return [];
+    const sb = await db();
+    const r = await sb.rpc('search_directory', { p_query: q, p_kind: 'seller' });
+    if (r.error) throw new Error(r.error.message);
+    return (r.data ?? []).map((row: any) => ({
+      display_name: row.title,
+      slug: row.slug,
+      tagline: row.description,
+      city: row.city,
+      state: row.state,
+    }));
+  });
 
 export const getRequestOrigin = createServerFn({ method: "GET" }).handler(() => {
   const req = getRequest();
@@ -323,6 +346,7 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
       category?: string;
       subcategory?: string;
       city?: string;
+      state?: string;
       limit?: number;
       offset?: number;
     }) => i ?? {}
@@ -330,6 +354,23 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     try {
       const sb = await db();
+
+      // Resolve category ID if category slug provided
+      let categoryId: string | null = null;
+      if (data?.category) {
+        const { data: cat } = await sb.from("categories").select("id").eq("slug", data.category).maybeSingle();
+        if (cat) categoryId = cat.id;
+        else return { items: [], total: 0 };
+      }
+
+      // Resolve subcategory ID if subcategory slug provided
+      let subcategoryId: string | null = null;
+      if (data?.subcategory) {
+        const { data: sub } = await sb.from("subcategories").select("id").eq("slug", data.subcategory).maybeSingle();
+        if (sub) subcategoryId = sub.id;
+        else return { items: [], total: 0 };
+      }
+
       let query = sb
         .from("services")
         .select(`
@@ -347,14 +388,24 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           created_at,
           category:categories(id,name,slug),
           subcategory:subcategories(id,name,slug),
-          seller:sellers(id,is_verified,whatsapp_e164,status),
+          seller:sellers!inner(id,is_verified,whatsapp_e164,status),
           service_media(id,position,media:media_assets(storage_path,kind)),
           service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type))
-        `)
-        .eq("status", "published");
+        `, { count: "exact" })
+        .eq("status", "published")
+        .eq("seller.status", "active");
 
+      if (categoryId) {
+        query = query.eq("category_id", categoryId);
+      }
+      if (subcategoryId) {
+        query = query.eq("subcategory_id", subcategoryId);
+      }
       if (data?.city) {
         query = query.ilike("city", `%${data.city}%`);
+      }
+      if (data?.state) {
+        query = query.ilike("state", `%${data.state}%`);
       }
       if (data?.q) {
         query = query.or(`title.ilike.%${data.q}%,description.ilike.%${data.q}%`);
@@ -363,7 +414,7 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
       const offset = data?.offset ?? 0;
       const limit = data?.limit ?? 30;
 
-      const { data: rows, error } = await query
+      const { data: rows, error, count } = await query
         .order("created_at", { ascending: false })
         .range(offset, offset + limit - 1);
 
@@ -372,24 +423,7 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
         return { items: [], total: 0 };
       }
 
-      // Filter active sellers & filter category / subcategory if specified
-      let activeServices = (rows ?? []).filter(
-        (s: any) => !s.seller || s.seller.status === "active"
-      );
-
-      if (data?.category) {
-        activeServices = activeServices.filter(
-          (s: any) => s.category?.slug === data.category
-        );
-      }
-      if (data?.subcategory) {
-        activeServices = activeServices.filter(
-          (s: any) => s.subcategory?.slug === data.subcategory
-        );
-      }
-
-      // Fetch storefront details for sellers
-      const sellerIds = [...new Set(activeServices.map((s: any) => s.seller_id).filter(Boolean))];
+      const sellerIds = [...new Set((rows ?? []).map((s: any) => s.seller_id).filter(Boolean))];
       const stores = sellerIds.length
         ? (
             await sb
@@ -401,17 +435,107 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
 
       const storeBySeller = new Map(stores.map((st: any) => [st.seller_id, st]));
 
-      const items = activeServices.map((s: any) => ({
+      const items = (rows ?? []).map((s: any) => ({
         ...s,
         store: storeBySeller.get(s.seller_id) ?? null,
       }));
 
       return {
         items,
-        total: items.length,
+        total: count ?? items.length,
       };
     } catch (err) {
       console.error("getServicesMarketplaceFn error:", err);
       return { items: [], total: 0 };
+    }
+  });
+
+export const getServiceFn = createServerFn({ method: "GET" })
+  .inputValidator((i: { slug: string }) => i)
+  .handler(async ({ data }) => {
+    try {
+      const sb = await db();
+      const { data: s, error } = await sb
+        .from("services")
+        .select(`
+          id,
+          title,
+          slug,
+          description,
+          amount,
+          currency_code,
+          price_unit,
+          is_starting_price,
+          city,
+          state,
+          country_code,
+          published_at,
+          created_at,
+          updated_at,
+          seller_id,
+          category:categories(id,name,slug),
+          subcategory:subcategories(id,name,slug),
+          seller:sellers(id,is_verified,whatsapp_e164,status,mode),
+          service_media(id,position,caption,media:media_assets(storage_path,kind)),
+          service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type,sort_order))
+        `)
+        .eq("slug", data.slug)
+        .eq("status", "published")
+        .maybeSingle();
+
+      if (error) {
+        console.error("getServiceFn query error:", error);
+        return null;
+      }
+      if (!s) return null;
+      if (s.seller && s.seller.status !== "active") return null;
+
+      // Entitlement check
+      const { data: quota, error: quotaErr } = await sb.rpc("seller_entitlement", {
+        _seller: s.seller_id,
+        _key: "max_active_services",
+      });
+      if (quotaErr) {
+        console.error("service entitlement error:", quotaErr);
+      }
+      if (Number(quota ?? 0) <= 0) return null;
+
+      const { data: store } = await sb
+        .from("storefronts")
+        .select("display_name,slug,city,state,bio,tagline,logo_path,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
+        .eq("seller_id", s.seller_id)
+        .maybeSingle();
+
+      return {
+        service: s,
+        store: store ?? null,
+        media: (s.service_media ?? [])
+          .sort((a: any, b: any) => (a.position ?? 0) - (b.position ?? 0))
+          .map((m: any) => ({
+            id: m.id,
+            caption: m.caption,
+            storage_path: m.media?.storage_path ?? null,
+            kind: m.media?.kind ?? "image",
+          })),
+        attributes: (s.service_attribute_values ?? [])
+          .map((v: any) => {
+            const val =
+              v.value_text ??
+              (v.value_number !== null
+                ? `${v.value_number}${v.attr?.unit ? " " + v.attr.unit : ""}`
+                : v.value_bool
+                ? "Yes"
+                : "No");
+            return {
+              label: v.attr?.label ?? "",
+              value: val,
+              order: v.attr?.sort_order ?? 0,
+            };
+          })
+          .sort((a: any, b: any) => a.order - b.order),
+      };
+    } catch (err) {
+      console.error("getServiceFn error:", err);
+      return null;
     }
   });
