@@ -10,6 +10,8 @@ export type SearchInput = {
   min?: number;
   max?: number;
   page?: number;
+  limit?: number;
+  seed?: string;
   kind?: "product" | "service";
 };
 

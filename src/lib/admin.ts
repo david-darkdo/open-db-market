@@ -44,6 +44,7 @@ export const ENTITLEMENT_KEYS = [
   { key: 'max_service_categories', label: 'Maximum service categories', enforced: true },
   { key: 'max_service_images', label: 'Images per service portfolio', enforced: true },
   { key: 'max_service_videos', label: 'Videos per service portfolio', enforced: true },
+  { key: 'auto_refresh_interval_hours', label: 'Auto-refresh interval (hours)', enforced: true },
   { key: 'max_families', label: 'Seller product families', enforced: false },
   { key: 'featured_slots', label: 'Featured discovery slots', enforced: false },
 ] as const;
@@ -53,6 +54,7 @@ export const PRODUCT_ENTITLEMENT_KEYS = [
   { key: 'max_categories', label: 'Maximum product categories', enforced: true },
   { key: 'max_images_per_listing', label: 'Images per product', enforced: true },
   { key: 'max_videos_per_listing', label: 'Videos per product', enforced: true },
+  { key: 'auto_refresh_interval_hours', label: 'Auto-refresh interval (hours)', enforced: true },
   { key: 'max_families', label: 'Seller product families', enforced: false },
   { key: 'featured_slots', label: 'Featured discovery slots', enforced: false },
 ] as const;
@@ -62,6 +64,7 @@ export const SERVICE_ENTITLEMENT_KEYS = [
   { key: 'max_service_categories', label: 'Maximum service categories', enforced: true },
   { key: 'max_service_images', label: 'Images per service portfolio', enforced: true },
   { key: 'max_service_videos', label: 'Videos per service portfolio', enforced: true },
+  { key: 'auto_refresh_interval_hours', label: 'Auto-refresh interval (hours)', enforced: true },
   { key: 'featured_slots', label: 'Featured discovery slots', enforced: false },
 ] as const;
 

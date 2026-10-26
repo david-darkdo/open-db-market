@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { RefreshCw } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import type { MySeller } from '@/lib/seller';
@@ -8,6 +9,31 @@ import { ListingWizard } from '@/components/ListingWizard';
 import type { Database } from '@/integrations/supabase/types';
 
 type Listing = Database['public']['Tables']['listings']['Row'];
+
+type RefreshScheduleRow = {
+  listing_id: string | null;
+  item_kind: 'product' | 'service';
+  interval_hours: number;
+  last_refresh_at: string;
+  next_refresh_at: string;
+  refresh_count: number;
+  refresh_status: 'active' | 'paused' | 'suspended';
+};
+
+function formatNextRefreshLabel(schedule: RefreshScheduleRow | undefined): string {
+  if (!schedule || schedule.refresh_status !== 'active') return '';
+  const target = new Date(schedule.next_refresh_at).getTime();
+  if (isNaN(target)) return `Auto-refreshes every ${schedule.interval_hours}h`;
+  const diffMs = target - Date.now();
+  if (diffMs <= 0) {
+    return `Every ${schedule.interval_hours}h · Next refresh due now`;
+  }
+  const totalMinutes = Math.max(1, Math.round(diffMs / 60000));
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  const countdown = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+  return `Auto-refresh every ${schedule.interval_hours}h · Next in ${countdown}`;
+}
 
 export function ProductStudio({
   seller,
@@ -36,12 +62,33 @@ export function ProductStudio({
     },
   });
 
+  const { data: refreshSchedules = [] } = useQuery({
+    queryKey: ['seller-refresh-schedules', seller.id, 'product'],
+    queryFn: async (): Promise<RefreshScheduleRow[]> => {
+      const { data, error } = await supabase
+        .from('listing_refresh_schedules' as any)
+        .select('listing_id, item_kind, interval_hours, last_refresh_at, next_refresh_at, refresh_count, refresh_status')
+        .eq('seller_id', seller.id)
+        .eq('item_kind', 'product');
+      if (error) return [];
+      return (data ?? []) as unknown as RefreshScheduleRow[];
+    },
+  });
+
+  const scheduleByItemId = new Map(refreshSchedules.filter(s => s.listing_id).map(s => [s.listing_id!, s]));
+
   const refresh = async () => {
     await qc.invalidateQueries({
       predicate: q =>
-        ['seller-listings', 'showroom', 'showroom-listings', 'public-feed', 'public-search', 'public-product'].includes(
-          String(q.queryKey[0])
-        ),
+        [
+          'seller-listings',
+          'seller-refresh-schedules',
+          'showroom',
+          'showroom-listings',
+          'public-feed',
+          'public-search',
+          'public-product',
+        ].includes(String(q.queryKey[0])),
     });
   };
 
@@ -90,17 +137,29 @@ export function ProductStudio({
       </div>
 
       <div className="divide-y rounded-xl border bg-card">
-        {listings.map(l => (
-          <div key={l.id} className="flex items-center justify-between gap-4 p-4">
-            <div>
-              <h2 className="text-sm font-bold">{l.title}</h2>
-              <p className="text-xs text-muted-foreground capitalize">{l.status}</p>
+        {listings.map(l => {
+          const sched = scheduleByItemId.get(l.id);
+          const refreshText = l.status === 'published' ? formatNextRefreshLabel(sched) : '';
+          return (
+            <div key={l.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
+              <div className="space-y-1">
+                <h2 className="text-sm font-bold">{l.title}</h2>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span className="capitalize font-medium">{l.status}</span>
+                  {refreshText && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                      <RefreshCw className="size-3" />
+                      {refreshText}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setSelected(l)}>
+                Edit / review
+              </Button>
             </div>
-            <Button variant="outline" size="sm" onClick={() => setSelected(l)}>
-              Edit / review
-            </Button>
-          </div>
-        ))}
+          );
+        })}
         {listings.length === 0 && (
           <div className="p-8 text-center text-sm text-muted-foreground">
             No products listed yet. Click &quot;Create product&quot; above to list your first item.

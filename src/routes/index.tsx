@@ -1,5 +1,7 @@
+import { useEffect, useMemo, useRef } from 'react';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Loader2 } from 'lucide-react';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { CategoryCarousel } from '@/components/CategoryCarousel';
@@ -8,17 +10,19 @@ import { searchListingsFn, getTaxonomyFn, getServicesMarketplaceFn } from '@/lib
 
 type FeedMode = 'product' | 'service';
 
-const productFeedQuery = (category: string, sub: string) =>
+const FEED_PAGE_SIZE = 24;
+
+const productFeedFirstPageQuery = (category: string, sub: string) =>
   queryOptions({
-    queryKey: ['public-feed-products', category, sub],
-    queryFn: () => searchListingsFn({ data: { category, subcategory: sub } }),
+    queryKey: ['public-feed-products-first', category, sub],
+    queryFn: () => searchListingsFn({ data: { category, subcategory: sub, page: 1, limit: FEED_PAGE_SIZE } }),
     staleTime: 30_000,
   });
 
-const serviceFeedQuery = (category: string, sub: string) =>
+const serviceFeedFirstPageQuery = (category: string, sub: string) =>
   queryOptions({
-    queryKey: ['public-feed-services', category, sub],
-    queryFn: () => getServicesMarketplaceFn({ data: { category, subcategory: sub, limit: 32 } }),
+    queryKey: ['public-feed-services-first', category, sub],
+    queryFn: () => getServicesMarketplaceFn({ data: { category, subcategory: sub, page: 1, limit: FEED_PAGE_SIZE } }),
     staleTime: 30_000,
   });
 
@@ -74,16 +78,20 @@ export const Route = createFileRoute('/')({
   loader: async ({ context, deps }) => {
     const taxonomy = await context.queryClient.ensureQueryData(taxonomyQuery);
     if (deps.mode === 'service') {
-      const services = await context.queryClient.ensureQueryData(serviceFeedQuery(deps.category, deps.sub));
-      return { taxonomy, mode: deps.mode, services, products: { rows: [], total: 0 } };
+      const services = await context.queryClient.ensureQueryData(serviceFeedFirstPageQuery(deps.category, deps.sub));
+      return { taxonomy, mode: deps.mode, services, products: { rows: [], total: 0, hasMore: false } };
     }
-    const products = await context.queryClient.ensureQueryData(productFeedQuery(deps.category, deps.sub));
-    return { taxonomy, mode: deps.mode, products, services: { items: [], total: 0 } };
+    const products = await context.queryClient.ensureQueryData(productFeedFirstPageQuery(deps.category, deps.sub));
+    return { taxonomy, mode: deps.mode, products, services: { items: [], total: 0, hasMore: false } };
   },
   pendingComponent: HomeSkeleton,
   errorComponent: HomeError,
   notFoundComponent: () => <p className="p-10 text-center text-muted-foreground">Page not found.</p>,
-  head: () => pageHead('Materials. Makers. Possibilities.', 'Discover products and services from independent sellers worldwide on Zitro Market, a global marketplace.'),
+  head: () =>
+    pageHead(
+      'Materials. Makers. Possibilities.',
+      'Discover products and services from independent sellers worldwide on Zitro Market, a global marketplace.'
+    ),
   component: Home,
 });
 
@@ -91,18 +99,130 @@ function Home() {
   const { mode, category, sub } = Route.useSearch();
   const loaderData = Route.useLoaderData();
   const navigate = useNavigate();
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const { data: taxData } = useQuery({ ...taxonomyQuery, initialData: loaderData?.taxonomy });
-  const { data: productData } = useQuery({
-    ...productFeedQuery(category, sub),
+
+  const productInfinite = useInfiniteQuery({
+    queryKey: ['public-feed-products-infinite', category, sub],
     enabled: mode === 'product',
-    initialData: mode === 'product' ? loaderData?.products : undefined,
+    initialPageParam: 1,
+    initialData:
+      mode === 'product' && loaderData?.products?.rows
+        ? {
+            pages: [loaderData.products],
+            pageParams: [1],
+          }
+        : undefined,
+    queryFn: ({ pageParam }) =>
+      searchListingsFn({
+        data: {
+          category,
+          subcategory: sub,
+          page: Number(pageParam) || 1,
+          limit: FEED_PAGE_SIZE,
+          seed: `feed-prod-${category || 'all'}-${sub || 'all'}`,
+        },
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if ((lastPage as any)?.hasMore) {
+        return allPages.length + 1;
+      }
+      const loadedCount = allPages.reduce((acc, p) => acc + (p?.rows?.length ?? 0), 0);
+      if ((lastPage?.rows?.length ?? 0) >= FEED_PAGE_SIZE && loadedCount < (lastPage?.total ?? 0)) {
+        return allPages.length + 1;
+      }
+      return undefined;
+    },
+    staleTime: 30_000,
   });
-  const { data: serviceData } = useQuery({
-    ...serviceFeedQuery(category, sub),
+
+  const serviceInfinite = useInfiniteQuery({
+    queryKey: ['public-feed-services-infinite', category, sub],
     enabled: mode === 'service',
-    initialData: mode === 'service' ? loaderData?.services : undefined,
+    initialPageParam: 1,
+    initialData:
+      mode === 'service' && loaderData?.services?.items
+        ? {
+            pages: [loaderData.services],
+            pageParams: [1],
+          }
+        : undefined,
+    queryFn: ({ pageParam }) =>
+      getServicesMarketplaceFn({
+        data: {
+          category,
+          subcategory: sub,
+          page: Number(pageParam) || 1,
+          limit: FEED_PAGE_SIZE,
+          seed: `feed-svc-${category || 'all'}-${sub || 'all'}`,
+        },
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if ((lastPage as any)?.hasMore) {
+        return allPages.length + 1;
+      }
+      const loadedCount = allPages.reduce((acc, p) => acc + (p?.items?.length ?? 0), 0);
+      if ((lastPage?.items?.length ?? 0) >= FEED_PAGE_SIZE && loadedCount < (lastPage?.total ?? 0)) {
+        return allPages.length + 1;
+      }
+      return undefined;
+    },
+    staleTime: 30_000,
   });
+
+  // Deduplicated continuous stream across all loaded pages
+  const productRows = useMemo(() => {
+    const seen = new Set<string>();
+    const list: any[] = [];
+    for (const page of productInfinite.data?.pages ?? []) {
+      for (const r of page?.rows ?? []) {
+        const key = r.listing_id || r.slug;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        list.push(r);
+      }
+    }
+    return list;
+  }, [productInfinite.data?.pages]);
+
+  const serviceItems = useMemo(() => {
+    const seen = new Set<string>();
+    const list: any[] = [];
+    for (const page of serviceInfinite.data?.pages ?? []) {
+      for (const s of page?.items ?? []) {
+        const key = s.id || s.slug;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        list.push(s);
+      }
+    }
+    return list;
+  }, [serviceInfinite.data?.pages]);
+
+  const hasNextPage = mode === 'product' ? productInfinite.hasNextPage : serviceInfinite.hasNextPage;
+  const isFetchingNextPage =
+    mode === 'product' ? productInfinite.isFetchingNextPage : serviceInfinite.isFetchingNextPage;
+  const fetchNextPage = mode === 'product' ? productInfinite.fetchNextPage : serviceInfinite.fetchNextPage;
+
+  // Automatic infinite scroll observer: loads subsequent pages seamlessly as the user scrolls
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || !hasNextPage) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        if (first?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, productRows.length, serviceItems.length]);
 
   const tax = taxData ?? loaderData?.taxonomy ?? { niches: [], categories: [], subcategories: [] };
   const niches = Array.isArray(tax?.niches) ? tax.niches : [];
@@ -125,34 +245,6 @@ function Home() {
   const activeSubcategories = activeCategoryObj
     ? subcategories.filter((s) => s.category_id === activeCategoryObj.id)
     : [];
-
-  const productRows = Array.isArray(productData?.rows) ? productData.rows : [];
-  const serviceItems = Array.isArray(serviceData?.items) ? serviceData.items : [];
-
-  // Predictable state transition handlers
-  const handleProductCategorySelect = (catSlug: string) => {
-    const isSame = mode === 'product' && category === catSlug;
-    void navigate({
-      to: '/',
-      search: {
-        mode: 'product',
-        category: isSame ? '' : catSlug,
-        sub: '',
-      },
-    });
-  };
-
-  const handleServiceCategorySelect = (catSlug: string) => {
-    const isSame = mode === 'service' && category === catSlug;
-    void navigate({
-      to: '/',
-      search: {
-        mode: 'service',
-        category: isSame ? '' : catSlug,
-        sub: '',
-      },
-    });
-  };
 
   const handleSubcategorySelect = (subSlug: string) => {
     const isSame = sub === subSlug;
@@ -244,16 +336,16 @@ function Home() {
         </nav>
       )}
 
-      {/* In-Place Marketplace Feed */}
+      {/* In-Place Marketplace Feed with Automatic Infinite Scroll */}
       <section aria-label="Marketplace feed" className="mt-4">
         {mode === 'product' ? (
           <>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {productRows.map((l: any) => (
-                <ListingCard key={l.slug} l={l} />
+                <ListingCard key={l.listing_id ?? l.slug} l={l} />
               ))}
             </div>
-            {!productRows.length && (
+            {!productRows.length && !productInfinite.isLoading && (
               <p className="py-16 text-center text-sm text-muted-foreground">
                 {category
                   ? 'No published products in this selection yet.'
@@ -296,7 +388,7 @@ function Home() {
                 );
               })}
             </div>
-            {!serviceItems.length && (
+            {!serviceItems.length && !serviceInfinite.isLoading && (
               <p className="py-16 text-center text-sm text-muted-foreground">
                 {category
                   ? 'No published services in this discipline yet.'
@@ -304,6 +396,15 @@ function Home() {
               </p>
             )}
           </>
+        )}
+
+        {/* Automatic scroll sentinel */}
+        <div ref={loadMoreSentinelRef} className="h-6 w-full" aria-hidden="true" />
+        {isFetchingNextPage && (
+          <div className="flex items-center justify-center gap-2 py-6 text-xs font-medium text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-primary" />
+            <span>Loading more marketplace offerings…</span>
+          </div>
         )}
       </section>
     </main>

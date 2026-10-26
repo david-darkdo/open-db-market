@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
-  Briefcase,
+  Loader2,
   MapPin,
   Search,
   SlidersHorizontal,
@@ -53,9 +53,11 @@ type SearchFilters = {
   city: string;
 };
 
-const searchQuery = (f: SearchFilters) =>
+const SEARCH_PAGE_SIZE = 24;
+
+const searchFirstPageQuery = (f: SearchFilters) =>
   queryOptions({
-    queryKey: ['public-search-products', f.q, f.category, f.sub, f.state, f.city],
+    queryKey: ['public-search-products-first', f.q, f.category, f.sub, f.state, f.city],
     queryFn: () =>
       searchListingsFn({
         data: {
@@ -65,14 +67,17 @@ const searchQuery = (f: SearchFilters) =>
           state: f.state,
           city: f.city,
           kind: 'product',
+          page: 1,
+          limit: SEARCH_PAGE_SIZE,
+          seed: `search-prod-${f.q || 'all'}-${f.category || 'all'}-${f.sub || 'all'}`,
         },
       }),
     staleTime: 30_000,
   });
 
-const servicesSearchQuery = (f: SearchFilters) =>
+const servicesSearchFirstPageQuery = (f: SearchFilters) =>
   queryOptions({
-    queryKey: ['public-search-services', f.q, f.category, f.sub, f.state, f.city],
+    queryKey: ['public-search-services-first', f.q, f.category, f.sub, f.state, f.city],
     queryFn: () =>
       getServicesMarketplaceFn({
         data: {
@@ -81,7 +86,9 @@ const servicesSearchQuery = (f: SearchFilters) =>
           subcategory: f.sub,
           state: f.state,
           city: f.city,
-          limit: 32,
+          page: 1,
+          limit: SEARCH_PAGE_SIZE,
+          seed: `search-svc-${f.q || 'all'}-${f.category || 'all'}-${f.sub || 'all'}`,
         },
       }),
     staleTime: 30_000,
@@ -113,22 +120,31 @@ export const Route = createFileRoute('/search')({
   }),
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
-    const promises: Promise<any>[] = [context.queryClient.ensureQueryData(taxonomyQuery)];
-
-    if (deps.type === 'all' || deps.type === 'products') {
-      promises.push(context.queryClient.ensureQueryData(searchQuery(deps)));
-    }
-    if (deps.type === 'all' || deps.type === 'services') {
-      promises.push(context.queryClient.ensureQueryData(servicesSearchQuery(deps)));
-    }
+    const taxonomyPromise = context.queryClient.ensureQueryData(taxonomyQuery);
+    const productsPromise =
+      deps.type === 'all' || deps.type === 'products'
+        ? context.queryClient.ensureQueryData(searchFirstPageQuery(deps))
+        : Promise.resolve({ rows: [], total: 0, hasMore: false });
+    const servicesPromise =
+      deps.type === 'all' || deps.type === 'services'
+        ? context.queryClient.ensureQueryData(servicesSearchFirstPageQuery(deps))
+        : Promise.resolve({ items: [], total: 0, hasMore: false });
     if (deps.q.trim().length >= 2) {
-      promises.push(context.queryClient.ensureQueryData(sellersSearchQuery(deps.q)));
+      void context.queryClient.ensureQueryData(sellersSearchQuery(deps.q));
     }
 
-    const [taxonomy] = await Promise.all(promises);
-    return { taxonomy };
+    const [taxonomy, firstProducts, firstServices] = await Promise.all([
+      taxonomyPromise,
+      productsPromise,
+      servicesPromise,
+    ]);
+    return { taxonomy, firstProducts, firstServices };
   },
-  head: () => pageHead('Search Marketplace — Zitro Market', 'Search products, verified services, and storefronts on Zitro Market.'),
+  head: () =>
+    pageHead(
+      'Search Marketplace — Zitro Market',
+      'Search products, verified services, and storefronts on Zitro Market.'
+    ),
   errorComponent: () => (
     <main className="mx-auto max-w-6xl px-4 py-16 text-center">
       <p role="alert" className="text-base font-semibold">Search could not load.</p>
@@ -140,27 +156,98 @@ export const Route = createFileRoute('/search')({
 
 function SearchPage() {
   const search = Route.useSearch();
+  const loaderData = Route.useLoaderData();
   const navigate = useNavigate();
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const [draftQuery, setDraftQuery] = useState(search.q);
   // Separate desktop and mobile states to avoid concurrent portal unmounting conflicts
   const [desktopFilterOpen, setDesktopFilterOpen] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
-  const { data: taxData } = useQuery(taxonomyQuery);
+  useEffect(() => {
+    setDraftQuery(search.q);
+  }, [search.q]);
+
+  const { data: taxData } = useQuery({ ...taxonomyQuery, initialData: loaderData?.taxonomy });
   const tax = taxData ?? { niches: [], categories: [], subcategories: [] };
   const niches = Array.isArray(tax.niches) ? tax.niches : [];
   const categories = Array.isArray(tax.categories) ? tax.categories : [];
   const subcategories = Array.isArray(tax.subcategories) ? tax.subcategories : [];
 
-  const { data: productsData } = useQuery({
-    ...searchQuery(search),
+  const productsInfinite = useInfiniteQuery({
+    queryKey: ['public-search-products-infinite', search.q, search.category, search.sub, search.state, search.city],
     enabled: search.type === 'all' || search.type === 'products',
+    initialPageParam: 1,
+    initialData:
+      (search.type === 'all' || search.type === 'products') && loaderData?.firstProducts?.rows
+        ? {
+            pages: [loaderData.firstProducts],
+            pageParams: [1],
+          }
+        : undefined,
+    queryFn: ({ pageParam }) =>
+      searchListingsFn({
+        data: {
+          q: search.q,
+          category: search.category,
+          subcategory: search.sub,
+          state: search.state,
+          city: search.city,
+          kind: 'product',
+          page: Number(pageParam) || 1,
+          limit: SEARCH_PAGE_SIZE,
+          seed: `search-prod-${search.q || 'all'}-${search.category || 'all'}-${search.sub || 'all'}`,
+        },
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if ((lastPage as any)?.hasMore) {
+        return allPages.length + 1;
+      }
+      const loadedCount = allPages.reduce((acc, p) => acc + (p?.rows?.length ?? 0), 0);
+      if ((lastPage?.rows?.length ?? 0) >= SEARCH_PAGE_SIZE && loadedCount < (lastPage?.total ?? 0)) {
+        return allPages.length + 1;
+      }
+      return undefined;
+    },
+    staleTime: 30_000,
   });
 
-  const { data: servicesData } = useQuery({
-    ...servicesSearchQuery(search),
+  const servicesInfinite = useInfiniteQuery({
+    queryKey: ['public-search-services-infinite', search.q, search.category, search.sub, search.state, search.city],
     enabled: search.type === 'all' || search.type === 'services',
+    initialPageParam: 1,
+    initialData:
+      (search.type === 'all' || search.type === 'services') && loaderData?.firstServices?.items
+        ? {
+            pages: [loaderData.firstServices],
+            pageParams: [1],
+          }
+        : undefined,
+    queryFn: ({ pageParam }) =>
+      getServicesMarketplaceFn({
+        data: {
+          q: search.q,
+          category: search.category,
+          subcategory: search.sub,
+          state: search.state,
+          city: search.city,
+          page: Number(pageParam) || 1,
+          limit: SEARCH_PAGE_SIZE,
+          seed: `search-svc-${search.q || 'all'}-${search.category || 'all'}-${search.sub || 'all'}`,
+        },
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if ((lastPage as any)?.hasMore) {
+        return allPages.length + 1;
+      }
+      const loadedCount = allPages.reduce((acc, p) => acc + (p?.items?.length ?? 0), 0);
+      if ((lastPage?.items?.length ?? 0) >= SEARCH_PAGE_SIZE && loadedCount < (lastPage?.total ?? 0)) {
+        return allPages.length + 1;
+      }
+      return undefined;
+    },
+    staleTime: 30_000,
   });
 
   const { data: sellersData = [] } = useQuery({
@@ -168,9 +255,69 @@ function SearchPage() {
     enabled: search.q.trim().length >= 2,
   });
 
-  const productRows = productsData?.rows ?? [];
-  const serviceItems = servicesData?.items ?? [];
+  const productRows = useMemo(() => {
+    const seen = new Set<string>();
+    const list: any[] = [];
+    for (const page of productsInfinite.data?.pages ?? []) {
+      for (const r of page?.rows ?? []) {
+        const key = r.listing_id || r.slug;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        list.push(r);
+      }
+    }
+    return list;
+  }, [productsInfinite.data?.pages]);
+
+  const serviceItems = useMemo(() => {
+    const seen = new Set<string>();
+    const list: any[] = [];
+    for (const page of servicesInfinite.data?.pages ?? []) {
+      for (const s of page?.items ?? []) {
+        const key = s.id || s.slug;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        list.push(s);
+      }
+    }
+    return list;
+  }, [servicesInfinite.data?.pages]);
+
   const sellerRows = sellersData ?? [];
+
+  const hasMoreProducts = (search.type === 'all' || search.type === 'products') && Boolean(productsInfinite.hasNextPage);
+  const hasMoreServices = (search.type === 'all' || search.type === 'services') && Boolean(servicesInfinite.hasNextPage);
+  const hasNextPage = hasMoreProducts || hasMoreServices;
+  const isFetchingNextPage = productsInfinite.isFetchingNextPage || servicesInfinite.isFetchingNextPage;
+
+  // Automatic infinite scroll observer on /search
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || !hasNextPage) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        if (first?.isIntersecting && !isFetchingNextPage) {
+          if (hasMoreProducts) void productsInfinite.fetchNextPage();
+          if (hasMoreServices) void servicesInfinite.fetchNextPage();
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    hasNextPage,
+    hasMoreProducts,
+    hasMoreServices,
+    isFetchingNextPage,
+    productsInfinite,
+    servicesInfinite,
+    productRows.length,
+    serviceItems.length,
+  ]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -221,7 +368,7 @@ function SearchPage() {
   const activeCatObj = search.category ? categories.find((c) => c.slug === search.category) : null;
   const activeSubObj = search.sub ? subcategories.find((s) => s.slug === search.sub) : null;
 
-  // Interleave products and services into a unified mixed result stream for "all" mode
+  // Interleave already-diversified products and services into a unified mixed result stream for "all" mode
   type MixedResult =
     | { kind: 'product'; data: (typeof productRows)[0] }
     | { kind: 'service'; data: (typeof serviceItems)[0] };
@@ -231,7 +378,8 @@ function SearchPage() {
     let pIdx = 0;
     let sIdx = 0;
     while (pIdx < productRows.length || sIdx < serviceItems.length) {
-      if (pIdx < productRows.length) {
+      // Interleave up to 3 diversified products then 1 diversified service per cycle
+      for (let i = 0; i < 3 && pIdx < productRows.length; i++) {
         mixedStream.push({ kind: 'product', data: productRows[pIdx++] });
       }
       if (sIdx < serviceItems.length) {
@@ -255,7 +403,7 @@ function SearchPage() {
           <input
             value={draftQuery}
             onChange={(e) => setDraftQuery(e.target.value)}
-            placeholder="Search products, services, or sellers…"
+            placeholder="Search products, dimensions (e.g. 60x120), services, or sellers…"
             aria-label="Search Zitro Market"
             className="h-11 w-full rounded-full border bg-card pl-10 pr-9 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary transition"
           />
@@ -414,6 +562,40 @@ function SearchPage() {
 
       {/* Main Results Grid — Directly beneath search & filter chips without inventory count disclosure */}
       <div className="mt-5 space-y-8">
+        {/* Verified Public Storefronts (only rendered if meaningful search query >= 2 chars) */}
+        {search.q.trim().length >= 2 && sellerRows.length > 0 && (
+          <section aria-label="Verified Storefronts" className="pb-2">
+            <h2 className="mb-3 font-display text-sm font-bold text-foreground flex items-center gap-2">
+              <Store className="size-4 text-primary" />
+              <span>Verified Storefronts</span>
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+              {sellerRows.map((s: any) => (
+                <Link
+                  key={s.slug}
+                  to="/s/$slug"
+                  params={{ slug: s.slug }}
+                  className="flex items-center gap-3 rounded-xl border bg-card p-3 shadow-xs hover:border-primary/50 transition"
+                >
+                  <div className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-primary">
+                    {s.display_name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-bold text-foreground">{s.display_name}</p>
+                    {s.tagline && <p className="truncate text-[11px] text-muted-foreground">{s.tagline}</p>}
+                    {(s.city || s.state) && (
+                      <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                        <MapPin className="size-2.5 shrink-0" />
+                        {[s.city, s.state].filter(Boolean).join(', ')}
+                      </p>
+                    )}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Unified Mixed Results Stream (Type === 'all') */}
         {search.type === 'all' && mixedStream.length > 0 && (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -496,42 +678,8 @@ function SearchPage() {
           </div>
         )}
 
-        {/* Verified Public Storefronts (only rendered if meaningful search query >= 2 chars) */}
-        {search.q.trim().length >= 2 && sellerRows.length > 0 && (
-          <section aria-label="Verified Storefronts" className="border-t pt-6">
-            <h2 className="mb-4 font-display text-base font-bold text-foreground flex items-center gap-2">
-              <Store className="size-4 text-primary" />
-              <span>Verified Storefronts</span>
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-              {sellerRows.map((s: any) => (
-                <Link
-                  key={s.slug}
-                  to="/s/$slug"
-                  params={{ slug: s.slug }}
-                  className="flex items-center gap-3 rounded-xl border bg-card p-3 shadow-xs hover:border-primary/50 transition"
-                >
-                  <div className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-primary">
-                    {s.display_name.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-bold text-foreground">{s.display_name}</p>
-                    {s.tagline && <p className="truncate text-[11px] text-muted-foreground">{s.tagline}</p>}
-                    {(s.city || s.state) && (
-                      <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                        <MapPin className="size-2.5 shrink-0" />
-                        {[s.city, s.state].filter(Boolean).join(', ')}
-                      </p>
-                    )}
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* Global Empty State */}
-        {!hasAnyResults && (
+        {!hasAnyResults && !productsInfinite.isLoading && !servicesInfinite.isLoading && (
           <div className="py-16 text-center space-y-3">
             <Search className="mx-auto size-10 text-muted-foreground/40" />
             <p className="text-base font-semibold text-foreground">No marketplace matches found</p>
@@ -541,6 +689,15 @@ function SearchPage() {
             <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-2">
               Reset All Filters
             </Button>
+          </div>
+        )}
+
+        {/* Automatic scroll sentinel */}
+        <div ref={loadMoreSentinelRef} className="h-6 w-full" aria-hidden="true" />
+        {isFetchingNextPage && (
+          <div className="flex items-center justify-center gap-2 py-6 text-xs font-medium text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-primary" />
+            <span>Loading more marketplace results…</span>
           </div>
         )}
       </div>

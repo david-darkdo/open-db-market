@@ -9,7 +9,7 @@ export type LinkSpec = { to: string; search?: Record<string, string> };
 /**
  * Category Carousel:
  * - Stationary "All" circular button on the left (z-10, no bleed-through).
- * - Seamlessly moving category bubbles.
+ * - Seamlessly moving category bubbles (never permanently freezes when a category is selected).
  * - RTL for product categories, LTR for service categories.
  * - Manual drag/swipe in both directions (pointer & touch) with seamless auto-resuming.
  * - Avoids accidental clicks while dragging.
@@ -33,7 +33,6 @@ export function CategoryCarousel({
   allLabel: string;
   label: string;
 }) {
-  const isSelectedActive = !!selected && items.some((i) => i.slug === selected);
   const allActive = !selected;
   const doubled = [...items, ...items];
 
@@ -105,7 +104,7 @@ export function CategoryCarousel({
     const halfWidth = track.scrollWidth / 2;
     if (halfWidth <= 0) return;
 
-    let targetX = state.initialX + dx;
+    const targetX = state.initialX + dx;
     let normX = targetX % halfWidth;
     if (normX > 0) normX -= halfWidth;
 
@@ -136,13 +135,13 @@ export function CategoryCarousel({
         try {
           const computed = window.getComputedStyle(track);
           const matrix = new DOMMatrixReadOnly(computed.transform);
-          let currentX = matrix.m41;
+          const currentX = matrix.m41;
           let normX = currentX % halfWidth;
           if (normX > 0) normX -= halfWidth;
 
-          // Resume marquee animation after 1200ms
+          // Resume marquee animation after 1200ms even if a category is currently selected
           resumeTimerRef.current = window.setTimeout(() => {
-            if (!trackRef.current || isSelectedActive) return;
+            if (!trackRef.current) return;
             const hw = trackRef.current.scrollWidth / 2;
             if (hw <= 0) return;
 
@@ -221,9 +220,6 @@ export function CategoryCarousel({
           <div
             ref={trackRef}
             className="marquee-track flex w-max items-start gap-3 py-1 pr-3"
-            style={{
-              animationPlayState: isSelectedActive ? "paused" : undefined,
-            }}
           >
             {doubled.map((c, i) => {
               const active = selected === c.slug;

@@ -1,29 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
+import { queryOptions, useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
 import {
   Briefcase,
-  ExternalLink,
+  Loader2,
   MapPin,
-  MessageCircle,
+  Plus,
   Search,
   Sparkles,
   Store,
-  Video,
   Wrench,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ServiceCard } from '@/components/ServiceCard';
-import { formatMoney, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { getServicesMarketplaceFn, getTaxonomyFn } from '@/lib/public.functions';
 import { pageHead } from '@/lib/seo';
 
-const servicesMarketplaceQuery = (q: string, category: string, subcategory: string, city: string) =>
+const SERVICES_PAGE_SIZE = 24;
+
+const servicesMarketplaceFirstPageQuery = (q: string, category: string, subcategory: string, city: string) =>
   queryOptions({
-    queryKey: ['services-marketplace', q, category, subcategory, city],
-    queryFn: () => getServicesMarketplaceFn({ data: { q, category, subcategory, city, limit: 40 } }),
+    queryKey: ['services-marketplace-first', q, category, subcategory, city],
+    queryFn: () =>
+      getServicesMarketplaceFn({
+        data: {
+          q,
+          category,
+          subcategory,
+          city,
+          page: 1,
+          limit: SERVICES_PAGE_SIZE,
+          seed: `services-page-${q || 'all'}-${category || 'all'}-${subcategory || 'all'}`,
+        },
+      }),
+    staleTime: 30_000,
   });
 
 const taxonomyQuery = queryOptions({
@@ -40,13 +52,15 @@ export const Route = createFileRoute('/services')({
     city: typeof s['city'] === 'string' ? s['city'] : '',
   }),
   loaderDeps: ({ search }) => search,
-  loader: ({ context, deps }) =>
-    Promise.all([
+  loader: async ({ context, deps }) => {
+    const [firstPage, taxonomy] = await Promise.all([
       context.queryClient.ensureQueryData(
-        servicesMarketplaceQuery(deps.q, deps.category, deps.subcategory, deps.city)
+        servicesMarketplaceFirstPageQuery(deps.q, deps.category, deps.subcategory, deps.city)
       ),
       context.queryClient.ensureQueryData(taxonomyQuery),
-    ]),
+    ]);
+    return { firstPage, taxonomy };
+  },
   head: () =>
     pageHead(
       'Service Providers & Artisans — Zitro Market',
@@ -57,24 +71,90 @@ export const Route = createFileRoute('/services')({
 
 function ServicesPage() {
   const search = Route.useSearch();
+  const loaderData = Route.useLoaderData();
   const navigate = useNavigate();
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const { data: marketplaceData } = useSuspenseQuery(
-    servicesMarketplaceQuery(search.q, search.category, search.subcategory, search.city)
-  );
   const { data: taxData } = useSuspenseQuery(taxonomyQuery);
+
+  const servicesInfinite = useInfiniteQuery({
+    queryKey: ['services-marketplace-infinite', search.q, search.category, search.subcategory, search.city],
+    initialPageParam: 1,
+    initialData: loaderData?.firstPage?.items
+      ? {
+          pages: [loaderData.firstPage],
+          pageParams: [1],
+        }
+      : undefined,
+    queryFn: ({ pageParam }) =>
+      getServicesMarketplaceFn({
+        data: {
+          q: search.q,
+          category: search.category,
+          subcategory: search.subcategory,
+          city: search.city,
+          page: Number(pageParam) || 1,
+          limit: SERVICES_PAGE_SIZE,
+          seed: `services-page-${search.q || 'all'}-${search.category || 'all'}-${search.subcategory || 'all'}`,
+        },
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if ((lastPage as any)?.hasMore) {
+        return allPages.length + 1;
+      }
+      const loadedCount = allPages.reduce((acc, p) => acc + (p?.items?.length ?? 0), 0);
+      if ((lastPage?.items?.length ?? 0) >= SERVICES_PAGE_SIZE && loadedCount < (lastPage?.total ?? 0)) {
+        return allPages.length + 1;
+      }
+      return undefined;
+    },
+    staleTime: 30_000,
+  });
 
   const [searchInput, setSearchInput] = useState(search.q);
   const [cityInput, setCityInput] = useState(search.city);
 
-  // Filter service categories from taxonomy (niche mode: 'service')
   const serviceNicheIds = new Set(
     taxData.niches.filter((n: any) => n.mode === 'service').map((n: any) => n.id)
   );
   const serviceCategories = taxData.categories.filter((c: any) => serviceNicheIds.has(c.niche_id));
 
-  const items = marketplaceData.items ?? [];
-  const total = marketplaceData.total ?? items.length;
+  const items = useMemo(() => {
+    const seen = new Set<string>();
+    const list: any[] = [];
+    for (const page of servicesInfinite.data?.pages ?? []) {
+      for (const s of page?.items ?? []) {
+        const key = s.id || s.slug;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        list.push(s);
+      }
+    }
+    return list;
+  }, [servicesInfinite.data?.pages]);
+
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || !servicesInfinite.hasNextPage) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        if (first?.isIntersecting && servicesInfinite.hasNextPage && !servicesInfinite.isFetchingNextPage) {
+          void servicesInfinite.fetchNextPage();
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    servicesInfinite.hasNextPage,
+    servicesInfinite.isFetchingNextPage,
+    servicesInfinite.fetchNextPage,
+    items.length,
+  ]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,7 +239,7 @@ function ServicesPage() {
       <div className="mt-8 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            Browse by Discipline ({serviceCategories.length} Categories)
+            Browse by Discipline
           </h2>
           {search.category && (
             <button
@@ -266,7 +346,7 @@ function ServicesPage() {
             {activeCategoryObj ? activeCategoryObj.name : 'Published Services & Portfolios'}
           </h2>
           <p className="text-xs text-muted-foreground">
-            Showing {total} verified offering{total === 1 ? '' : 's'} across Zitro Market.
+            Verified professionals and portfolios across Zitro Market.
           </p>
         </div>
         <Button asChild variant="outline" size="sm">
@@ -296,7 +376,7 @@ function ServicesPage() {
               View All Services
             </Button>
             <Button asChild>
-              <Link to="/search" search={{ q: '', category: '', niche: '', city: '', scope: 'all' }}>
+              <Link to="/search" search={{ q: '', type: 'all', category: '', sub: '', state: '', city: '' }}>
                 Explore Products
               </Link>
             </Button>
@@ -330,6 +410,15 @@ function ServicesPage() {
               }}
             />
           ))}
+        </div>
+      )}
+
+      {/* Automatic scroll sentinel */}
+      <div ref={loadMoreSentinelRef} className="h-6 w-full" aria-hidden="true" />
+      {servicesInfinite.isFetchingNextPage && (
+        <div className="flex items-center justify-center gap-2 py-6 text-xs font-medium text-muted-foreground">
+          <Loader2 className="size-4 animate-spin text-primary" />
+          <span>Loading more services…</span>
         </div>
       )}
 

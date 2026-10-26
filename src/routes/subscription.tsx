@@ -2,7 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building, Check, CheckCircle2, Clock, Copy, CreditCard, Sparkles, Store, UploadCloud, X } from 'lucide-react';
+import { Building, Check, CheckCircle2, Clock, Copy, CreditCard, RefreshCw, Sparkles, Store, UploadCloud, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useMySeller, uploadMedia, IMAGE_ACCEPT } from '@/lib/seller';
 import { Button } from '@/components/ui/button';
@@ -114,6 +114,12 @@ function planCapacity(plan: any, mode: 'product' | 'service'): number | null {
   const entitlements = Array.isArray(plan?.plan_entitlements) ? plan.plan_entitlements : [];
   const value = entitlements.find((item: any) => item && item.key === key)?.int_value;
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function planAutoRefreshHours(plan: any): number {
+  const entitlements = Array.isArray(plan?.plan_entitlements) ? plan.plan_entitlements : [];
+  const value = entitlements.find((item: any) => item && item.key === 'auto_refresh_interval_hours')?.int_value;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 48;
 }
 
 function SubscriptionPage() {
@@ -289,6 +295,7 @@ function SubscriptionPage() {
 
   const sellerMode: 'product' | 'service' = seller?.mode === 'service' ? 'service' : 'product';
   const activeKeys = sellerMode === 'service' ? SERVICE_ENTITLEMENT_KEYS : PRODUCT_ENTITLEMENT_KEYS;
+  const activeRefreshHours = planAutoRefreshHours(activePlan);
 
   return (
     <main className="mx-auto max-w-5xl px-4 pb-24 pt-8">
@@ -301,7 +308,7 @@ function SubscriptionPage() {
           {sellerMode === 'product' ? 'Product Seller Subscriptions' : 'Service Provider Subscriptions'}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Select a verified subscription plan to increase your active showroom limits, media capacity, and marketplace priority.
+          Select a verified subscription plan to increase your active showroom limits, media capacity, and automatic marketplace refresh cadence.
         </p>
       </div>
 
@@ -379,16 +386,38 @@ function SubscriptionPage() {
             </div>
           </div>
 
+          {/* Dedicated Automatic Listing Refresh Banner */}
+          <div className="mt-4 flex flex-col gap-2 rounded-xl border border-primary/25 bg-primary/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary">
+                <RefreshCw className="size-4" />
+              </span>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-primary">
+                  Automatic Listing Refresh
+                </p>
+                <p className="text-xs font-medium text-foreground">
+                  Your listings are automatically refreshed every <strong>{activeRefreshHours} hours</strong>.
+                </p>
+              </div>
+            </div>
+            <span className="w-fit rounded-full bg-primary/15 px-3 py-1 text-[11px] font-bold text-primary">
+              Every {activeRefreshHours} hours
+            </span>
+          </div>
+
           {/* Current Entitlements Grid */}
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {(Array.isArray(activePlan?.plan_entitlements) ? activePlan.plan_entitlements : []).map((e: any) => (
-              <div key={e?.key || String(Math.random())} className="rounded-lg bg-secondary/50 p-2.5">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                  {activeKeys.find(k => k.key === e?.key)?.label ?? e?.key}
-                </p>
-                <p className="mt-0.5 font-display text-base font-bold text-primary">{e?.int_value}</p>
-              </div>
-            ))}
+            {(Array.isArray(activePlan?.plan_entitlements) ? activePlan.plan_entitlements : [])
+              .filter((e: any) => e?.key !== 'auto_refresh_interval_hours')
+              .map((e: any) => (
+                <div key={e?.key || String(Math.random())} className="rounded-lg bg-secondary/50 p-2.5">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                    {activeKeys.find(k => k.key === e?.key)?.label ?? e?.key}
+                  </p>
+                  <p className="mt-0.5 font-display text-base font-bold text-primary">{e?.int_value}</p>
+                </div>
+              ))}
           </div>
         </section>
       )}
@@ -411,6 +440,7 @@ function SubscriptionPage() {
             const currentCapacity = planCapacity(activePlan, sellerMode);
             const candidateCapacity = planCapacity(plan, sellerMode);
             const candidateAmount = Number(plan.amount_monthly ?? 0);
+            const refreshHours = planAutoRefreshHours(plan);
             // A plan is upgradeable only when its configured capacity is strictly greater.
             // Missing capacity is treated as unconfigured, never as unlimited.
             const canUpgrade = !activeSub && !activePlan
@@ -454,17 +484,30 @@ function SubscriptionPage() {
                     {!isFree && <span className="text-xs text-muted-foreground">/ 30 days</span>}
                   </div>
 
+                  {/* Dedicated Automatic Listing Refresh Section */}
+                  <div className="mt-4 rounded-xl border border-primary/25 bg-primary/5 p-3">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary">
+                      <RefreshCw className="size-3.5 shrink-0" />
+                      <span>Automatic Listing Refresh</span>
+                    </div>
+                    <p className="mt-1 text-xs font-bold text-foreground">
+                      Automatic Listing Refresh: Every {refreshHours} hours
+                    </p>
+                  </div>
+
                   {/* Entitlement limits */}
-                  <div className="mt-6 space-y-2 border-t pt-4 text-xs">
-                    {(Array.isArray(plan?.plan_entitlements) ? plan.plan_entitlements : []).map((e: any) => (
-                      <div key={e?.key || String(Math.random())} className="flex items-center gap-2">
-                        <Check className="size-3.5 text-primary shrink-0" />
-                        <span>
-                          <strong className="text-foreground">{e?.int_value}</strong>{' '}
-                          {activeKeys.find(k => k.key === e?.key)?.label ?? e?.key}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="mt-4 space-y-2 border-t pt-4 text-xs">
+                    {(Array.isArray(plan?.plan_entitlements) ? plan.plan_entitlements : [])
+                      .filter((e: any) => e?.key !== 'auto_refresh_interval_hours')
+                      .map((e: any) => (
+                        <div key={e?.key || String(Math.random())} className="flex items-center gap-2">
+                          <Check className="size-3.5 text-primary shrink-0" />
+                          <span>
+                            <strong className="text-foreground">{e?.int_value}</strong>{' '}
+                            {activeKeys.find(k => k.key === e?.key)?.label ?? e?.key}
+                          </span>
+                        </div>
+                      ))}
                     {(Array.isArray(plan?.benefits) ? plan.benefits : []).map((b: string, i: number) => (
                       <div key={i} className="flex items-center gap-2">
                         <Sparkles className="size-3.5 text-primary shrink-0" />

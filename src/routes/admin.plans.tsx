@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { RefreshCw } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,7 +49,9 @@ const createEmptyDraft = (mode: TargetMode): Draft => ({
   active: true,
   isDefault: false,
   benefits: '',
-  limits: {},
+  limits: {
+    auto_refresh_interval_hours: '48',
+  },
   features: {},
   iconKey: mode === 'service' ? 'wrench' : 'package',
 });
@@ -151,7 +154,10 @@ function PlansPage() {
         .map(k => ({
           plan_id: r.data.id,
           key: k.key,
-          int_value: Math.max(0, Math.trunc(Number(d.limits[k.key]))),
+          int_value:
+            k.key === 'auto_refresh_interval_hours'
+              ? Math.max(1, Math.trunc(Number(d.limits[k.key])))
+              : Math.max(0, Math.trunc(Number(d.limits[k.key]))),
         }));
 
       if (ents.length) {
@@ -176,7 +182,7 @@ function PlansPage() {
     <main>
       <AdminHeader
         title="Subscription Plans"
-        description="Manage product and service subscription plans. The database strictly enforces these limits on published listings and portfolios."
+        description="Manage product and service subscription plans. The database strictly enforces these limits on published listings, portfolios, and automatic refresh schedules."
       />
 
       {/* Two separate creation buttons */}
@@ -233,6 +239,7 @@ function PlansPage() {
       <div className="grid gap-3 sm:grid-cols-2">
         {filteredPlans.map(p => {
           const keys = p.target_mode === 'service' ? SERVICE_ENTITLEMENT_KEYS : PRODUCT_ENTITLEMENT_KEYS;
+          const refreshEnt = (p.plan_entitlements ?? []).find((e: any) => e.key === 'auto_refresh_interval_hours');
           return (
             <button
               type="button"
@@ -264,8 +271,14 @@ function PlansPage() {
               <p className="mt-1 text-sm font-semibold text-primary">
                 {formatMoney(p.amount_monthly ?? 0, p.currency_code)} / month
               </p>
+              {refreshEnt && (
+                <p className="mt-1 inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                  <RefreshCw className="size-3" /> Automatic Listing Refresh: Every {refreshEnt.int_value} hours
+                </p>
+              )}
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {(p.plan_entitlements ?? [])
+                  .filter((e: any) => e.key !== 'auto_refresh_interval_hours')
                   .map((e: any) => `${keys.find(k => k.key === e.key)?.label ?? e.key}: ${e.int_value}`)
                   .join(' · ')}
               </p>
@@ -400,7 +413,7 @@ function PlansPage() {
                     <Input
                       id={`lim-${k.key}`}
                       type="number"
-                      min={0}
+                      min={k.key === 'auto_refresh_interval_hours' ? 1 : 0}
                       step={1}
                       value={d.limits[k.key] ?? ''}
                       onChange={e => setD({ ...d, limits: { ...d.limits, [k.key]: e.target.value } })}
@@ -485,9 +498,19 @@ function PlansPage() {
               {d.countryCode ? `For sellers in: ${d.countryCode}` : 'Available Globally'}
             </p>
             <p className="mt-2 text-sm text-muted-foreground">{d.description}</p>
+            {d.limits.auto_refresh_interval_hours && (
+              <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-2.5 text-xs">
+                <p className="font-bold text-primary flex items-center gap-1.5">
+                  <RefreshCw className="size-3.5" /> Automatic Listing Refresh
+                </p>
+                <p className="mt-0.5 text-foreground font-medium">
+                  Every {d.limits.auto_refresh_interval_hours} hours
+                </p>
+              </div>
+            )}
             <ul className="mt-4 space-y-1.5 border-t pt-3 text-xs">
               {activeKeys
-                .filter(k => d.limits[k.key])
+                .filter(k => k.key !== 'auto_refresh_interval_hours' && d.limits[k.key])
                 .map(k => (
                   <li key={k.key} className="flex items-center gap-1.5 font-medium">
                     <span className="text-primary font-bold">✓</span> {d.limits[k.key]} · {k.label}

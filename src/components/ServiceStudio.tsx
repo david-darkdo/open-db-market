@@ -13,6 +13,7 @@ import {
   Loader2,
   MapPin,
   Plus,
+  RefreshCw,
   SlidersHorizontal,
   Sparkles,
   Store,
@@ -52,6 +53,31 @@ export type ServiceRow = {
   updated_at: string;
 };
 
+type RefreshScheduleRow = {
+  service_id: string | null;
+  item_kind: 'product' | 'service';
+  interval_hours: number;
+  last_refresh_at: string;
+  next_refresh_at: string;
+  refresh_count: number;
+  refresh_status: 'active' | 'paused' | 'suspended';
+};
+
+function formatNextRefreshLabel(schedule: RefreshScheduleRow | undefined): string {
+  if (!schedule || schedule.refresh_status !== 'active') return '';
+  const target = new Date(schedule.next_refresh_at).getTime();
+  if (isNaN(target)) return `Auto-refreshes every ${schedule.interval_hours}h`;
+  const diffMs = target - Date.now();
+  if (diffMs <= 0) {
+    return `Every ${schedule.interval_hours}h · Next refresh due now`;
+  }
+  const totalMinutes = Math.max(1, Math.round(diffMs / 60000));
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  const countdown = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+  return `Auto-refresh every ${schedule.interval_hours}h · Next in ${countdown}`;
+}
+
 export const SERVICE_UNITS = [
   { value: 'project', label: 'per project' },
   { value: 'sqm', label: 'per square meter (sqm)' },
@@ -82,12 +108,32 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
     },
   });
 
+  const { data: refreshSchedules = [] } = useQuery({
+    queryKey: ['seller-refresh-schedules', seller.id, 'service'],
+    queryFn: async (): Promise<RefreshScheduleRow[]> => {
+      const { data, error } = await supabase
+        .from('listing_refresh_schedules' as any)
+        .select('service_id, item_kind, interval_hours, last_refresh_at, next_refresh_at, refresh_count, refresh_status')
+        .eq('seller_id', seller.id)
+        .eq('item_kind', 'service');
+      if (error) return [];
+      return (data ?? []) as unknown as RefreshScheduleRow[];
+    },
+  });
+
+  const scheduleByItemId = new Map(refreshSchedules.filter((s) => s.service_id).map((s) => [s.service_id!, s]));
+
   const refresh = async () => {
     await qc.invalidateQueries({
       predicate: (q) =>
-        ['seller-services', 'showroom', 'public-feed', 'public-search', 'seller-subscription-state'].includes(
-          String(q.queryKey[0])
-        ),
+        [
+          'seller-services',
+          'seller-refresh-schedules',
+          'showroom',
+          'public-feed',
+          'public-search',
+          'seller-subscription-state',
+        ].includes(String(q.queryKey[0])),
     });
   };
 
@@ -153,45 +199,55 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
         </div>
       ) : (
         <div className="mt-6 divide-y rounded-xl border bg-card">
-          {services.map((s) => (
-            <div key={s.id} className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-display text-base font-bold">{s.title}</h3>
-                  <span
-                    className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                      s.status === 'published'
-                        ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                        : 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
-                    }`}
-                  >
-                    {s.status}
-                  </span>
-                </div>
-                <p className="line-clamp-2 text-xs text-muted-foreground">{s.description || 'No description provided.'}</p>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  {s.amount !== null && (
-                    <span className="font-semibold text-foreground">
-                      {s.is_starting_price ? 'From ' : ''}
-                      {formatMoney(Number(s.amount), s.currency_code)}
-                      {s.price_unit ? ` / ${s.price_unit}` : ''}
+          {services.map((s) => {
+            const sched = scheduleByItemId.get(s.id);
+            const refreshText = s.status === 'published' ? formatNextRefreshLabel(sched) : '';
+            return (
+              <div key={s.id} className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-base font-bold">{s.title}</h3>
+                    <span
+                      className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                        s.status === 'published'
+                          ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                          : 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
+                      }`}
+                    >
+                      {s.status}
                     </span>
-                  )}
-                  {s.city && (
-                    <span className="flex items-center gap-1">
-                      <MapPin className="size-3 text-muted-foreground" /> {s.city}, {s.state}
-                    </span>
-                  )}
+                    {refreshText && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                        <RefreshCw className="size-3" />
+                        {refreshText}
+                      </span>
+                    )}
+                  </div>
+                  <p className="line-clamp-2 text-xs text-muted-foreground">{s.description || 'No description provided.'}</p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    {s.amount !== null && (
+                      <span className="font-semibold text-foreground">
+                        {s.is_starting_price ? 'From ' : ''}
+                        {formatMoney(Number(s.amount), s.currency_code)}
+                        {s.price_unit ? ` / ${s.price_unit}` : ''}
+                      </span>
+                    )}
+                    {s.city && (
+                      <span className="flex items-center gap-1">
+                        <MapPin className="size-3 text-muted-foreground" /> {s.city}, {s.state}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => setSelected(s)}>
-                  Edit / Manage Media
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setSelected(s)}>
+                    Edit / Manage Media
+                  </Button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

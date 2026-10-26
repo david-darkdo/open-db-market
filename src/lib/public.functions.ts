@@ -2,6 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { searchRpcArgs, type SearchInput } from "./search-input";
+import {
+  diversifyMarketplaceStream,
+  normalizeMarketplaceSearchQuery,
+} from "./discovery";
 export type { SearchInput } from "./search-input";
 
 async function db() {
@@ -14,19 +18,69 @@ export const searchListingsFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     try {
       const sb = await db();
-      const { data: rows, error } = await (sb as any).rpc("search_listings_active", searchRpcArgs(data ?? {}));
+      const pageSize = Math.max(1, Math.min(data?.limit ?? 24, 60));
+      const page = Math.max(1, Math.floor(data?.page ?? 1));
+      // Fetch a 120-item super-window so the diversification engine can enforce
+      // round-robin category rotation and 10-seller cooldown across pages seamlessly.
+      const windowSize = 120;
+      const windowIndex = Math.floor(((page - 1) * pageSize) / windowSize);
+      const offsetInWindow = ((page - 1) * pageSize) % windowSize;
+
+      const normalizedQ = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
+      const rpcInput: SearchInput = {
+        ...data,
+        q: normalizedQ?.raw ? normalizedQ.raw : data?.q,
+      };
+      const baseArgs = searchRpcArgs(rpcInput);
+      const rpcArgs = {
+        ...baseArgs,
+        p_limit: windowSize,
+        p_offset: windowIndex * windowSize,
+      };
+
+      const { data: rows, error } = await (sb as any).rpc("search_listings_active", rpcArgs);
       if (error) {
         console.error("search_listings RPC error:", error);
-        return { rows: [], total: 0 };
+        return { rows: [], total: 0, hasMore: false };
       }
-      const ids = (rows ?? []).map(r => r.listing_id);
-      const money = ids.length ? await sb.from("listings").select("id,amount,currency_code").in("id", ids) : { data: [], error: null };
+
+      const rawRows = (rows ?? []) as any[];
+      if (rawRows.length === 0) {
+        return { rows: [], total: 0, hasMore: false };
+      }
+
+      const ids = rawRows.map((r) => r.listing_id);
+      const money = ids.length
+        ? await sb
+            .from("listings")
+            .select("id,amount,currency_code,last_discovery_refresh_at,published_at,quality_score")
+            .in("id", ids)
+        : { data: [], error: null };
       if (money.error) {
         console.error("listings amount query error:", money.error);
       }
-      const amounts = new Map(((money.data as Array<{ id: string; amount: number | null; currency_code: string }> | null) ?? []).map(r => [r.id, r]));
-      const slugs = [...new Set((rows ?? []).map(r => r.seller_slug).filter(Boolean))];
-      const avatars = slugs.length ? (await sb.from("storefronts").select("slug,seller_id,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)").in("slug", slugs)).data ?? [] : [];
+      const metaById = new Map(
+        (
+          (money.data as Array<{
+            id: string;
+            amount: number | null;
+            currency_code: string;
+            last_discovery_refresh_at: string | null;
+            published_at: string | null;
+            quality_score: number | null;
+          }> | null) ?? []
+        ).map((r) => [r.id, r])
+      );
+
+      const slugs = [...new Set(rawRows.map((r) => r.seller_slug).filter(Boolean))];
+      const avatars = slugs.length
+        ? (
+            await sb
+              .from("storefronts")
+              .select("slug,seller_id,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
+              .in("slug", slugs)
+          ).data ?? []
+        : [];
       const avatarBySlug = new Map(avatars.map((a: any) => [a.slug, a.avatar?.storage_path ?? null]));
       // search_listings intentionally does not return seller_id; resolve it through
       // the already-fetched storefront rows so active plan marks can be attached.
@@ -36,11 +90,67 @@ export const searchListingsFn = createServerFn({ method: "GET" })
         ? await sb.rpc("public_active_seller_plan_marks", { p_seller_ids: sellerIds })
         : { data: [] };
       const planBySeller = new Map<string, any>();
-      for (const sub of activePlans ?? []) if (!planBySeller.has(sub.seller_id)) planBySeller.set(sub.seller_id, sub);
-      return { rows: (rows ?? []).flatMap(r => { const m = amounts.get(r.listing_id); const plan = planBySeller.get(sellerIdBySlug.get(r.seller_slug)); const common = { ...r, seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null, seller_plan_name: plan?.plan_name ?? null, seller_plan_icon_key: plan?.icon_key ?? null }; return m ? [{ ...common, amount: m.amount, currency_code: m.currency_code }] : [{ ...common, amount: (r as any).price_ngn ?? null, currency_code: 'NGN' }]; }), total: Number(rows?.[0]?.total_count ?? 0) };
+      for (const sub of activePlans ?? []) {
+        if (!planBySeller.has(sub.seller_id)) planBySeller.set(sub.seller_id, sub);
+      }
+
+      const enriched = rawRows.map((r) => {
+        const m = metaById.get(r.listing_id);
+        const sellerId = sellerIdBySlug.get(r.seller_slug);
+        const plan = sellerId ? planBySeller.get(sellerId) : null;
+        return {
+          ...r,
+          seller_id: sellerId ?? r.seller_slug,
+          seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null,
+          seller_plan_name: plan?.plan_name ?? null,
+          seller_plan_icon_key: plan?.icon_key ?? null,
+          amount: m ? m.amount : (r as any).price_ngn ?? null,
+          currency_code: m ? m.currency_code : "NGN",
+          last_discovery_refresh_at: m?.last_discovery_refresh_at ?? null,
+          published_at: m?.published_at ?? null,
+          quality_score: m?.quality_score ?? 6,
+        };
+      });
+
+      const isSearch = Boolean(data?.q?.trim());
+      const isSingleCategory = Boolean(data?.category?.trim());
+      const seed = data?.seed?.trim() || "zitro-global-feed";
+
+      const diversified = diversifyMarketplaceStream(
+        enriched,
+        (item) => ({
+          id: item.listing_id,
+          sellerKey: item.seller_slug || item.seller_id || item.seller_name || "seller",
+          categoryKey: item.category_name || "category",
+          subcategoryKey: item.subcategory_name || null,
+          baseScore: Number(item.score ?? 1),
+          qualityScore: Number(item.quality_score ?? 6),
+          freshnessTimestamp: item.last_discovery_refresh_at ?? item.published_at,
+          publishedAt: item.published_at,
+          isVerifiedSeller: Boolean(item.seller_verified),
+        }),
+        {
+          mode: isSearch ? "search" : isSingleCategory ? "category" : "feed",
+          seed: `${seed}:w${windowIndex}`,
+          sellerCooldownTarget: 10,
+          maxPerSellerInShortWindow: 2,
+          categoryCooldownTarget: 6,
+          maxPerCategoryInWindow: 2,
+        }
+      );
+
+      const total = Number(rawRows[0]?.total_count ?? diversified.length);
+      const pagedRows = diversified.slice(offsetInWindow, offsetInWindow + pageSize);
+      const hasMore = windowIndex * windowSize + offsetInWindow + pagedRows.length < total && pagedRows.length > 0;
+
+      return {
+        rows: pagedRows,
+        total,
+        hasMore,
+      };
     } catch (err) {
       console.error("searchListingsFn error:", err);
-      return { rows: [], total: 0 };
+      return { rows: [], total: 0, hasMore: false };
     }
   });
 
@@ -80,9 +190,9 @@ export const getListingFn = createServerFn({ method: "GET" })
       .eq("status", "published")
       .maybeSingle();
     if (!l) return null;
-    const { data: activeQuota, error: quotaError } = await sb.rpc('seller_entitlement', {
+    const { data: activeQuota, error: quotaError } = await sb.rpc("seller_entitlement", {
       _seller: l.seller_id,
-      _key: 'max_active_listings',
+      _key: "max_active_listings",
     });
     if (quotaError) throw new Error(quotaError.message);
     if (Number(activeQuota ?? 0) <= 0) return null;
@@ -115,14 +225,22 @@ export const getListingFn = createServerFn({ method: "GET" })
     // Recommendations are a separate discovery signal (category/family/location/likes/freshness), never the related set.
     let recIds: string[] = [];
     try {
-      const recRpc = await sb.rpc("recommend_listings", { p_listing: l.id, p_limit: 8 });
+      const recRpc = await sb.rpc("recommend_listings", { p_listing: l.id, p_limit: 20 });
       if (recRpc.error) console.warn("[getListingFn] recommend_listings rpc error:", recRpc.error);
       else recIds = ((recRpc.data ?? []) as { listing_id: string }[]).map((r) => r.listing_id);
     } catch (e) {
       console.warn("[getListingFn] recommend_listings exception:", e);
     }
     const recRows = recIds.length
-      ? (await sb.from("listings").select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,listing_media(role,media:media_assets(storage_path))").in("id", recIds).eq("status", "published")).data ?? []
+      ? (
+          await sb
+            .from("listings")
+            .select(
+              "id,slug,title,amount,currency_code,price_unit,is_starting_price,city,seller_id,category_id,subcategory_id,quality_score,last_discovery_refresh_at,published_at,listing_media(role,media:media_assets(storage_path))"
+            )
+            .in("id", recIds)
+            .eq("status", "published")
+        ).data ?? []
       : [];
     const specs = (attrs.data ?? [])
       .map((a) => {
@@ -151,7 +269,33 @@ export const getListingFn = createServerFn({ method: "GET" })
       primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
     });
     const rel = (related.data ?? []).map(toCard);
-    const recommended = recIds.map((id: string) => recRows.find((r: any) => r.id === id)).filter(Boolean).map(toCard);
+    const orderedRecRows = recIds
+      .map((id: string, idx: number) => {
+        const found = recRows.find((r: any) => r.id === id);
+        return found ? { ...found, _rankScore: Math.max(1, 20 - idx) } : null;
+      })
+      .filter(Boolean) as any[];
+    const diversifiedRecs = diversifyMarketplaceStream(
+      orderedRecRows,
+      (r) => ({
+        id: r.id,
+        sellerKey: r.seller_id || "seller",
+        categoryKey: r.category_id || "category",
+        subcategoryKey: r.subcategory_id || null,
+        baseScore: r._rankScore,
+        qualityScore: r.quality_score ?? 6,
+        freshnessTimestamp: r.last_discovery_refresh_at ?? r.published_at,
+        publishedAt: r.published_at,
+      }),
+      {
+        mode: "recommendations",
+        seed: l.id,
+        priorSellerKeys: [l.seller_id],
+        sellerCooldownTarget: 8,
+        maxPerSellerInShortWindow: 1,
+      }
+    ).slice(0, 8);
+    const recommended = diversifiedRecs.map(toCard);
     return { listing: l, specs, media: m, seller: seller.data, store: store.data, related: rel, recommended };
   });
 
@@ -207,8 +351,8 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       console.error("[showroom] storefront exists but seller row is not visible", { slug: data.slug, sellerId: store.seller_id });
       return null;
     }
-    const quotaKey = sellerResult.data.mode === 'service' ? 'max_active_services' : 'max_active_listings';
-    const { data: activeQuota, error: quotaError } = await sb.rpc('seller_entitlement', { _seller: store.seller_id, _key: quotaKey });
+    const quotaKey = sellerResult.data.mode === "service" ? "max_active_services" : "max_active_listings";
+    const { data: activeQuota, error: quotaError } = await sb.rpc("seller_entitlement", { _seller: store.seller_id, _key: quotaKey });
     if (quotaError) throw new Error(`SHOWROOM_SUBSCRIPTION_QUERY_FAILED: ${quotaError.message}`);
     const subscriptionActive = Number(activeQuota ?? 0) > 0;
     if (facetsResult.error) console.warn("[showroom] category facets unavailable", facetsResult.error);
@@ -252,16 +396,29 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     };
   });
 
-export const searchDirectoryFn = createServerFn({ method: 'GET' })
- .inputValidator((i:{q:string;kind?:'all'|'seller'|'service';category?:string;niche?:string;city?:string;offset?:number})=>i)
- .handler(async ({data})=>{ const sb=await db();const r=await sb.rpc('search_directory',{p_query:data.q,p_kind:data.kind ?? 'all',p_category:data.category ?? '',p_niche:data.niche ?? '',p_city:data.city ?? '',p_offset:data.offset ?? 0});if(r.error)throw new Error(r.error.message);return r.data ?? []; });
-export const searchSellersFn = createServerFn({ method: 'GET' })
+export const searchDirectoryFn = createServerFn({ method: "GET" })
+  .inputValidator((i: { q: string; kind?: "all" | "seller" | "service"; category?: string; niche?: string; city?: string; offset?: number }) => i)
+  .handler(async ({ data }) => {
+    const sb = await db();
+    const r = await sb.rpc("search_directory", {
+      p_query: data.q,
+      p_kind: data.kind ?? "all",
+      p_category: data.category ?? "",
+      p_niche: data.niche ?? "",
+      p_city: data.city ?? "",
+      p_offset: data.offset ?? 0,
+    });
+    if (r.error) throw new Error(r.error.message);
+    return r.data ?? [];
+  });
+
+export const searchSellersFn = createServerFn({ method: "GET" })
   .inputValidator((i: { q: string }) => i)
   .handler(async ({ data }) => {
-    const q = (data?.q ?? '').trim();
+    const q = (data?.q ?? "").trim();
     if (q.length < 2) return [];
     const sb = await db();
-    const r = await sb.rpc('search_directory', { p_query: q, p_kind: 'seller' });
+    const r = await sb.rpc("search_directory", { p_query: q, p_kind: "seller" });
     if (r.error) throw new Error(r.error.message);
     return (r.data ?? []).map((row: any) => ({
       display_name: row.title,
@@ -285,21 +442,33 @@ export const getShowroomListingsFn = createServerFn({ method: "GET" })
   .inputValidator((i: { sellerId: string; category?: string; subcategory?: string; family?: string; offset?: number }) => i)
   .handler(async ({ data }) => {
     const sb = await db();
-    const { data: quota, error: quotaError } = await sb.rpc('seller_entitlement', { _seller: data.sellerId, _key: 'max_active_listings' });
+    const { data: quota, error: quotaError } = await sb.rpc("seller_entitlement", { _seller: data.sellerId, _key: "max_active_listings" });
     if (quotaError) throw new Error(quotaError.message);
     if (Number(quota ?? 0) <= 0) return [];
-    let q = sb.from("listings")
+    let q = sb
+      .from("listings")
       .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
-      .eq("seller_id", data.sellerId).eq("status", "published");
+      .eq("seller_id", data.sellerId)
+      .eq("status", "published");
     if (data.category) q = q.eq("category_id", data.category);
     if (data.subcategory) q = q.eq("subcategory_id", data.subcategory);
     if (data.family) q = q.eq("catalogue_family_id", data.family);
     const off = Math.max(0, data.offset ?? 0);
     const { data: rows, error } = await q.order("published_at", { ascending: false }).range(off, off + SHOWROOM_PAGE - 1);
     if (error) throw new Error(error.message);
-    return (rows ?? []).map((r: any) => ({ id: r.id, slug: r.slug, title: r.title, amount: r.amount, currency_code: r.currency_code, price_unit: r.price_unit, is_starting_price: r.is_starting_price, city: r.city, state: r.state, primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null }));
+    return (rows ?? []).map((r: any) => ({
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      amount: r.amount,
+      currency_code: r.currency_code,
+      price_unit: r.price_unit,
+      is_starting_price: r.is_starting_price,
+      city: r.city,
+      state: r.state,
+      primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
+    }));
   });
-
 
 /** Owner-only inventory preview for an expired showroom. RLS and the owner check
  * ensure unpublished/expired inventory is never exposed to public visitors. */
@@ -349,18 +518,25 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
       state?: string;
       limit?: number;
       offset?: number;
+      page?: number;
+      seed?: string;
     }) => i ?? {}
   )
   .handler(async ({ data }) => {
     try {
       const sb = await db();
+      const pageSize = Math.max(1, Math.min(data?.limit ?? 24, 60));
+      const offset =
+        data?.offset !== undefined
+          ? Math.max(0, data.offset)
+          : (Math.max(1, Math.floor(data?.page ?? 1)) - 1) * pageSize;
 
       // Resolve category ID if category slug provided
       let categoryId: string | null = null;
       if (data?.category) {
         const { data: cat } = await sb.from("categories").select("id").eq("slug", data.category).maybeSingle();
         if (cat) categoryId = cat.id;
-        else return { items: [], total: 0 };
+        else return { items: [], total: 0, hasMore: false };
       }
 
       // Resolve subcategory ID if subcategory slug provided
@@ -368,12 +544,34 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
       if (data?.subcategory) {
         const { data: sub } = await sb.from("subcategories").select("id").eq("slug", data.subcategory).maybeSingle();
         if (sub) subcategoryId = sub.id;
-        else return { items: [], total: 0 };
+        else return { items: [], total: 0, hasMore: false };
+      }
+
+      // If search query is provided, use search_directory (p_kind = 'service') for FTS + trigram + synonym matching
+      const matchedServiceScores = new Map<string, number>();
+      const rawQ = data?.q?.trim() ?? "";
+      if (rawQ) {
+        const normQ = normalizeMarketplaceSearchQuery(rawQ);
+        const { data: dirRows } = await sb.rpc("search_directory", {
+          p_query: normQ.raw,
+          p_kind: "service",
+          p_category: data?.category ?? "",
+          p_niche: "",
+          p_city: data?.city ?? "",
+          p_limit: 100,
+          p_offset: 0,
+        });
+        for (const r of (dirRows ?? []) as any[]) {
+          if (r.kind === "service" && r.id) {
+            matchedServiceScores.set(r.id, Number(r.score ?? 10));
+          }
+        }
       }
 
       let query = sb
         .from("services")
-        .select(`
+        .select(
+          `
           id,
           title,
           slug,
@@ -386,12 +584,17 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           state,
           seller_id,
           created_at,
+          published_at,
+          last_discovery_refresh_at,
+          quality_score,
           category:categories(id,name,slug),
           subcategory:subcategories(id,name,slug),
           seller:sellers!inner(id,is_verified,whatsapp_e164,status),
           service_media(id,position,media:media_assets(storage_path,kind)),
           service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type))
-        `, { count: "exact" })
+        `,
+          { count: "exact" }
+        )
         .eq("status", "published")
         .eq("seller.status", "active");
 
@@ -407,23 +610,31 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
       if (data?.state) {
         query = query.ilike("state", `%${data.state}%`);
       }
-      if (data?.q) {
-        query = query.or(`title.ilike.%${data.q}%,description.ilike.%${data.q}%`);
+      if (rawQ) {
+        if (matchedServiceScores.size > 0) {
+          query = query.in("id", [...matchedServiceScores.keys()]);
+        } else {
+          const normQ = normalizeMarketplaceSearchQuery(rawQ);
+          const safeTerm = (normQ.cleanedQuery || rawQ).replace(/[%_,]/g, "");
+          query = query.or(`title.ilike.%${safeTerm}%,description.ilike.%${safeTerm}%,search_text.ilike.%${safeTerm}%`);
+        }
       }
 
-      const offset = data?.offset ?? 0;
-      const limit = data?.limit ?? 30;
-
       const { data: rows, error, count } = await query
-        .order("created_at", { ascending: false })
-        .range(offset, offset + limit - 1);
+        .order("last_discovery_refresh_at", { ascending: false })
+        .limit(120);
 
       if (error) {
         console.error("getServicesMarketplaceFn query error:", error);
-        return { items: [], total: 0 };
+        return { items: [], total: 0, hasMore: false };
       }
 
-      const sellerIds = [...new Set((rows ?? []).map((s: any) => s.seller_id).filter(Boolean))];
+      const rawItems = (rows ?? []) as any[];
+      if (rawItems.length === 0) {
+        return { items: [], total: 0, hasMore: false };
+      }
+
+      const sellerIds = [...new Set(rawItems.map((s: any) => s.seller_id).filter(Boolean))];
       const stores = sellerIds.length
         ? (
             await sb
@@ -435,18 +646,51 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
 
       const storeBySeller = new Map(stores.map((st: any) => [st.seller_id, st]));
 
-      const items = (rows ?? []).map((s: any) => ({
+      const enriched = rawItems.map((s: any) => ({
         ...s,
         store: storeBySeller.get(s.seller_id) ?? null,
+        _searchScore: matchedServiceScores.get(s.id) ?? 1,
       }));
 
+      const isSearch = Boolean(rawQ);
+      const isSingleCategory = Boolean(data?.category?.trim());
+      const seed = data?.seed?.trim() || "zitro-services-feed";
+
+      const diversified = diversifyMarketplaceStream(
+        enriched,
+        (item) => ({
+          id: item.id,
+          sellerKey: item.store?.slug || item.seller_id || "service-seller",
+          categoryKey: item.category?.slug || item.category?.name || "service-category",
+          subcategoryKey: item.subcategory?.slug || item.subcategory?.name || null,
+          baseScore: item._searchScore,
+          qualityScore: Number(item.quality_score ?? 6),
+          freshnessTimestamp: item.last_discovery_refresh_at ?? item.published_at ?? item.created_at,
+          publishedAt: item.published_at ?? item.created_at,
+          isVerifiedSeller: Boolean(item.seller?.is_verified),
+        }),
+        {
+          mode: isSearch ? "search" : isSingleCategory ? "category" : "feed",
+          seed,
+          sellerCooldownTarget: 10,
+          maxPerSellerInShortWindow: 2,
+          categoryCooldownTarget: 6,
+          maxPerCategoryInWindow: 2,
+        }
+      );
+
+      const total = count ?? diversified.length;
+      const pagedItems = diversified.slice(offset, offset + pageSize);
+      const hasMore = offset + pagedItems.length < diversified.length && pagedItems.length > 0;
+
       return {
-        items,
-        total: count ?? items.length,
+        items: pagedItems,
+        total,
+        hasMore,
       };
     } catch (err) {
       console.error("getServicesMarketplaceFn error:", err);
-      return { items: [], total: 0 };
+      return { items: [], total: 0, hasMore: false };
     }
   });
 
