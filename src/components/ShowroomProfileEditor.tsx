@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LocationSelector, type LocationValue } from '@/components/LocationSelector';
+import { InternationalPhoneInput } from '@/components/InternationalPhoneInput';
 import { ImageEditor } from '@/components/ImageEditor';
 import { supabase } from '@/integrations/supabase/client';
 import { normalizeInternationalPhone } from '@/lib/format';
@@ -19,6 +20,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
   const photoLock = useRef(false);
   const editingLock = useRef(false);
   const [location, setLocation] = useState<LocationValue | null>(null);
+  const [phone, setPhone] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ role: 'avatar' | 'cover'; file: File } | null>(null);
   const [dragRole, setDragRole] = useState<'avatar' | 'cover' | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
@@ -68,7 +70,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
     {progress !== null && <progress aria-label="Photo upload progress" value={progress} max={100} className="w-full" />}
     <div><Label htmlFor="profile-name">Showroom name</Label><Input id="profile-name" name="name" defaultValue={data.store.display_name} aria-invalid={!!fieldErr['name']} />{fieldErr['name'] && <p className="text-sm text-destructive">{fieldErr['name']}</p>}</div>
     <div><Label htmlFor="profile-bio">Description</Label><textarea id="profile-bio" name="bio" defaultValue={data.store.bio ?? ''} maxLength={600} className="min-h-24 w-full rounded-md border bg-card p-3" /></div>
-    <div><Label htmlFor="profile-phone">WhatsApp number</Label><Input id="profile-phone" name="phone" defaultValue={data.seller.whatsapp_e164} aria-invalid={!!fieldErr['phone']} />{fieldErr['phone'] && <p className="text-sm text-destructive">{fieldErr['phone']}</p>}</div>
+    <div><Label htmlFor="profile-phone">WhatsApp number</Label><InternationalPhoneInput id="profile-phone" name="phone" value={phone ?? data.seller.whatsapp_e164 ?? ''} onChange={setPhone} countryCode={loc.country} aria-invalid={!!fieldErr['phone']} />{fieldErr['phone'] && <p className="text-sm text-destructive">{fieldErr['phone']}</p>}</div>
     <LocationSelector value={loc} onChange={setLocation} {...(fieldErr['location'] ? { error: fieldErr['location'] } : {})} />
     <div><Label htmlFor="profile-address">Address (optional)</Label><Input id="profile-address" name="address" defaultValue={data.store.address_line ?? ''} maxLength={200} /></div>
     <p className="text-sm text-muted-foreground">Niche: {data.seller.niche?.name} · locked</p>
