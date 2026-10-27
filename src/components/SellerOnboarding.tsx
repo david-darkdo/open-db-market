@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/lib/auth';
 import { normalizeInternationalPhone } from '@/lib/format';
+import { InternationalPhoneInput } from '@/components/InternationalPhoneInput';
 import { parseDbError } from '@/lib/db-errors';
 import { slugify } from '@/lib/seller';
 import {
@@ -322,14 +323,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
           </div>
           <div>
             <Label htmlFor="ob-phone">WhatsApp number</Label>
-            <Input
-              id="ob-phone"
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+234 803 000 0000"
-              aria-invalid={!!errs['phone']}
-            />
+            <InternationalPhoneInput id="ob-phone" value={phone} onChange={setPhone} countryCode={loc.country} aria-invalid={!!errs['phone']} />
             {errs['phone'] && <p className="text-sm text-destructive">{errs['phone']}</p>}
           </div>
           <LocationSelector
