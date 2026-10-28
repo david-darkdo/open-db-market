@@ -47,11 +47,10 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
     const { readCloudinaryConfig, createSignedUpload } = await import('@/lib/cloudinary.server');
     const cfg = readCloudinaryConfig();
     if (!cfg) return SETUP_REQUIRED;
-    const invalid = validateUploadRequest(data.target.kind, { type: data.mime, size: data.size });
-    if (invalid) return { ok: false as const, code: 'invalid' as const, message: invalid };
     const sellerId = await ownedSeller(context, data.target.kind);
     await assertTargetOwned(context, sellerId, data.target);
     const resourceType = resourceTypeForMime(data.mime) as ResourceType;
+    let existingListingImageCount: number | undefined;
     if (data.target.kind === 'listing' && resourceType === 'video') {
       const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
       const existingImages = await supabaseAdmin
@@ -59,7 +58,8 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
         .select('id, media_assets!inner(resource_type)')
         .eq('listing_id', data.target.id)
         .eq('media_assets.resource_type', 'image');
-      if (!existingImages.data || existingImages.data.length === 0) {
+      existingListingImageCount = existingImages.data?.length ?? 0;
+      if (existingListingImageCount === 0) {
         return {
           ok: false as const,
           code: 'invalid' as const,
@@ -93,6 +93,14 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
         };
       }
     }
+    const invalid = validateUploadRequest(
+      data.target.kind,
+      { type: data.mime, size: data.size },
+      data.target.kind === 'listing' && resourceType === 'video'
+        ? { existingImageCount: existingListingImageCount ?? 0 }
+        : undefined,
+    );
+    if (invalid) return { ok: false as const, code: 'invalid' as const, message: invalid };
     const signed = await createSignedUpload(cfg, { publicId: `openmarkets/${sellerId}/${crypto.randomUUID()}`, resourceType });
     return { ok: true as const, resourceType, ...signed };
   });
@@ -115,9 +123,8 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     if (!(await verifyUploadSignature(cfg, r))) return { ok: false as const, code: 'invalid' as const, message: 'Upload could not be verified.' };
     if (!r.public_id.startsWith(`openmarkets/${sellerId}/`) || r.type !== 'authenticated') return { ok: false as const, code: 'invalid' as const, message: 'Upload does not belong to your seller folder.' };
     const expected = resourceTypeForMime(data.mime);
-    const invalidRequest = validateUploadRequest(data.target.kind, { type: data.mime, size: r.bytes });
-    if (invalidRequest) return { ok: false as const, code: 'invalid' as const, message: invalidRequest };
     if (data.target.kind === 'listing' && (data.role === 'avatar' || data.role === 'cover')) throw new Error('Invalid product media role.');
+    let existingListingImageCount: number | undefined;
     if (data.target.kind === 'listing' && expected === 'video') {
       if (data.role === 'primary') {
         return {
@@ -132,7 +139,8 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
         .select('id, media_assets!inner(resource_type)')
         .eq('listing_id', data.target.id)
         .eq('media_assets.resource_type', 'image');
-      if (!existingImages.data || existingImages.data.length === 0) {
+      existingListingImageCount = existingImages.data?.length ?? 0;
+      if (existingListingImageCount === 0) {
         return {
           ok: false as const,
           code: 'invalid' as const,
@@ -140,6 +148,14 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
         };
       }
     }
+    const invalidRequest = validateUploadRequest(
+      data.target.kind,
+      { type: data.mime, size: r.bytes },
+      data.target.kind === 'listing' && expected === 'video'
+        ? { existingImageCount: existingListingImageCount ?? 0 }
+        : undefined,
+    );
+    if (invalidRequest) return { ok: false as const, code: 'invalid' as const, message: invalidRequest };
     const bad = !expected ? 'Unsupported file type.' : validateUploadResult(expected, r as any);
     if (bad || !expected) return { ok: false as const, code: 'invalid' as const, message: bad ?? 'Unsupported file type.' };
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
