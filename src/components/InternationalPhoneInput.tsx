@@ -11,47 +11,59 @@ type Props = {
   'aria-invalid'?: boolean;
 };
 
-const digits = (value: string) => value.replace(/\\D/g, '');
-const prefix = (value: string) => '+' + digits(value);
+// Country data may contain values such as "+86", "++86", or "86".
+// Always normalize to digits first, then add exactly one leading plus.
+const digits = (value: string) => String(value ?? '').replace(/\D/g, '');
+const normalizeDialCode = (value: string) => {
+  const numericCode = digits(value);
+  return numericCode ? `+${numericCode}` : '';
+};
 
 export function InternationalPhoneInput({ id, value, onChange, countryCode, name, 'aria-invalid': invalid }: Props) {
   const { data } = useLocationReference();
   const countries = data?.countries ?? [];
   const [dialCode, setDialCode] = useState('');
-  const userChangedCode = useRef(false);
   const initialized = useRef(false);
-  const options = useMemo(() => countries.filter((c) => c.phone_code), [countries]);
+  const options = useMemo(
+    () => countries.filter((country) => normalizeDialCode(country.phone_code)),
+    [countries],
+  );
 
-  // Use the profile country as the initial suggestion only. Once a user chooses
-  // another calling code, location changes and rerenders must not override it.
+  // Prefer the seller's country as the initial selection. If the saved phone
+  // already has a calling code, detect the longest matching code instead.
   useEffect(() => {
-    if (!countries.length || initialized.current) return;
-    const selected = prefix(countries.find((c) => c.code === countryCode)?.phone_code ?? '');
+    if (!options.length || initialized.current) return;
+
+    const selected = normalizeDialCode(
+      countries.find((country) => country.code === countryCode)?.phone_code ?? '',
+    );
     const existing = [...options]
       .sort((a, b) => digits(b.phone_code).length - digits(a.phone_code).length)
-      .map((c) => prefix(c.phone_code))
+      .map((country) => normalizeDialCode(country.phone_code))
       .find((code) => value.startsWith(code)) ?? '';
-    const initial = selected || existing || prefix(options[0]?.phone_code ?? '');
+
+    const initial = selected || existing || normalizeDialCode(options[0].phone_code);
     setDialCode(initial);
     initialized.current = true;
+
     if (selected && existing && selected !== existing) {
-      const national = digits(value.slice(existing.length)).replace(/^0+/, '');
-      if (national) onChange(selected + national);
+      const nationalNumber = digits(value.slice(existing.length)).replace(/^0+/, '');
+      if (nationalNumber) onChange(selected + nationalNumber);
     }
   }, [countries, options, countryCode, value, onChange]);
 
-  const national = dialCode && value.startsWith(dialCode)
+  const nationalNumber = dialCode && value.startsWith(dialCode)
     ? value.slice(dialCode.length)
-    : value.replace(/^\\+/, '');
+    : value.replace(/^\+/, '');
 
-  const updateDial = (next: string) => {
-    const local = dialCode && value.startsWith(dialCode)
+  const updateDialCode = (rawCode: string) => {
+    const nextDialCode = normalizeDialCode(rawCode);
+    const currentNational = dialCode && value.startsWith(dialCode)
       ? value.slice(dialCode.length)
-      : digits(value);
-    const clean = prefix(next);
-    userChangedCode.current = true;
-    setDialCode(clean);
-    onChange(clean + digits(local).replace(/^0+/, ''));
+      : value;
+
+    setDialCode(nextDialCode);
+    onChange(nextDialCode + digits(currentNational).replace(/^0+/, ''));
   };
 
   return (
@@ -59,22 +71,25 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
       <select
         aria-label="Country calling code"
         value={dialCode}
-        onChange={(event) => updateDial(event.target.value)}
+        onChange={(event) => updateDialCode(event.target.value)}
         className="h-10 w-full min-w-0 rounded-md border bg-card px-2 text-sm"
       >
         {!dialCode && <option value="">Select code</option>}
-        {options.map((country) => (
-          <option key={country.code} value={prefix(country.phone_code)}>
-            {country.name} ({prefix(country.phone_code)})
-          </option>
-        ))}
+        {options.map((country) => {
+          const code = normalizeDialCode(country.phone_code);
+          return (
+            <option key={country.code} value={code}>
+              {country.name} ({code})
+            </option>
+          );
+        })}
       </select>
       <Input
         id={id}
         type="tel"
         inputMode="tel"
         autoComplete="tel-national"
-        value={digits(national)}
+        value={digits(nationalNumber)}
         onChange={(event) => onChange(dialCode + digits(event.target.value).replace(/^0+/, ''))}
         placeholder="Phone number"
         aria-invalid={invalid}
