@@ -143,7 +143,8 @@ export const Route = createFileRoute('/search')({
   head: () =>
     pageHead(
       'Search Marketplace — Zitro Market',
-      'Search products, verified services, and storefronts on Zitro Market.'
+      'Search products, verified services, and storefronts on Zitro Market.',
+      { noindex: true, follow: true }
     ),
   errorComponent: () => (
     <main className="mx-auto max-w-6xl px-4 py-16 text-center">

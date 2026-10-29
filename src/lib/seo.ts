@@ -24,6 +24,8 @@ export type SeoInput = {
   image?: string | null;
   type?: 'website' | 'product' | 'profile' | 'article';
   noindex?: boolean;
+  /** With noindex: still let crawlers follow links (filtered/search views). */
+  follow?: boolean;
   /** schema.org objects rendered as JSON-LD scripts. */
   jsonLd?: Array<Record<string, unknown>>;
 };
@@ -73,7 +75,7 @@ export function buildSeoHead(input: SeoInput) {
     { name: 'twitter:title', content: title },
     { name: 'twitter:description', content: description },
     { name: 'twitter:image', content: image },
-    { name: 'robots', content: input.noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large' },
+    { name: 'robots', content: input.noindex ? (input.follow ? 'noindex, follow' : 'noindex, nofollow') : 'index, follow, max-image-preview:large' },
   ];
   if (url) meta.push({ property: 'og:url', content: url });
 
@@ -95,12 +97,13 @@ export function unavailableHead(label = 'Page unavailable') {
 export function pageHead(
   title: string,
   description: string,
-  opts: { noindex?: boolean; type?: string; path?: string; image?: string | null } = {},
+  opts: { noindex?: boolean; follow?: boolean; type?: string; path?: string; image?: string | null } = {},
 ) {
   return buildSeoHead({
     title,
     description,
     noindex: opts.noindex,
+    follow: opts.follow,
     type: opts.type as SeoInput['type'],
     path: opts.path,
     image: opts.image,

@@ -100,6 +100,7 @@ export const Route = createFileRoute('/')({
       // until dedicated crawlable category pages exist.
       path: '/',
       noindex: filtered,
+      follow: true,
     });
   },
   component: Home,
