@@ -9,6 +9,5 @@ Disallow: /saved
 Disallow: /settings
 Disallow: /subscription
 Disallow: /create
-Disallow: /search?
 
 Sitemap: https://zitromarket.com/sitemap.xml
