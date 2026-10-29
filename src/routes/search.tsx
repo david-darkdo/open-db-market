@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate, stripSearchParams } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   Loader2,
@@ -119,6 +119,7 @@ export const Route = createFileRoute('/search')({
     niche: z.string().optional().catch(undefined),
     scope: z.string().optional().catch(undefined),
   }),
+  search: { middlewares: [stripSearchParams({ q: '', type: 'all' as const, category: '', sub: '', state: '', city: '' })] },
   loaderDeps: ({ search: { niche: _niche, scope: _scope, ...rest } }) => rest as SearchFilters,
   loader: async ({ context, deps }) => {
     const taxonomyPromise = context.queryClient.ensureQueryData(taxonomyQuery);

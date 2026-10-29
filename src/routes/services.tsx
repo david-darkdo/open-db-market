@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate, stripSearchParams } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
 import {
   Briefcase,
@@ -52,6 +52,7 @@ export const Route = createFileRoute('/services')({
     subcategory: z.string().default('').catch(''),
     city: z.string().default('').catch(''),
   }),
+  search: { middlewares: [stripSearchParams({ q: '', category: '', subcategory: '', city: '' })] },
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
     const [firstPage, taxonomy] = await Promise.all([
