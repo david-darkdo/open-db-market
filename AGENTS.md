@@ -30,3 +30,6 @@
 - Drawer and subscription cards use useSubscriptionState's account-scoped cache and resolveActiveSubscription; only a currently valid subscription row proves activation, so legacy plan references and receipts cannot display ACTIVE.
 - Recommendations (recommend_listings) are a separate discovery signal and exclude the same-seller+same-family related set.
 - FileDropzone owns selection validation and local drag events; upload-batch serializes files with per-file recovery while each flow retains its existing upload helper, roles, query refresh and database guards.
+
+- All public route <head> tags go through buildSeoHead in src/lib/seo.ts; canonical/og URLs use the fixed SITE_ORIGIN, never the request origin, so preview hosts never become canonical.
+- The homepage strips default search params (stripSearchParams) so `/` is served directly; filtered feed and search views are noindex,follow until dedicated category pages exist.

@@ -1,6 +1,7 @@
 # Open Markets — Roadmap
 
 ## Done
+- Search discovery foundation: central SEO head builder (fixed production canonical origin, og/twitter, robots, JSON-LD slot), wired to home/product/showroom/service; homepage redirect removed; robots updated. Open for later: DB sitemaps, structured data content, breadcrumbs, category pages, IndexNow, GSC/Bing, Command Centre.
 - Focused subscription display: shared account-scoped activation state, centred configured drawer icon and disabled active plan cards; 20 focused tests passed, signed-out drawer checked. Live activated-account checks unavailable; existing schema/type errors block clean certification.
 - Backend foundation: schema, RLS, guards, search RPC, quotas, cart, Cloudinary adapter (migrations 0000–0006 applied)
 - UI foundation: feed, search, cart (seller-grouped WhatsApp checkout), showroom, product detail, saved, profile, admin shell
