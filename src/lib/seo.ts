@@ -99,13 +99,11 @@ export function pageHead(
   description: string,
   opts: { noindex?: boolean; follow?: boolean; type?: string; path?: string; image?: string | null } = {},
 ) {
-  return buildSeoHead({
-    title,
-    description,
-    noindex: opts.noindex,
-    follow: opts.follow,
-    type: opts.type as SeoInput['type'],
-    path: opts.path,
-    image: opts.image,
-  });
+  const input: SeoInput = { title, description };
+  if (opts.noindex !== undefined) input.noindex = opts.noindex;
+  if (opts.follow !== undefined) input.follow = opts.follow;
+  if (opts.type) input.type = opts.type as NonNullable<SeoInput['type']>;
+  if (opts.path) input.path = opts.path;
+  if (opts.image !== undefined) input.image = opts.image;
+  return buildSeoHead(input);
 }
