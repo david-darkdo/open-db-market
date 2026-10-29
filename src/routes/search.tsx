@@ -118,7 +118,7 @@ export const Route = createFileRoute('/search')({
     city: z.string().default('').catch(''),
     niche: z.string().optional().catch(undefined),
   }),
-  loaderDeps: ({ search }) => search,
+  loaderDeps: ({ search: { niche: _niche, ...rest } }) => rest as SearchFilters,
   loader: async ({ context, deps }) => {
     const taxonomyPromise = context.queryClient.ensureQueryData(taxonomyQuery);
     const productsPromise =
