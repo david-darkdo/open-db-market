@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, stripSearchParams, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { CategoryCarousel } from '@/components/CategoryCarousel';
-import { pageHead } from '@/lib/seo';
+import { buildSeoHead } from '@/lib/seo';
 import { searchListingsFn, getTaxonomyFn, getServicesMarketplaceFn } from '@/lib/public.functions';
 
 type FeedMode = 'product' | 'service';
@@ -70,6 +70,9 @@ export const Route = createFileRoute('/')({
     category: typeof s['category'] === 'string' ? s['category'] : '',
     sub: typeof s['sub'] === 'string' ? s['sub'] : '',
   }),
+  // Strip default filter values so "/" is served directly (no redirect to
+  // "/?mode=product&category=&sub=") and filter links stay clean.
+  search: { middlewares: [stripSearchParams({ mode: 'product' as FeedMode, category: '', sub: '' })] },
   loaderDeps: ({ search }) => ({
     mode: search.mode,
     category: search.category,
@@ -87,11 +90,18 @@ export const Route = createFileRoute('/')({
   pendingComponent: HomeSkeleton,
   errorComponent: HomeError,
   notFoundComponent: () => <p className="p-10 text-center text-muted-foreground">Page not found.</p>,
-  head: () =>
-    pageHead(
-      'Materials. Makers. Possibilities.',
-      'Discover products and services from independent sellers worldwide on Zitro Market, a global marketplace.'
-    ),
+  head: ({ match }) => {
+    const s = match.search;
+    const filtered = s.mode === 'service' || !!s.category || !!s.sub;
+    return buildSeoHead({
+      title: 'Zitro Market — Materials. Makers. Possibilities.',
+      description: 'Discover products and services from independent sellers worldwide on Zitro Market, a global marketplace.',
+      // Only the unfiltered feed is canonical; filtered views stay out of the index
+      // until dedicated crawlable category pages exist.
+      path: '/',
+      noindex: filtered,
+    });
+  },
   component: Home,
 });
 
