@@ -117,7 +117,8 @@ export const Route = createFileRoute('/search')({
     state: z.string().default('').catch(''),
     city: z.string().default('').catch(''),
     niche: z.string().optional().catch(undefined),
-  }),
+    scope: z.string().optional().catch(undefined),
+  loaderDeps: ({ search: { niche: _niche, scope: _scope, ...rest } }) => rest as SearchFilters,
   loaderDeps: ({ search: { niche: _niche, ...rest } }) => rest as SearchFilters,
   loader: async ({ context, deps }) => {
     const taxonomyPromise = context.queryClient.ensureQueryData(taxonomyQuery);

@@ -62,18 +62,18 @@ function PlansPage() {
   const { data: plans = [] } = useQuery({
     queryKey: ['admin-plans'],
     queryFn: async () => {
-      const r = await supabase.from('plans').select('*, plan_entitlements(key,int_value)').order('sort_order');
+      const r = await (supabase as any).from('plans').select('*, plan_entitlements(key,int_value)').order('sort_order');
       if (r.error) throw r.error;
       return r.data;
     },
   });
   const { data: currencies = [] } = useQuery({
     queryKey: ['currencies'],
-    queryFn: async () => (await supabase.from('currencies').select('code,name').order('code')).data ?? [],
+    queryFn: async () => (await (supabase as any).from('currencies').select('code,name').order('code')).data ?? [],
   });
   const { data: countries = [] } = useQuery({
     queryKey: ['countries'],
-    queryFn: async () => (await supabase.from('countries').select('code,name').order('name')).data ?? [],
+    queryFn: async () => (await (supabase as any).from('countries').select('code,name').order('name')).data ?? [],
   });
 
   const [d, setD] = useState<Draft | null>(null);
@@ -142,8 +142,8 @@ function PlansPage() {
       };
 
       const r = d.id
-        ? await supabase.from('plans').update(row).eq('id', d.id).select('id').single()
-        : await supabase.from('plans').insert({ ...row, sort_order: plans.length + 1 }).select('id').single();
+        ? await (supabase as any).from('plans').update(row).eq('id', d.id).select('id').single()
+        : await (supabase as any).from('plans').insert({ ...row, sort_order: plans.length + 1 }).select('id').single();
 
       if (r.error) throw r.error;
 
@@ -161,7 +161,7 @@ function PlansPage() {
         }));
 
       if (ents.length) {
-        const e = await supabase.from('plan_entitlements').upsert(ents, { onConflict: 'plan_id,key' });
+        const e = await (supabase as any).from('plan_entitlements').upsert(ents, { onConflict: 'plan_id,key' });
         if (e.error) throw e.error;
       }
 

@@ -49,7 +49,7 @@ function BankAccountsPage() {
   const { data: accounts = [], isLoading } = useQuery({
     queryKey: ['admin-receiving-bank-accounts'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('receiving_bank_accounts').select('*').order('sort_order');
+      const { data, error } = await (supabase as any).from('receiving_bank_accounts').select('*').order('sort_order');
       if (error) throw error;
       return data ?? [];
     },
@@ -57,12 +57,12 @@ function BankAccountsPage() {
 
   const { data: currencies = [] } = useQuery({
     queryKey: ['currencies'],
-    queryFn: async () => (await supabase.from('currencies').select('code,name').order('code')).data ?? [],
+    queryFn: async () => (await (supabase as any).from('currencies').select('code,name').order('code')).data ?? [],
   });
 
   const { data: countries = [] } = useQuery({
     queryKey: ['countries'],
-    queryFn: async () => (await supabase.from('countries').select('code,name').order('name')).data ?? [],
+    queryFn: async () => (await (supabase as any).from('countries').select('code,name').order('name')).data ?? [],
   });
 
   const handleCopy = (num: string, id: string) => {

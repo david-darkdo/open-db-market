@@ -49,7 +49,7 @@ async function fetchSellerSubscriptionState(userId: string, sellerId: string) {
     const activePlanId = activeSubscription?.plan_id ?? null;
 
     if (activePlanId && !activePlan) {
-      const { data: p } = await supabase.from('plans').select('*, plan_entitlements(*)').eq('id', activePlanId).maybeSingle();
+      const { data: p } = await (supabase as any).from('plans').select('*, plan_entitlements(*)').eq('id', activePlanId).maybeSingle();
       activePlan = p ?? null;
     }
 

@@ -43,7 +43,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
 
     // Security check: do not allow a user to retrieve another seller's subscription state
     if (data?.sellerId && data.sellerId !== seller.id) {
-      const { data: adminCheck } = await supabase.rpc('is_admin');
+      const { data: adminCheck } = await (supabase as any).rpc('is_admin');
       if (!adminCheck) {
         throw new Error('UNAUTHORIZED_SELLER_ACCESS');
       }
@@ -51,7 +51,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
 
     // Activate any due submissions for this seller immediately
     try {
-      await supabase.rpc('check_and_activate_due_submissions', { p_seller_id: seller.id });
+      await (supabase as any).rpc('check_and_activate_due_submissions', { p_seller_id: seller.id });
     } catch (checkErr) {
       console.warn('[subscription] check_and_activate_due_submissions error', checkErr);
     }
@@ -304,7 +304,7 @@ export const adminGetPaymentSubmissionsFn = createServerFn({ method: 'GET' })
   .validator((input: { status?: string; search?: string } | undefined) => input)
   .handler(async ({ context, data: input }) => {
     const supabase = context.supabase;
-    const adminCheck = await supabase.rpc('is_admin');
+    const adminCheck = await (supabase as any).rpc('is_admin');
     if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
 
     let query = supabase
@@ -367,11 +367,11 @@ export const adminApproveSubmissionFn = createServerFn({ method: 'POST' })
     const userId = context.userId;
 
     // Verify administrator access on the server before calling the privileged RPC.
-    const adminCheck = await supabase.rpc('is_admin');
+    const adminCheck = await (supabase as any).rpc('is_admin');
     if (adminCheck.error) throw adminCheck.error;
     if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
 
-    const { data, error } = await supabase.rpc('activate_subscription_submission', {
+    const { data, error } = await (supabase as any).rpc('activate_subscription_submission', {
       p_submission_id: input.submissionId,
       p_actor_id: userId,
       p_reason: input.reason,
@@ -390,7 +390,7 @@ export const adminRejectSubmissionFn = createServerFn({ method: 'POST' })
   .handler(async ({ context, data: input }) => {
     const supabase = context.supabase;
     const userId = context.userId;
-    const adminCheck = await supabase.rpc('is_admin');
+    const adminCheck = await (supabase as any).rpc('is_admin');
     if (adminCheck.error) throw adminCheck.error;
     if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
 
@@ -443,11 +443,11 @@ export const adminSaveBankAccountFn = createServerFn({ method: 'POST' })
     };
 
     if (input.id) {
-      const { data, error } = await supabase.from('receiving_bank_accounts').update(row).eq('id', input.id).select().single();
+      const { data, error } = await (supabase as any).from('receiving_bank_accounts').update(row).eq('id', input.id).select().single();
       if (error) throw error;
       return data;
     } else {
-      const { data, error } = await supabase.from('receiving_bank_accounts').insert(row).select().single();
+      const { data, error } = await (supabase as any).from('receiving_bank_accounts').insert(row).select().single();
       if (error) throw error;
       return data;
     }
@@ -462,7 +462,7 @@ export const adminDeleteBankAccountFn = createServerFn({ method: 'POST' })
   .handler(async ({ context, data: input }) => {
     const supabase = context.supabase;
 
-    const { error } = await supabase.from('receiving_bank_accounts').delete().eq('id', input.id);
+    const { error } = await (supabase as any).from('receiving_bank_accounts').delete().eq('id', input.id);
     if (error) throw error;
     return { success: true };
   });

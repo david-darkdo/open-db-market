@@ -153,7 +153,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
     setError('');
     try {
       const n = locationNames(ref.data, loc, regionCities);
-      const r = await supabase.rpc('create_global_seller_identity', {
+      const r = await (supabase as any).rpc('create_global_seller_identity', {
         p_mode: mode as Mode,
         p_niche_id: niche,
         p_identity: identity,
