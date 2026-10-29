@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
@@ -45,15 +46,12 @@ const taxonomyQuery = queryOptions({
 });
 
 export const Route = createFileRoute('/services')({
-  validateSearch: (input: { q?: string; category?: string; subcategory?: string; city?: string }) => {
-    const s = input as Record<string, unknown>;
-    return {
-    q: typeof s['q'] === 'string' ? s['q'] : '',
-    category: typeof s['category'] === 'string' ? s['category'] : '',
-    subcategory: typeof s['subcategory'] === 'string' ? s['subcategory'] : '',
-    city: typeof s['city'] === 'string' ? s['city'] : '',
-    };
-  },
+  validateSearch: z.object({
+    q: z.string().default('').catch(''),
+    category: z.string().default('').catch(''),
+    subcategory: z.string().default('').catch(''),
+    city: z.string().default('').catch(''),
+  }),
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
     const [firstPage, taxonomy] = await Promise.all([

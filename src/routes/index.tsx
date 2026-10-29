@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { useEffect, useMemo, useRef } from 'react';
 import { createFileRoute, stripSearchParams, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -65,14 +66,11 @@ function HomeError({ reset }: { reset: () => void }) {
 }
 
 export const Route = createFileRoute('/')({
-  validateSearch: (input: { mode?: FeedMode; category?: string; sub?: string }) => {
-    const s = input as Record<string, unknown>;
-    return {
-      mode: (s['mode'] === 'service' ? 'service' : 'product') as FeedMode,
-      category: typeof s['category'] === 'string' ? s['category'] : '',
-      sub: typeof s['sub'] === 'string' ? s['sub'] : '',
-    };
-  },
+  validateSearch: z.object({
+    mode: z.enum(['product', 'service']).default('product').catch('product'),
+    category: z.string().default('').catch(''),
+    sub: z.string().default('').catch(''),
+  }),
   // Strip default filter values so "/" is served directly (no redirect to
   // "/?mode=product&category=&sub=") and filter links stay clean.
   search: { middlewares: [stripSearchParams({ mode: 'product' as FeedMode, category: '', sub: '' })] },

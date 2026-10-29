@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -108,19 +109,15 @@ const taxonomyQuery = queryOptions({
 });
 
 export const Route = createFileRoute('/search')({
-  validateSearch: (input: Partial<SearchFilters> & { niche?: string }): SearchFilters => {
-    const s = input as Record<string, unknown>;
-    return {
-    q: typeof s['q'] === 'string' ? s['q'] : '',
-    type: (['all', 'products', 'services'] as const).includes(s['type'] as any)
-      ? (s['type'] as ListingType)
-      : 'all',
-    category: typeof s['category'] === 'string' ? s['category'] : '',
-    sub: typeof s['sub'] === 'string' ? s['sub'] : '',
-    state: typeof s['state'] === 'string' ? s['state'] : '',
-    city: typeof s['city'] === 'string' ? s['city'] : '',
-    };
-  },
+  validateSearch: z.object({
+    q: z.string().default('').catch(''),
+    type: z.enum(['all', 'products', 'services']).default('all').catch('all'),
+    category: z.string().default('').catch(''),
+    sub: z.string().default('').catch(''),
+    state: z.string().default('').catch(''),
+    city: z.string().default('').catch(''),
+    niche: z.string().optional().catch(undefined),
+  }),
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
     const taxonomyPromise = context.queryClient.ensureQueryData(taxonomyQuery);
