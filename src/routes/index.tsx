@@ -65,11 +65,14 @@ function HomeError({ reset }: { reset: () => void }) {
 }
 
 export const Route = createFileRoute('/')({
-  validateSearch: (s: Record<string, unknown>) => ({
-    mode: (s['mode'] === 'service' ? 'service' : 'product') as FeedMode,
-    category: typeof s['category'] === 'string' ? s['category'] : '',
-    sub: typeof s['sub'] === 'string' ? s['sub'] : '',
-  }),
+  validateSearch: (input: { mode?: FeedMode; category?: string; sub?: string }) => {
+    const s = input as Record<string, unknown>;
+    return {
+      mode: (s['mode'] === 'service' ? 'service' : 'product') as FeedMode,
+      category: typeof s['category'] === 'string' ? s['category'] : '',
+      sub: typeof s['sub'] === 'string' ? s['sub'] : '',
+    };
+  },
   // Strip default filter values so "/" is served directly (no redirect to
   // "/?mode=product&category=&sub=") and filter links stay clean.
   search: { middlewares: [stripSearchParams({ mode: 'product' as FeedMode, category: '', sub: '' })] },
