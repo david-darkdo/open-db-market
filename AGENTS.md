@@ -33,3 +33,5 @@
 
 - All public route <head> tags go through buildSeoHead in src/lib/seo.ts; canonical/og URLs use the fixed SITE_ORIGIN, never the request origin, so preview hosts never become canonical.
 - The homepage strips default search params (stripSearchParams) so `/` is served directly; filtered feed and search views are noindex,follow until dedicated category pages exist.
+- Code for manual payments, plan target_mode and bank accounts targets migrations 0017–0031, which are not applied to this workspace database; those calls are cast to any until the generated types match the production schema. Re-tighten them once types are regenerated from production.
+- Route search params use zod schemas (Standard Schema) with defaults plus stripSearchParams, so links may omit filters and default values never appear in URLs.
