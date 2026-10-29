@@ -108,7 +108,9 @@ const taxonomyQuery = queryOptions({
 });
 
 export const Route = createFileRoute('/search')({
-  validateSearch: (s: Record<string, unknown>): SearchFilters => ({
+  validateSearch: (input: Partial<SearchFilters> & { niche?: string }): SearchFilters => {
+    const s = input as Record<string, unknown>;
+    return {
     q: typeof s['q'] === 'string' ? s['q'] : '',
     type: (['all', 'products', 'services'] as const).includes(s['type'] as any)
       ? (s['type'] as ListingType)
@@ -117,7 +119,8 @@ export const Route = createFileRoute('/search')({
     sub: typeof s['sub'] === 'string' ? s['sub'] : '',
     state: typeof s['state'] === 'string' ? s['state'] : '',
     city: typeof s['city'] === 'string' ? s['city'] : '',
-  }),
+    };
+  },
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
     const taxonomyPromise = context.queryClient.ensureQueryData(taxonomyQuery);

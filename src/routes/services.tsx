@@ -45,12 +45,15 @@ const taxonomyQuery = queryOptions({
 });
 
 export const Route = createFileRoute('/services')({
-  validateSearch: (s: Record<string, unknown>) => ({
+  validateSearch: (input: { q?: string; category?: string; subcategory?: string; city?: string }) => {
+    const s = input as Record<string, unknown>;
+    return {
     q: typeof s['q'] === 'string' ? s['q'] : '',
     category: typeof s['category'] === 'string' ? s['category'] : '',
     subcategory: typeof s['subcategory'] === 'string' ? s['subcategory'] : '',
     city: typeof s['city'] === 'string' ? s['city'] : '',
-  }),
+    };
+  },
   loaderDeps: ({ search }) => search,
   loader: async ({ context, deps }) => {
     const [firstPage, taxonomy] = await Promise.all([
