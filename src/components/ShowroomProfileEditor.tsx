@@ -25,7 +25,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
   const [dragRole, setDragRole] = useState<'avatar' | 'cover' | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const { data, isLoading } = useQuery({ queryKey: ['owner-profile', sellerId], queryFn: async () => {
-    const [store, seller] = await Promise.all([supabase.from('storefronts').select('display_name,bio,country_code,region_id,city_id,address_line,city:cities(region_id)').eq('seller_id', sellerId).single(), supabase.from('sellers').select('whatsapp_e164,niche:niches(name)').eq('id', sellerId).single()]);
+    const [store, seller] = await Promise.all([(supabase as any).from('storefronts').select('display_name,bio,country_code,region_id,city_id,address_line,city:cities(region_id)').eq('seller_id', sellerId).single(), (supabase as any).from('sellers').select('whatsapp_e164,niche:niches(name)').eq('id', sellerId).single()]);
     if (store.error) throw store.error; if (seller.error) throw seller.error;
     return { store: store.data, seller: seller.data };
   } });
@@ -49,9 +49,9 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
     setFieldErr(errs); if (Object.keys(errs).length) return;
     setBusy(true); setError('');
     try {
-      const r = await supabase.rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, ...(loc.city ? { p_city: loc.city } : {}), ...(loc.region ? { p_region: loc.region } : {}) });
+      const r = await (supabase as any).rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, ...(loc.city ? { p_city: loc.city } : {}), ...(loc.region ? { p_region: loc.region } : {}) });
       if (r.error) throw r.error;
-      const a = await supabase.from('storefronts').update({ address_line: String(f.get('address') ?? '').trim() || null }).eq('seller_id', sellerId); if (a.error) throw a.error;
+      const a = await (supabase as any).from('storefronts').update({ address_line: String(f.get('address') ?? '').trim() || null }).eq('seller_id', sellerId); if (a.error) throw a.error;
       await Promise.all([qc.invalidateQueries({ queryKey: ['showroom', slug] }), qc.invalidateQueries({ queryKey: ['my-seller'] }), qc.invalidateQueries({ queryKey: ['owner-profile'] })]); onDone();
     } catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); }
   }}>

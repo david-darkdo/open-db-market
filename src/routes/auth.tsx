@@ -230,7 +230,7 @@ function AuthPage() {
   }
 
   if (user && mode !== 'code' && mode !== 'confirm_sent') {
-    return <Navigate to={postAuthTarget as any} search={postAuthTarget === '/' ? { category: '' } : undefined} replace />;
+    return <Navigate to={postAuthTarget as any} search={(postAuthTarget === '/' ? { category: '' } : undefined) as any} replace />;
   }
 
   return (

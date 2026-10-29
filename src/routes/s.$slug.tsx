@@ -3,7 +3,7 @@ import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tan
 import { BadgeCheck, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
 import { useState } from 'react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
-import { pageHead } from '@/lib/seo';
+import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,17 @@ const showroomQuery = (slug: string) => queryOptions({
 
 export const Route = createFileRoute('/s/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(showroomQuery(params.slug)),
-  head: ({ loaderData }) => pageHead(loaderData?.store.display_name ?? (loaderData?.seller?.mode === 'service' ? 'Profile' : 'Showroom'), loaderData?.store.bio ?? (loaderData?.seller?.mode === 'service' ? 'Explore this Zitro Market professional service profile.' : 'Explore this Zitro Market seller showroom.')),
+  head: ({ loaderData, params }) => {
+    if (!loaderData) return unavailableHead('Showroom unavailable');
+    const isService = loaderData.seller?.mode === 'service';
+    return buildSeoHead({
+      title: loaderData.store.display_name,
+      description: loaderData.store.bio || (isService ? 'Explore this professional service profile on Zitro Market.' : 'Explore this seller showroom on Zitro Market.'),
+      path: `/s/${params.slug}`,
+      image: publicMediaUrl(loaderData.store.cover?.storage_path ?? loaderData.store.avatar?.storage_path, 'detail'),
+      type: 'profile',
+    });
+  },
   pendingComponent: ShowroomSkeleton,
   errorComponent: () => <p role="alert" className="p-10 text-muted-foreground">This page could not load. Please check back shortly.</p>,
   notFoundComponent: () => <p className="p-10">Showroom not found.</p>,

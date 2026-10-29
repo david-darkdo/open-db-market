@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { getListingFn } from '@/lib/public.functions';
 import { toggleSavedFn } from '@/lib/cart.functions';
 import { useCartMembership } from '@/lib/cart';
-import { pageHead } from '@/lib/seo';
+import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { priceLabel, whatsappLink } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
@@ -23,7 +23,17 @@ const productQuery = (slug: string) => queryOptions({
 
 export const Route = createFileRoute('/p/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(productQuery(params.slug)),
-  head: ({ loaderData }) => pageHead(loaderData?.listing.title ?? 'Product unavailable', loaderData?.listing.description ?? 'Explore Zitro Market products.'),
+  head: ({ loaderData, params }) => {
+    if (!loaderData) return unavailableHead('Product unavailable');
+    const primary = loaderData.media.find((m) => m.role === 'primary');
+    return buildSeoHead({
+      title: loaderData.listing.title,
+      description: loaderData.listing.description,
+      path: `/p/${params.slug}`,
+      image: publicMediaUrl(primary?.path, 'detail'),
+      type: 'product',
+    });
+  },
   errorComponent: () => <p role="alert" className="p-10">Product could not load.</p>,
   notFoundComponent: () => <p className="p-10">Product not found.</p>,
   component: Product,

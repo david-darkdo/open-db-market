@@ -14,7 +14,7 @@ async function ownedSeller(ctx: Ctx, targetKind?: string) {
     const admin = await ctx.supabase.rpc('is_admin');
     if (admin.data) {
       const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-      const anySeller = await supabaseAdmin.from('sellers').select('id').order('created_at').limit(1).maybeSingle();
+      const anySeller = await (supabaseAdmin as any).from('sellers').select('id').order('created_at').limit(1).maybeSingle();
       if (anySeller.data?.id) return anySeller.data.id as string;
     }
   }
@@ -67,7 +67,7 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
         };
       }
 
-      const entitlement = await context.supabase.rpc('seller_entitlement', {
+      const entitlement = await (context.supabase as any).rpc('seller_entitlement', {
         _seller_id: sellerId,
         _key: 'max_videos_per_listing',
       });
@@ -160,7 +160,7 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     if (bad || !expected) return { ok: false as const, code: 'invalid' as const, message: bad ?? 'Unsupported file type.' };
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
     const storage_path = cloudinaryStoragePath(sellerId, r.public_id);
-    const asset = await supabaseAdmin.from('media_assets').insert({
+    const asset = await (supabaseAdmin as any).from('media_assets').insert({
       seller_id: sellerId, storage_path, kind: expected, mime_type: data.mime, size_bytes: r.bytes, provider: 'cloudinary',
       cloudinary_public_id: r.public_id, cloudinary_asset_id: r.asset_id ?? null, resource_type: expected, delivery_type: 'authenticated',
       width: r.width ?? null, height: r.height ?? null, duration_seconds: r.duration ?? null,
@@ -168,16 +168,16 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     if (asset.error) throw new Error('Could not register the uploaded media.');
     // Links are written as the user so ownership RLS and publication guards stay authoritative.
     const link = data.target.kind === 'listing'
-      ? await context.supabase.from('listing_media').insert({ listing_id: data.target.id, media_id: asset.data.id, role: data.role === 'primary' || data.role === 'installation' ? data.role : 'gallery', position: data.position })
+      ? await (context.supabase as any).from('listing_media').insert({ listing_id: data.target.id, media_id: asset.data.id, role: data.role === 'primary' || data.role === 'installation' ? data.role : 'gallery', position: data.position })
       : data.target.kind === 'service'
-        ? await context.supabase.from('service_media').insert({ service_id: data.target.id, media_id: asset.data.id, position: data.position })
+        ? await (context.supabase as any).from('service_media').insert({ service_id: data.target.id, media_id: asset.data.id, position: data.position })
         : data.target.kind === 'showroom'
-          ? await context.supabase.from('storefronts').update(data.role === 'cover' ? { cover_media_id: asset.data.id } : { avatar_media_id: asset.data.id }).eq('seller_id', sellerId)
+          ? await (context.supabase as any).from('storefronts').update(data.role === 'cover' ? { cover_media_id: asset.data.id } : { avatar_media_id: asset.data.id }).eq('seller_id', sellerId)
           : data.target.kind === 'receipt'
             ? { error: null }
-            : await context.supabase.from(data.target.kind === 'category' ? 'categories' : 'attribute_definitions').update({ image_media_id: asset.data.id }).eq('id', data.target.id);
+            : await (context.supabase as any).from(data.target.kind === 'category' ? 'categories' : 'attribute_definitions').update({ image_media_id: asset.data.id }).eq('id', data.target.id);
     if (link.error) {
-      await supabaseAdmin.from('media_assets').delete().eq('id', asset.data.id);
+      await (supabaseAdmin as any).from('media_assets').delete().eq('id', asset.data.id);
       return { ok: false as const, code: 'invalid' as const, message: link.error.message };
     }
     return { ok: true as const, mediaId: asset.data.id as string, storagePath: storage_path };
@@ -192,7 +192,7 @@ export const ownerMediaUrls = createServerFn({ method: 'POST' })
     if (!paths.length) return {} as Record<string, string>;
     const { readCloudinaryConfig, signedDeliveryUrl } = await import('@/lib/cloudinary.server');
     const cfg = readCloudinaryConfig(); if (!cfg) return {} as Record<string, string>;
-    const r = await context.supabase.from('media_assets').select('storage_path,cloudinary_public_id,resource_type,delivery_type').in('storage_path', paths);
+    const r = await (context.supabase as any).from('media_assets').select('storage_path,cloudinary_public_id,resource_type,delivery_type').in('storage_path', paths);
     const out: Record<string, string> = {};
     for (const m of (r.data ?? []) as any[]) if (m.cloudinary_public_id && m.resource_type) out[m.storage_path] = await signedDeliveryUrl(cfg, { publicId: m.cloudinary_public_id, resourceType: m.resource_type, size: data.size, deliveryType: m.delivery_type });
     return out;
@@ -203,13 +203,13 @@ export const deleteUnreferencedMedia = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
   .inputValidator(d => z.object({ mediaId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const a = await context.supabase.from('media_assets').select('id,seller_id,provider,cloudinary_public_id,resource_type,delivery_type').eq('id', data.mediaId).maybeSingle();
+    const a = await (context.supabase as any).from('media_assets').select('id,seller_id,provider,cloudinary_public_id,resource_type,delivery_type').eq('id', data.mediaId).maybeSingle();
     if (a.error || !a.data) return { ok: false as const, message: 'Media not found.' };
     const asset = a.data;
     await ownedSeller(context).then(id => { if (id !== asset.seller_id) throw new Error('You can only delete your own media.'); });
-    const refs = await context.supabase.rpc('media_reference_count', { _media: data.mediaId });
+    const refs = await (context.supabase as any).rpc('media_reference_count', { _media: data.mediaId });
     if (refs.error || !referenceAwareDeleteAllowed(Number(refs.data))) return { ok: false as const, message: 'This media is still in use and was not deleted.' };
-    const del = await context.supabase.from('media_assets').delete().eq('id', data.mediaId);
+    const del = await (context.supabase as any).from('media_assets').delete().eq('id', data.mediaId);
     if (del.error) return { ok: false as const, message: del.error.message };
     if (asset.provider === 'cloudinary' && asset.cloudinary_public_id && asset.resource_type) {
       const { readCloudinaryConfig, destroyAsset } = await import('@/lib/cloudinary.server');

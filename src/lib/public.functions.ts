@@ -87,7 +87,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       const sellerIdBySlug = new Map(avatars.map((a: any) => [a.slug, a.seller_id]));
       const sellerIds = [...new Set([...sellerIdBySlug.values()].filter(Boolean))];
       const { data: activePlans } = sellerIds.length
-        ? await sb.rpc("public_active_seller_plan_marks", { p_seller_ids: sellerIds })
+        ? await (sb as any).rpc("public_active_seller_plan_marks", { p_seller_ids: sellerIds })
         : { data: [] };
       const planBySeller = new Map<string, any>();
       for (const sub of activePlans ?? []) {
@@ -272,7 +272,7 @@ export const getListingFn = createServerFn({ method: "GET" })
     const orderedRecRows = recIds
       .map((id: string, idx: number) => {
         const found = recRows.find((r: any) => r.id === id);
-        return found ? { ...found, _rankScore: Math.max(1, 20 - idx) } : null;
+        return found ? { ...(found as any), _rankScore: Math.max(1, 20 - idx) } : null;
       })
       .filter(Boolean) as any[];
     const diversifiedRecs = diversifyMarketplaceStream(

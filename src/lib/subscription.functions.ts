@@ -2,7 +2,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 
-async function db() {
+async function db(): Promise<any> {
   const { publicDb } = await import('./public-db.server');
   return publicDb();
 }
@@ -19,7 +19,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
     const userId = context.userId;
 
     // 1. Resolve seller belonging to the authenticated user
-    const { data: seller, error: sellerError } = await supabase
+    const { data: seller, error: sellerError } = await (supabase as any)
       .from('sellers')
       .select('id, owner_id, mode, status, plan_id, storefronts(country_code, state, city)')
       .eq('owner_id', userId)
@@ -43,7 +43,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
 
     // Security check: do not allow a user to retrieve another seller's subscription state
     if (data?.sellerId && data.sellerId !== seller.id) {
-      const { data: adminCheck } = await supabase.rpc('is_admin');
+      const { data: adminCheck } = await (supabase as any).rpc('is_admin');
       if (!adminCheck) {
         throw new Error('UNAUTHORIZED_SELLER_ACCESS');
       }
@@ -51,14 +51,14 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
 
     // Activate any due submissions for this seller immediately
     try {
-      await supabase.rpc('check_and_activate_due_submissions', { p_seller_id: seller.id });
+      await (supabase as any).rpc('check_and_activate_due_submissions', { p_seller_id: seller.id });
     } catch (checkErr) {
       console.warn('[subscription] check_and_activate_due_submissions error', checkErr);
     }
 
     // Fetch active subscription
     const nowIso = new Date().toISOString();
-    const { data: activeSubs, error: activeSubsError } = await supabase
+    const { data: activeSubs, error: activeSubsError } = await (supabase as any)
       .from('seller_subscriptions')
       .select('id, seller_id, plan_id, status, starts_at, expires_at, plans(*, plan_entitlements(*))')
       .eq('seller_id', seller.id)
@@ -78,7 +78,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
     // plan_id when the relationship payload is absent.
     const activePlanId = activeSubscription?.plan_id ?? null;
     if (activePlanId && !activePlan) {
-      const { data: resolvedPlan, error: resolvedPlanError } = await supabase
+      const { data: resolvedPlan, error: resolvedPlanError } = await (supabase as any)
         .from('plans')
         .select('*, plan_entitlements(*)')
         .eq('id', activePlanId)
@@ -97,13 +97,13 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
     // subscription history exists, the active-subscription query above remains
     // authoritative and an expired plan is not presented as active.
     if (!activeSubscription && seller.plan_id) {
-      const { count, error: historyError } = await supabase
+      const { count, error: historyError } = await (supabase as any)
         .from('seller_subscriptions')
         .select('id', { count: 'exact', head: true })
         .eq('seller_id', seller.id);
       if (historyError) throw historyError;
       if ((count ?? 0) === 0) {
-        const { data: legacyPlan, error: legacyPlanError } = await supabase
+        const { data: legacyPlan, error: legacyPlanError } = await (supabase as any)
           .from('plans')
           .select('*, plan_entitlements(*)')
           .eq('id', seller.plan_id)
@@ -117,7 +117,7 @@ export const getSellerSubscriptionStateFn = createServerFn({ method: 'GET' })
     }
 
     // Fetch processing, pending, or awaiting_approval submission
-    const { data: subs } = await supabase
+    const { data: subs } = await (supabase as any)
       .from('payment_submissions')
       .select('id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, processing_completed_at, proof_media_id, plans(name, code, target_mode), receiving_bank_accounts(*)')
       .eq('seller_id', seller.id)
@@ -206,7 +206,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
     const userId = context.userId;
 
     // Confirm seller
-    const { data: seller, error: sErr } = await supabase
+    const { data: seller, error: sErr } = await (supabase as any)
       .from('sellers')
       .select('id, mode, status')
       .eq('owner_id', userId)
@@ -215,7 +215,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
     if (sErr || !seller || seller.status !== 'active') throw new Error('ACTIVE_SELLER_REQUIRED');
 
     // Confirm plan and check target mode
-    const { data: plan, error: pErr } = await supabase
+    const { data: plan, error: pErr } = await (supabase as any)
       .from('plans')
       .select('id, name, target_mode, amount_monthly, currency_code, is_active')
       .eq('id', input.planId)
@@ -228,7 +228,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
 
     // Enforce upgrades on the server, not only in the plan-card UI.
     const quotaKey = seller.mode === 'service' ? 'max_active_services' : 'max_active_listings';
-    const { data: requestedQuota, error: requestedQuotaError } = await supabase
+    const { data: requestedQuota, error: requestedQuotaError } = await (supabase as any)
       .from('plan_entitlements')
       .select('int_value')
       .eq('plan_id', plan.id)
@@ -241,7 +241,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
     }
 
     const nowIso = new Date().toISOString();
-    const { data: currentSubscriptions, error: currentSubscriptionError } = await supabase
+    const { data: currentSubscriptions, error: currentSubscriptionError } = await (supabase as any)
       .from('seller_subscriptions')
       .select('id, plan_id, plans(id, name, amount_monthly, currency_code, plan_entitlements(int_value,key))')
       .eq('seller_id', seller.id)
@@ -263,7 +263,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
       }
     }
 
-    const { data: pendingSubmissions, error: pendingError } = await supabase
+    const { data: pendingSubmissions, error: pendingError } = await (supabase as any)
       .from('payment_submissions')
       .select('id')
       .eq('seller_id', seller.id)
@@ -275,7 +275,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
     const ref = `OM-SUB-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
     const autoActivateAt = new Date(Date.now() + input.delayMinutes * 60 * 1000).toISOString();
 
-    const { data: submission, error: insErr } = await supabase
+    const { data: submission, error: insErr } = await (supabase as any)
       .from('payment_submissions')
       .insert({
         seller_id: seller.id,
@@ -304,10 +304,10 @@ export const adminGetPaymentSubmissionsFn = createServerFn({ method: 'GET' })
   .validator((input: { status?: string; search?: string } | undefined) => input)
   .handler(async ({ context, data: input }) => {
     const supabase = context.supabase;
-    const adminCheck = await supabase.rpc('is_admin');
+    const adminCheck = await (supabase as any).rpc('is_admin');
     if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
 
-    let query = supabase
+    let query = (supabase as any)
       .from('payment_submissions')
       .select(`
         id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, processing_completed_at, activated_at, review_note, created_at,
@@ -367,11 +367,11 @@ export const adminApproveSubmissionFn = createServerFn({ method: 'POST' })
     const userId = context.userId;
 
     // Verify administrator access on the server before calling the privileged RPC.
-    const adminCheck = await supabase.rpc('is_admin');
+    const adminCheck = await (supabase as any).rpc('is_admin');
     if (adminCheck.error) throw adminCheck.error;
     if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
 
-    const { data, error } = await supabase.rpc('activate_subscription_submission', {
+    const { data, error } = await (supabase as any).rpc('activate_subscription_submission', {
       p_submission_id: input.submissionId,
       p_actor_id: userId,
       p_reason: input.reason,
@@ -390,11 +390,11 @@ export const adminRejectSubmissionFn = createServerFn({ method: 'POST' })
   .handler(async ({ context, data: input }) => {
     const supabase = context.supabase;
     const userId = context.userId;
-    const adminCheck = await supabase.rpc('is_admin');
+    const adminCheck = await (supabase as any).rpc('is_admin');
     if (adminCheck.error) throw adminCheck.error;
     if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
 
-    const { data, error } = await supabase
+    const { data, error } = await (supabase as any)
       .from('payment_submissions')
       .update({
         status: 'rejected',
@@ -443,11 +443,11 @@ export const adminSaveBankAccountFn = createServerFn({ method: 'POST' })
     };
 
     if (input.id) {
-      const { data, error } = await supabase.from('receiving_bank_accounts').update(row).eq('id', input.id).select().single();
+      const { data, error } = await (supabase as any).from('receiving_bank_accounts').update(row).eq('id', input.id).select().single();
       if (error) throw error;
       return data;
     } else {
-      const { data, error } = await supabase.from('receiving_bank_accounts').insert(row).select().single();
+      const { data, error } = await (supabase as any).from('receiving_bank_accounts').insert(row).select().single();
       if (error) throw error;
       return data;
     }
@@ -462,7 +462,7 @@ export const adminDeleteBankAccountFn = createServerFn({ method: 'POST' })
   .handler(async ({ context, data: input }) => {
     const supabase = context.supabase;
 
-    const { error } = await supabase.from('receiving_bank_accounts').delete().eq('id', input.id);
+    const { error } = await (supabase as any).from('receiving_bank_accounts').delete().eq('id', input.id);
     if (error) throw error;
     return { success: true };
   });

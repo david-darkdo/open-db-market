@@ -124,12 +124,12 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
 
   const ref = useLocationReference();
   const { data: regionCities = [] } = useRegionCities(loc.region);
-  const { data: niches = [] } = useQuery({
+  const { data: niches = [] as any[] } = useQuery<any[]>({
     queryKey: ['onboarding-niches', mode],
     enabled: !!mode,
     queryFn: async () =>
       (
-        await supabase
+        await (supabase as any)
           .from('niches')
           .select('id,name,description')
           .eq('mode', mode as Mode)
@@ -153,7 +153,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
     setError('');
     try {
       const n = locationNames(ref.data, loc, regionCities);
-      const r = await supabase.rpc('create_global_seller_identity', {
+      const r = await (supabase as any).rpc('create_global_seller_identity', {
         p_mode: mode as Mode,
         p_niche_id: niche,
         p_identity: identity,
@@ -170,7 +170,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
       });
       if (r.error) throw r.error;
       if (loc.city) {
-        const u = await supabase
+        const u = await (supabase as any)
           .from('storefronts')
           .update({ region_id: loc.region, city_id: loc.city })
           .eq('seller_id', r.data);

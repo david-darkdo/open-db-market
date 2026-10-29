@@ -4,7 +4,7 @@ import { BadgeCheck, MapPin, MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { getServiceFn } from '@/lib/public.functions';
-import { pageHead } from '@/lib/seo';
+import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { ListingMediaGallery, type MediaGalleryItem } from '@/components/ListingMediaGallery';
@@ -22,11 +22,16 @@ const serviceQuery = (slug: string) =>
 
 export const Route = createFileRoute('/service/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(serviceQuery(params.slug)),
-  head: ({ loaderData }) =>
-    pageHead(
-      loaderData?.service.title ? `${loaderData.service.title} — Zitro Market` : 'Service Offering — Zitro Market',
-      loaderData?.service.description ?? 'View verified service offerings and portfolio work on Zitro Market.'
-    ),
+  head: ({ loaderData, params }) => {
+    if (!loaderData) return unavailableHead('Service unavailable');
+    const img = (loaderData.media ?? []).find((m: any) => (m.kind ?? 'image') === 'image') as any;
+    return buildSeoHead({
+      title: loaderData.service.title,
+      description: loaderData.service.description,
+      path: `/service/${params.slug}`,
+      image: publicMediaUrl(img?.storage_path, 'detail'),
+    });
+  },
   errorComponent: () => (
     <main className="mx-auto max-w-4xl px-4 py-16 text-center">
       <p role="alert" className="text-base font-semibold text-foreground">Service could not load.</p>

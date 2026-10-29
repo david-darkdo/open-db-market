@@ -28,7 +28,7 @@ async function fetchAvailablePlans(mode: 'product' | 'service') {
   }
 
   try {
-    const { data, error } = await supabase
+    const { data, error } = await (supabase as any)
       .from('plans')
       .select('*, plan_entitlements(*)')
       .eq('is_active', true)
@@ -54,7 +54,7 @@ async function fetchReceivingAccounts() {
   }
 
   try {
-    const { data, error } = await supabase
+    const { data, error } = await (supabase as any)
       .from('receiving_bank_accounts')
       .select('*')
       .eq('is_active', true)

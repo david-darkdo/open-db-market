@@ -1,5 +1,6 @@
+import { z } from 'zod';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate, stripSearchParams } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   Loader2,
@@ -108,17 +109,18 @@ const taxonomyQuery = queryOptions({
 });
 
 export const Route = createFileRoute('/search')({
-  validateSearch: (s: Record<string, unknown>): SearchFilters => ({
-    q: typeof s['q'] === 'string' ? s['q'] : '',
-    type: (['all', 'products', 'services'] as const).includes(s['type'] as any)
-      ? (s['type'] as ListingType)
-      : 'all',
-    category: typeof s['category'] === 'string' ? s['category'] : '',
-    sub: typeof s['sub'] === 'string' ? s['sub'] : '',
-    state: typeof s['state'] === 'string' ? s['state'] : '',
-    city: typeof s['city'] === 'string' ? s['city'] : '',
+  validateSearch: z.object({
+    q: z.string().default('').catch(''),
+    type: z.enum(['all', 'products', 'services']).default('all').catch('all'),
+    category: z.string().default('').catch(''),
+    sub: z.string().default('').catch(''),
+    state: z.string().default('').catch(''),
+    city: z.string().default('').catch(''),
+    niche: z.string().optional().catch(undefined),
+    scope: z.string().optional().catch(undefined),
   }),
-  loaderDeps: ({ search }) => search,
+  search: { middlewares: [stripSearchParams({ q: '', type: 'all' as const, category: '', sub: '', state: '', city: '' })] },
+  loaderDeps: ({ search: { niche: _niche, scope: _scope, ...rest } }) => rest as SearchFilters,
   loader: async ({ context, deps }) => {
     const taxonomyPromise = context.queryClient.ensureQueryData(taxonomyQuery);
     const productsPromise =
@@ -143,7 +145,8 @@ export const Route = createFileRoute('/search')({
   head: () =>
     pageHead(
       'Search Marketplace — Zitro Market',
-      'Search products, verified services, and storefronts on Zitro Market.'
+      'Search products, verified services, and storefronts on Zitro Market.',
+      { noindex: true, follow: true }
     ),
   errorComponent: () => (
     <main className="mx-auto max-w-6xl px-4 py-16 text-center">

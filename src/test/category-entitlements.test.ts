@@ -24,8 +24,8 @@ describe('Subscription Category Entitlements & Plan Architecture', () => {
   });
 
   it('strictly isolates product and service category entitlement keys', () => {
-    expect(PRODUCT_ENTITLEMENT_KEYS.some(k => k.key === 'max_service_categories')).toBe(false);
-    expect(SERVICE_ENTITLEMENT_KEYS.some(k => k.key === 'max_categories')).toBe(false);
+    expect(PRODUCT_ENTITLEMENT_KEYS.some(k => (k.key as string) === 'max_service_categories')).toBe(false);
+    expect(SERVICE_ENTITLEMENT_KEYS.some(k => (k.key as string) === 'max_categories')).toBe(false);
   });
 
   it('contains valid key and label for all plan icons without undefined icon references', () => {

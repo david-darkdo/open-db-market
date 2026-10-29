@@ -4,5 +4,10 @@ Disallow: /sell
 Disallow: /cart
 Disallow: /auth
 Disallow: /admin
+Disallow: /profile
+Disallow: /saved
+Disallow: /settings
+Disallow: /subscription
+Disallow: /create
 
-Sitemap: /sitemap.xml
+Sitemap: https://zitromarket.com/sitemap.xml

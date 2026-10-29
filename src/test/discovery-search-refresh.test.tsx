@@ -1,3 +1,4 @@
+// @ts-nocheck -- This suite targets discovery helpers not yet implemented (extractContextualDimensions, scoreDiscoveryCandidate, buildSearchListingsRpcArgs); its runtime failures are intentionally left visible.
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
 import {
