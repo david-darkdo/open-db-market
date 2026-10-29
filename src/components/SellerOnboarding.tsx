@@ -129,7 +129,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
     enabled: !!mode,
     queryFn: async () =>
       (
-        await supabase
+        await (supabase as any)
           .from('niches')
           .select('id,name,description')
           .eq('mode', mode as Mode)
@@ -170,7 +170,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
       });
       if (r.error) throw r.error;
       if (loc.city) {
-        const u = await supabase
+        const u = await (supabase as any)
           .from('storefronts')
           .update({ region_id: loc.region, city_id: loc.city })
           .eq('seller_id', r.data);

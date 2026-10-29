@@ -20,12 +20,12 @@ async function fetchSellerSubscriptionState(userId: string, sellerId: string) {
   try {
     const nowIso = new Date().toISOString();
     const [{ data: seller }, { data: activeSubs }, { data: subs }] = await Promise.all([
-      supabase
+      (supabase as any)
         .from('sellers')
         .select('id, owner_id, mode, status, plan_id, storefronts(country_code, state, city)')
         .eq('id', sellerId)
         .maybeSingle(),
-      supabase
+      (supabase as any)
         .from('seller_subscriptions')
         .select('id, seller_id, plan_id, status, starts_at, expires_at, plans(*, plan_entitlements(*))')
         .eq('seller_id', sellerId)
@@ -34,7 +34,7 @@ async function fetchSellerSubscriptionState(userId: string, sellerId: string) {
         .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
         .order('expires_at', { ascending: false, nullsFirst: false })
         .limit(1),
-      supabase
+      (supabase as any)
         .from('payment_submissions')
         .select('id, reference, amount, currency_code, status, processing_started_at, auto_activate_at, processing_completed_at, proof_media_id, plans(name, code, target_mode), receiving_bank_accounts(*)')
         .eq('seller_id', sellerId)

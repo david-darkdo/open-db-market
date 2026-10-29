@@ -25,7 +25,7 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
   const [dialCode, setDialCode] = useState('');
   const initialized = useRef(false);
   const options = useMemo(
-    () => countries.filter((country) => normalizeDialCode(country.phone_code)),
+    () => countries.filter((country) => normalizeDialCode(country.phone_code ?? "")),
     [countries],
   );
 
@@ -38,11 +38,11 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
       countries.find((country) => country.code === countryCode)?.phone_code ?? '',
     );
     const existing = [...options]
-      .sort((a, b) => digits(b.phone_code).length - digits(a.phone_code).length)
-      .map((country) => normalizeDialCode(country.phone_code))
+      .sort((a, b) => digits(b.phone_code ?? "").length - digits(a.phone_code ?? "").length)
+      .map((country) => normalizeDialCode(country.phone_code ?? ""))
       .find((code) => value.startsWith(code)) ?? '';
 
-    const initial = selected || existing || normalizeDialCode(options[0].phone_code);
+    const initial = selected || existing || normalizeDialCode(options[0].phone_code ?? "");
     setDialCode(initial);
     initialized.current = true;
 
@@ -76,7 +76,7 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
       >
         {!dialCode && <option value="">Select code</option>}
         {options.map((country) => {
-          const code = normalizeDialCode(country.phone_code);
+          const code = normalizeDialCode(country.phone_code ?? "");
           return (
             <option key={country.code} value={code}>
               {country.name} ({code})
