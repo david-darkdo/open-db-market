@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { getServiceFn } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
-import { publicMediaUrl as seoMediaUrl } from '@/lib/format';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { ListingMediaGallery, type MediaGalleryItem } from '@/components/ListingMediaGallery';
@@ -30,7 +29,7 @@ export const Route = createFileRoute('/service/$slug')({
       title: loaderData.service.title,
       description: loaderData.service.description,
       path: `/service/${params.slug}`,
-      image: seoMediaUrl(img?.storage_path, 'detail'),
+      image: publicMediaUrl(img?.storage_path, 'detail'),
     });
   },
   errorComponent: () => (
