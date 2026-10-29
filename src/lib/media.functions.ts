@@ -8,10 +8,10 @@ const target = z.object({ kind: z.enum(['listing', 'service', 'showroom', 'categ
 
 type Ctx = { supabase: any; userId: string };
 async function ownedSeller(ctx: Ctx, targetKind?: string) {
-  const r = await ctx.(supabase as any).from('sellers').select('id').eq('owner_id', ctx.userId).maybeSingle();
+  const r = await ctx.supabase.from('sellers').select('id').eq('owner_id', ctx.userId).maybeSingle();
   if (r.data?.id) return r.data.id as string;
   if (targetKind === 'category' || targetKind === 'attribute') {
-    const admin = await ctx.(supabase as any).rpc('is_admin');
+    const admin = await ctx.supabase.rpc('is_admin');
     if (admin.data) {
       const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
       const anySeller = await (supabaseAdmin as any).from('sellers').select('id').order('created_at').limit(1).maybeSingle();
@@ -22,8 +22,8 @@ async function ownedSeller(ctx: Ctx, targetKind?: string) {
 }
 async function assertTargetOwned(ctx: Ctx, sellerId: string, t: z.infer<typeof target>) {
   if (t.kind === 'category' || t.kind === 'attribute') {
-    const admin = await ctx.(supabase as any).rpc('is_admin'); if (!admin.data) throw new Error('Administrator access required.');
-    const row = await ctx.(supabase as any).from(t.kind === 'category' ? 'categories' : 'attribute_definitions').select('id').eq('id',t.id).maybeSingle();
+    const admin = await ctx.supabase.rpc('is_admin'); if (!admin.data) throw new Error('Administrator access required.');
+    const row = await ctx.supabase.from(t.kind === 'category' ? 'categories' : 'attribute_definitions').select('id').eq('id',t.id).maybeSingle();
     if (!row.data) throw new Error('Catalogue item not found.'); return;
   }
   if (t.kind === 'showroom' && t.id !== sellerId) throw new Error('Showroom ownership mismatch.');
@@ -31,7 +31,7 @@ async function assertTargetOwned(ctx: Ctx, sellerId: string, t: z.infer<typeof t
   const table = t.kind === 'listing' ? 'listings' : t.kind === 'service' ? 'services' : 'storefronts';
   const col = t.kind === 'showroom' ? 'seller_id' : 'id';
   const value = t.kind === 'showroom' ? sellerId : t.id;
-  const r = await ctx.(supabase as any).from(table).select('seller_id').eq(col, value).maybeSingle();
+  const r = await ctx.supabase.from(table).select('seller_id').eq(col, value).maybeSingle();
   if (r.error || !r.data || r.data.seller_id !== sellerId) throw new Error('You can only add media to your own listings, services or showroom.');
 }
 
