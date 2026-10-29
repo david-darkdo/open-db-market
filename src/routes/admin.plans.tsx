@@ -59,7 +59,7 @@ const createEmptyDraft = (mode: TargetMode): Draft => ({
 function PlansPage() {
   const qc = useQueryClient();
   const [filterMode, setFilterMode] = useState<'all' | 'product' | 'service'>('all');
-  const { data: plans = [] } = useQuery({
+  const { data: plans = [] as any[] } = useQuery<any[]>({
     queryKey: ['admin-plans'],
     queryFn: async () => {
       const r = await (supabase as any).from('plans').select('*, plan_entitlements(key,int_value)').order('sort_order');
@@ -67,11 +67,11 @@ function PlansPage() {
       return r.data;
     },
   });
-  const { data: currencies = [] } = useQuery({
+  const { data: currencies = [] as any[] } = useQuery<any[]>({
     queryKey: ['currencies'],
     queryFn: async () => (await (supabase as any).from('currencies').select('code,name').order('code')).data ?? [],
   });
-  const { data: countries = [] } = useQuery({
+  const { data: countries = [] as any[] } = useQuery<any[]>({
     queryKey: ['countries'],
     queryFn: async () => (await (supabase as any).from('countries').select('code,name').order('name')).data ?? [],
   });

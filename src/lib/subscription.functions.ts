@@ -2,7 +2,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 
-async function db() {
+async function db(): Promise<any> {
   const { publicDb } = await import('./public-db.server');
   return publicDb();
 }

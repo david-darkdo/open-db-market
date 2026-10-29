@@ -124,7 +124,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
 
   const ref = useLocationReference();
   const { data: regionCities = [] } = useRegionCities(loc.region);
-  const { data: niches = [] } = useQuery({
+  const { data: niches = [] as any[] } = useQuery<any[]>({
     queryKey: ['onboarding-niches', mode],
     enabled: !!mode,
     queryFn: async () =>
