@@ -5,6 +5,14 @@ describe('catalogue relationships', () => {
   it('selects category attributes and matching subcategory only', () => {
     expect(applicableAttributes([attr,{...attr,id:'b',subcategory_id:'floor'},{...attr,id:'c',subcategory_id:'wall'}],'tiles','floor').map(a=>a.id)).toEqual(['a','b']);
   });
+  it('uses family specifications instead of inherited generic specifications when a family schema exists', () => {
+    const generic = [{...attr,id:'generic-storage'}, {...attr,id:'generic-ram'}, {...attr,id:'generic-network'}];
+    const familySpecs = Array.from({length:6}, (_,i)=>({...attr,id:`family-${i+1}`,family_id:'family-a',subcategory_id:'old-subcategory'}));
+    expect(applicableAttributes([...generic,...familySpecs],'tiles','phones','family-a').map(a=>a.id)).toEqual(familySpecs.map(a=>a.id));
+  });
+  it('falls back to category attributes if the selected family has no dedicated schema yet', () => {
+    expect(applicableAttributes([attr],'tiles','floor','family-a').map(a=>a.id)).toEqual(['a']);
+  });
   it('resolves family attributes by family_id even if their duplicated subcategory reference is stale', () => {
     const familyAttr = {...attr,id:'family-1',subcategory_id:'old-subcategory',family_id:'family-a'};
     expect(applicableAttributes([familyAttr],'tiles','roofing','family-a').map(a=>a.id)).toEqual(['family-1']);
