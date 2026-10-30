@@ -5,8 +5,11 @@ export type CatalogueAttribute = { id: string; category_id: string; subcategory_
 /** Family-linked specifications resolve by their canonical family_id. Category/subcategory-only attributes remain inherited. */
 export function applicableAttributes<T extends CatalogueAttribute>(rows: T[], category: string, subcategory: string, family = '') {
   return rows.filter(a => {
-    if (!a.is_active || a.category_id !== category) return false;
+    if (!a.is_active) return false;
+    // A family assignment is the most specific relationship and is authoritative.
+    // Do not let duplicated category/subcategory metadata hide a correctly linked family spec.
     if (a.family_id) return Boolean(family) && a.family_id === family;
+    if (a.category_id !== category) return false;
     return !a.subcategory_id || a.subcategory_id === subcategory;
   });
 }
