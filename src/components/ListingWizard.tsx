@@ -89,9 +89,15 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
 
   const validate = (s: number, forPublish = false) => {
     const e: Record<string, string> = {};
+    const selectedCategoryName = tax?.categories.find(c => c.id === category)?.name?.trim().toLowerCase();
+    const isRoofingMaterials = selectedCategoryName === 'roofing materials';
     if (s >= 0) {
       if (!category) {
         e['category'] = 'Choose a category.';
+      } else if (isRoofingMaterials && !sub) {
+        e['subcategory'] = 'Choose a roofing subcategory.';
+      } else if (isRoofingMaterials && !family) {
+        e['family'] = 'Choose a product family so the correct roofing specifications can load.';
       } else if (catUsage && catUsage.limit > 0) {
         const isAlreadyUsed = (catUsage.used_category_ids || []).includes(category);
         const isCurrentListingCat = listing?.category_id === category;
@@ -278,8 +284,8 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
         </select>
         <Err m={errs['category']} />
       </div>
-      <div><Label htmlFor="w-sub">Subcategory</Label><select id="w-sub" className={selectClass} value={sub} disabled={!category} onChange={e => { setSub(e.target.value); setFamily(''); }}><option value="">None</option>{tax?.subs.filter(s => s.category_id === category).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
-      <div><Label htmlFor="w-family">Product family</Label><select id="w-family" className={selectClass} value={family} disabled={!category} onChange={e => setFamily(e.target.value)}><option value="">None</option>{families.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select><p className="mt-1 text-xs text-muted-foreground">Products in the same family appear together as related products.</p></div>
+      <div><Label htmlFor="w-sub">Subcategory</Label><select id="w-sub" className={selectClass} value={sub} aria-invalid={!!errs['subcategory']} disabled={!category} onChange={e => { setSub(e.target.value); setFamily(''); setErrs(v => ({ ...v, subcategory: '', family: '' })); }}><option value="">Select subcategory</option>{tax?.subs.filter(s => s.category_id === category).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select><Err m={errs['subcategory']} /></div>
+      <div><Label htmlFor="w-family">Product family</Label><select id="w-family" className={selectClass} value={family} aria-invalid={!!errs['family']} disabled={!sub} onChange={e => { setFamily(e.target.value); setErrs(v => ({ ...v, family: '' })); }}><option value="">Select product family</option>{families.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select><Err m={errs['family']} /><p className="mt-1 text-xs text-muted-foreground">Products in the same family appear together as related products.</p></div>
     </section>}
 
     {step === 1 && <section className="space-y-4">
