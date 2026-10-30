@@ -7,7 +7,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
-    pool: "threads",
+    pool: "forks",
     testTimeout: 120000,
     hookTimeout: 120000,
     isolate: true,

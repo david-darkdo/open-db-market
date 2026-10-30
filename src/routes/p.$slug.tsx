@@ -7,6 +7,7 @@ import { getListingFn } from '@/lib/public.functions';
 import { toggleSavedFn } from '@/lib/cart.functions';
 import { useCartMembership } from '@/lib/cart';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
+import { buildBreadcrumbJsonLd, buildProductJsonLd } from '@/lib/structured-data';
 import { priceLabel, whatsappLink } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
@@ -26,12 +27,35 @@ export const Route = createFileRoute('/p/$slug')({
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Product unavailable');
     const primary = loaderData.media.find((m) => m.role === 'primary');
+    const l = loaderData.listing as any;
+    const cat = l.category as { name?: string; slug?: string } | null;
+    const sub = l.subcategory as { name?: string; slug?: string } | null;
+    const productLd = buildProductJsonLd({
+      id: l.id,
+      slug: params.slug,
+      title: l.title,
+      description: l.description,
+      images: loaderData.media.filter((m) => (m.kind ?? 'image') === 'image').map((m) => m.path),
+      amount: l.amount,
+      currencyCode: l.currency_code,
+      categoryName: cat?.name,
+      subcategoryName: sub?.name,
+      sellerName: loaderData.store?.display_name,
+      sellerSlug: loaderData.store?.slug,
+    });
+    const breadcrumbLd = buildBreadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      ...(cat?.name && cat?.slug ? [{ name: cat.name, path: `/c/${cat.slug}` }] : []),
+      ...(cat?.slug && sub?.name && sub?.slug ? [{ name: sub.name, path: `/c/${cat.slug}/${sub.slug}` }] : []),
+      { name: l.title, path: `/p/${params.slug}` },
+    ]);
     return buildSeoHead({
       title: loaderData.listing.title,
       description: loaderData.listing.description,
       path: `/p/${params.slug}`,
       image: publicMediaUrl(primary?.path, 'detail'),
       type: 'product',
+      jsonLd: [productLd, ...(breadcrumbLd ? [breadcrumbLd] : [])],
     });
   },
   errorComponent: () => <p role="alert" className="p-10">Product could not load.</p>,
@@ -55,7 +79,7 @@ function Product() {
               id: l.id,
               title: l.title,
               price: priceLabel(l),
-              primaryPath: primary?.path,
+              primaryPath: primary?.path ?? null,
               galleryMedia: data.media.map(m => ({
                 path: m.path,
                 role: m.role,
@@ -72,6 +96,23 @@ function Product() {
           />
         </div>
         <div>
+          {((l as any).category?.slug || (l as any).subcategory?.slug) && (
+            <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <Link to="/" className="hover:text-primary">Home</Link>
+              {(l as any).category?.slug && (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <a href={`/c/${(l as any).category.slug}`} className="font-medium hover:text-primary">{(l as any).category.name}</a>
+                </>
+              )}
+              {(l as any).category?.slug && (l as any).subcategory?.slug && (
+                <>
+                  <span aria-hidden="true">/</span>
+                  <a href={`/c/${(l as any).category.slug}/${(l as any).subcategory.slug}`} className="font-medium hover:text-primary">{(l as any).subcategory.name}</a>
+                </>
+              )}
+            </nav>
+          )}
           <h1 className="font-display text-2xl font-extrabold md:text-3xl">{l.title}</h1>
           <p className="my-4 font-display text-2xl font-extrabold text-primary">{priceLabel(l)}</p>
           {(l.city || l.state) && <p className="flex items-center gap-1 text-sm text-muted-foreground"><MapPin className="size-4" />{[l.city, l.state].filter(Boolean).join(', ')}</p>}

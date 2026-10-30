@@ -338,7 +338,7 @@ function ServiceWizard({
   // Default category
   useEffect(() => {
     if (!categoryId && categories.length > 0) {
-      setCategoryId(categories[0].id);
+      if (categories[0]) setCategoryId(categories[0].id);
     }
   }, [categoryId, categories]);
 

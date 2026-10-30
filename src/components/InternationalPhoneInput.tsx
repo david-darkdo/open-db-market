@@ -42,7 +42,7 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
       .map((country) => normalizeDialCode(country.phone_code ?? ""))
       .find((code) => value.startsWith(code)) ?? '';
 
-    const initial = selected || existing || normalizeDialCode(options[0].phone_code ?? "");
+    const initial = selected || existing || normalizeDialCode(options[0]?.phone_code ?? "");
     setDialCode(initial);
     initialized.current = true;
 

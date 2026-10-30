@@ -125,19 +125,19 @@ export function editDistance(a: string, b: string): number {
   if (Math.abs(a.length - b.length) > 3) return Math.abs(a.length - b.length);
 
   const matrix: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i]);
-  for (let j = 0; j <= b.length; j++) matrix[0][j] = j;
+  for (let j = 0; j <= b.length; j++) matrix[0]![j] = j;
 
   for (let i = 1; i <= a.length; i++) {
     for (let j = 1; j <= b.length; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      matrix[i][j] = Math.min(
-        matrix[i - 1][j] + 1,
-        matrix[i][j - 1] + 1,
-        matrix[i - 1][j - 1] + cost
+      matrix[i]![j] = Math.min(
+        matrix[i - 1]![j]! + 1,
+        matrix[i]![j - 1]! + 1,
+        matrix[i - 1]![j - 1]! + cost
       );
     }
   }
-  return matrix[a.length][b.length];
+  return matrix[a.length]![b.length]!;
 }
 
 /**
@@ -221,7 +221,7 @@ export function parseContextualMeasurements(input: string): {
   // Also detect single-dimension millimeter specs like "400mm" -> "40cm"
   const singleMmRegex = /\b(\d{2,4})\s*mm\b/gi;
   for (const match of input.matchAll(singleMmRegex)) {
-    const val = parseInt(match[1], 10);
+    const val = parseInt(match[1] ?? '0', 10);
     if (val >= 100 && val <= 3000) {
       dimensionsSet.add(`${val}mm`);
       if (val % 10 === 0) {
@@ -330,7 +330,7 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
   for (const key of conceptKeys) {
     if (unicodeClean.includes(key)) {
       expandedSet.add(key);
-      for (const exp of MARKETPLACE_CONCEPT_SYNONYMS[key]) {
+      for (const exp of MARKETPLACE_CONCEPT_SYNONYMS[key] ?? []) {
         expandedSet.add(exp);
       }
     }
@@ -354,13 +354,13 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
           const keyWords = key.split(' ');
           if (keyWords.some((kw) => kw.length >= 4 && editDistance(tok, kw) <= 1)) {
             expandedSet.add(key);
-            for (const exp of MARKETPLACE_CONCEPT_SYNONYMS[key]) {
+            for (const exp of MARKETPLACE_CONCEPT_SYNONYMS[key] ?? []) {
               expandedSet.add(exp);
             }
           }
         } else if (Math.abs(key.length - tok.length) <= maxDist && editDistance(tok, key) <= maxDist) {
           expandedSet.add(key);
-          for (const exp of MARKETPLACE_CONCEPT_SYNONYMS[key]) {
+          for (const exp of MARKETPLACE_CONCEPT_SYNONYMS[key] ?? []) {
             expandedSet.add(exp);
           }
         }

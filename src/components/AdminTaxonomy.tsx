@@ -104,7 +104,7 @@ export function AdminTaxonomy({ mode = 'product' }: { mode?: Mode }) {
       {tab === 'subcategories' && <SubcategoriesPanel data={data} refresh={refresh} />}
       {tab === 'families' && <FamiliesPanel data={data} refresh={refresh} />}
       {tab === 'attributes' && <AttributesPanel data={data} refresh={refresh} />}
-    {bulkOpen && <BulkImportDialog mode={mode} open={bulkOpen} onClose={() => setBulkOpen(false)} onImportSuccess={refresh} data={raw} />}
+    {bulkOpen && raw && <BulkImportDialog mode={mode} open={bulkOpen} onClose={() => setBulkOpen(false)} onImportSuccess={refresh} data={raw} />}
     </section>
   );
 }

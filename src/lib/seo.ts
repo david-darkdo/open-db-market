@@ -19,7 +19,9 @@ export type SeoInput = {
   title: string;
   description?: string | null;
   /** Path (e.g. `/p/my-slug`) used for canonical + og:url. Omit for non-indexable pages. */
-  path?: string;
+  path?: string | undefined;
+  /** Optional 1-based page number for paginated indexable landing pages (adds ?page=N when page > 1). */
+  page?: number | undefined;
   /** Absolute URL or site-relative path (e.g. `/media/...`). */
   image?: string | null;
   type?: 'website' | 'product' | 'profile' | 'article';
@@ -61,7 +63,8 @@ export function buildSeoHead(input: SeoInput) {
   const title = fullTitle(input.title);
   const description = cleanText(input.description) || `Discover products and services on ${SITE_NAME}.`;
   const image = input.image ? absoluteUrl(input.image) : DEFAULT_SHARE_IMAGE;
-  const url = input.path && !input.noindex ? absoluteUrl(canonicalPath(input.path)) : null;
+  const pageSuffix = input.page && input.page > 1 ? `?page=${Math.floor(input.page)}` : '';
+  const url = input.path && !input.noindex ? `${absoluteUrl(canonicalPath(input.path))}${pageSuffix}` : null;
 
   const meta: Array<Record<string, string>> = [
     { title },

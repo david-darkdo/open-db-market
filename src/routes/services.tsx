@@ -17,7 +17,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ServiceCard } from '@/components/ServiceCard';
 import { getServicesMarketplaceFn, getTaxonomyFn } from '@/lib/public.functions';
-import { pageHead } from '@/lib/seo';
+import { buildSeoHead } from '@/lib/seo';
+import { buildBreadcrumbJsonLd, buildOrganizationJsonLd } from '@/lib/structured-data';
 
 const SERVICES_PAGE_SIZE = 24;
 
@@ -57,17 +58,17 @@ export const Route = createFileRoute('/services')({
   loader: async ({ context, deps }) => {
     const [firstPage, taxonomy] = await Promise.all([
       context.queryClient.ensureQueryData(
-        servicesMarketplaceFirstPageQuery(deps.q, deps.category, deps.subcategory, deps.city)
-      ),
+        servicesMarketplaceFirstPageQuery(deps.q, deps.category, deps.subcategory, deps.city)),
+  
       context.queryClient.ensureQueryData(taxonomyQuery),
     ]);
     return { firstPage, taxonomy };
   },
-  head: () =>
-    pageHead(
-      'Service Providers & Artisans — Zitro Market',
-      'Hire verified tilers, painters, electricians, plumbers, interior designers, solar engineers, and trade professionals across Nigeria on Zitro Market.'
-    ),
+  head: ({ match }) => { const s = match.search; const filtered = Boolean(s.q || s.category || s.subcategory || s.city); const b = buildBreadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Services', path: '/services' }]); return buildSeoHead({ title: 'Service Providers & Artisans — Zitro Market', description: 'Hire verified tilers, painters, electricians, plumbers, interior designers, solar engineers, and trade professionals across Nigeria on Zitro Market.', path: '/services', noindex: filtered, follow: true, jsonLd: filtered ? [] : [buildOrganizationJsonLd(), ...(b ? [b] : [])] }); },
+
+
+
+
   component: ServicesPage,
 });
 
@@ -82,7 +83,7 @@ function ServicesPage() {
   const servicesInfinite = useInfiniteQuery({
     queryKey: ['services-marketplace-infinite', search.q, search.category, search.subcategory, search.city],
     initialPageParam: 1,
-    initialData: loaderData?.firstPage?.items
+    initialData: () => loaderData?.firstPage?.items
       ? {
           pages: [loaderData.firstPage],
           pageParams: [1],
@@ -425,6 +426,18 @@ function ServicesPage() {
       )}
 
       {/* Artisan / Seller Onboarding CTA Banner */}
+      {serviceCategories.length > 0 && (
+        <section aria-label="Service category directory" className="mt-10 border-t pt-6">
+          <h2 className="font-display text-sm font-bold text-foreground">Browse Service Disciplines</h2>
+          <nav aria-label="Service categories" className="mt-3 flex flex-wrap gap-1.5">
+            {serviceCategories.map((c: any) => (
+              <a key={c.slug} href={`/c/${c.slug}`} className="rounded-lg border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-foreground">
+                {c.name}
+              </a>
+            ))}
+          </nav>
+        </section>
+      )}
       <div className="mt-16 rounded-3xl border bg-card p-8 sm:p-10 text-center shadow-xs">
         <Sparkles className="mx-auto size-10 text-primary" />
         <h2 className="mt-3 font-display text-2xl font-bold">

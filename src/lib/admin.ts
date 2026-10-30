@@ -30,6 +30,7 @@ export const ADMIN_NAV = [
   { to: '/admin/users', label: 'Users & Sellers' },
   { to: '/admin/verification', label: 'Verification' },
   { to: '/admin/analytics', label: 'Analytics' },
+  { to: '/admin/seo', label: 'Search Discovery' },
   { to: '/admin/audit', label: 'Activity & Audit' },
   { to: '/admin/settings', label: 'System Settings' },
 ] as const;

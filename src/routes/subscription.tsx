@@ -369,7 +369,7 @@ function SubscriptionPage() {
                 <span className="rounded bg-emerald-500/10 px-2 py-0.5 text-xs font-bold uppercase text-emerald-600 border border-emerald-500/20">
                   Active Subscription
                 </span>
-                <h2 className="font-display text-xl font-extrabold">{activePlan?.name}</h2>
+                <h2 className="font-display text-xl font-extrabold">{activePlan?.['name']}</h2>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 Active since {formatDateSafe(activeSub?.starts_at, 'Account setup')} · Renews / Expires:{' '}
@@ -380,7 +380,7 @@ function SubscriptionPage() {
             </div>
             <div className="text-right">
               <p className="text-lg font-extrabold text-primary">
-                {formatMoney(Number(activePlan?.amount_monthly) || 0, activePlan?.currency_code)}{' '}
+                {formatMoney(Number(activePlan?.['amount_monthly']) || 0, activePlan?.['currency_code'])}{' '}
                 <span className="text-xs font-normal text-muted-foreground">/ month</span>
               </p>
             </div>
@@ -408,7 +408,7 @@ function SubscriptionPage() {
 
           {/* Current Entitlements Grid */}
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {(Array.isArray(activePlan?.plan_entitlements) ? activePlan.plan_entitlements : [])
+            {(Array.isArray(activePlan?.['plan_entitlements']) ? activePlan['plan_entitlements'] : [])
               .filter((e: any) => e?.key !== 'auto_refresh_interval_hours')
               .map((e: any) => (
                 <div key={e?.key || String(Math.random())} className="rounded-lg bg-secondary/50 p-2.5">
@@ -436,7 +436,7 @@ function SubscriptionPage() {
           {(Array.isArray(availablePlans) ? availablePlans : []).map((plan: any) => {
             const isCurrent = Boolean(activePlanId && activePlanId === plan.id);
             const isFree = Number(plan.amount_monthly) === 0;
-            const currentAmount = Number(activePlan?.amount_monthly ?? 0);
+            const currentAmount = Number(activePlan?.['amount_monthly'] ?? 0);
             const currentCapacity = planCapacity(activePlan, sellerMode);
             const candidateCapacity = planCapacity(plan, sellerMode);
             const candidateAmount = Number(plan.amount_monthly ?? 0);
@@ -445,7 +445,7 @@ function SubscriptionPage() {
             // Missing capacity is treated as unconfigured, never as unlimited.
             const canUpgrade = !activeSub && !activePlan
               ? candidateCapacity !== null && candidateCapacity > 0
-              : plan.currency_code === activePlan?.currency_code
+              : plan.currency_code === activePlan?.['currency_code']
                 && candidateCapacity !== null
                 && currentCapacity !== null
                 && candidateCapacity > currentCapacity

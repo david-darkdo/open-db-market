@@ -42,7 +42,7 @@ export function ProductGallery({
       id: originalProduct.id,
       title: originalProduct.title,
       path: primaryPath,
-      price: originalProduct.price,
+      price: originalProduct.price ?? null,
       kind: originalProduct.galleryMedia?.find(m => m.path === primaryPath)?.kind ?? 'image',
     });
   }
@@ -68,7 +68,7 @@ export function ProductGallery({
       id: c.id,
       title: c.title,
       path: c.primaryPath!,
-      price: c.price,
+      price: c.price ?? null,
       slug: c.slug,
       kind: 'image',
     }));

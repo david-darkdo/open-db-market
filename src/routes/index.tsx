@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { useEffect, useMemo, useRef } from 'react';
-import { createFileRoute, stripSearchParams, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, stripSearchParams, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { CategoryCarousel } from '@/components/CategoryCarousel';
 import { buildSeoHead } from '@/lib/seo';
+import { buildOrganizationJsonLd, buildWebSiteJsonLd } from '@/lib/structured-data';
 import { searchListingsFn, getTaxonomyFn, getServicesMarketplaceFn } from '@/lib/public.functions';
 
 type FeedMode = 'product' | 'service';
@@ -101,6 +102,7 @@ export const Route = createFileRoute('/')({
       // until dedicated crawlable category pages exist.
       path: '/',
       noindex: filtered,
+      jsonLd: filtered ? [] : [buildWebSiteJsonLd(), buildOrganizationJsonLd()],
       follow: true,
     });
   },
@@ -119,7 +121,7 @@ function Home() {
     queryKey: ['public-feed-products-infinite', category, sub],
     enabled: mode === 'product',
     initialPageParam: 1,
-    initialData:
+    initialData: () =>
       mode === 'product' && loaderData?.products?.rows
         ? {
             pages: [loaderData.products],
@@ -153,7 +155,7 @@ function Home() {
     queryKey: ['public-feed-services-infinite', category, sub],
     enabled: mode === 'service',
     initialPageParam: 1,
-    initialData:
+    initialData: () =>
       mode === 'service' && loaderData?.services?.items
         ? {
             pages: [loaderData.services],
@@ -419,6 +421,21 @@ function Home() {
           </div>
         )}
       </section>
+      {(productCats.length > 0 || serviceCats.length > 0) && (
+        <section aria-label="Browse marketplace categories" className="mt-10 border-t pt-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-bold text-foreground">Explore Categories</h2>
+            <Link to="/services" className="text-xs font-semibold text-primary hover:underline">Browse Service Providers →</Link>
+          </div>
+          <nav aria-label="Product and service category directory" className="mt-3 flex flex-wrap gap-1.5">
+            {[...productCats, ...serviceCats].map((c) => (
+              <a key={c.slug} href={`/c/${c.slug}`} className="rounded-lg border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-foreground">
+                {c.name}
+              </a>
+            ))}
+          </nav>
+        </section>
+      )}
     </main>
   );
 }

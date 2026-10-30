@@ -26,7 +26,7 @@ export function CategoryCarousel({
 }: {
   items: CategoryBubble[];
   direction: "rtl" | "ltr";
-  selected?: string;
+  selected?: string | undefined;
   makeLink: (slug: string) => LinkSpec;
   allLink: LinkSpec;
   title?: string;

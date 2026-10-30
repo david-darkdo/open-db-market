@@ -144,7 +144,7 @@ export function resolveMediaMime(file: { type?: string; name?: string }): string
   }
 
   if (ext && ext in EXTENSION_TO_IMAGE_MIME) {
-    return EXTENSION_TO_IMAGE_MIME[ext];
+    return EXTENSION_TO_IMAGE_MIME[ext] ?? null;
   }
   if (ext && ['mp4', 'webm', 'mov'].includes(ext)) {
     return ext === 'mov' ? 'video/quicktime' : `video/${ext}`;
@@ -277,7 +277,7 @@ export function validateImageMagicBytes(bytes: Uint8Array): boolean {
   }
 
   // TGA: Byte 1 is colormap (0 or 1), Byte 2 is image type (1, 2, 3, 9, 10, 11)
-  if (bytes.length >= 18 && (bytes[1] === 0 || bytes[1] === 1) && [1, 2, 3, 9, 10, 11].includes(bytes[2])) {
+  if (bytes.length >= 18 && (bytes[1] === 0 || bytes[1] === 1) && [1, 2, 3, 9, 10, 11].includes(bytes[2] ?? -1)) {
     return true;
   }
 

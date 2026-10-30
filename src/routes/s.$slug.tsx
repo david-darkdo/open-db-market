@@ -4,6 +4,7 @@ import { BadgeCheck, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } fr
 import { useState } from 'react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
+import { buildBreadcrumbJsonLd, buildShowroomJsonLd } from '@/lib/structured-data';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { Button } from '@/components/ui/button';
@@ -26,12 +27,30 @@ export const Route = createFileRoute('/s/$slug')({
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Showroom unavailable');
     const isService = loaderData.seller?.mode === 'service';
+    const showroomLd = buildShowroomJsonLd({
+      slug: params.slug,
+      name: loaderData.store.display_name,
+      description: loaderData.store.bio,
+      tagline: loaderData.store.tagline,
+      avatarPath: loaderData.store.avatar?.storage_path,
+      coverPath: loaderData.store.cover?.storage_path,
+      city: loaderData.store.city,
+      state: loaderData.store.state,
+      countryCode: (loaderData.store as any).country_code,
+    });
+    const breadcrumbLd = buildBreadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: loaderData.store.display_name, path: `/s/${params.slug}` },
+    ]);
     return buildSeoHead({
       title: loaderData.store.display_name,
       description: loaderData.store.bio || (isService ? 'Explore this professional service profile on Zitro Market.' : 'Explore this seller showroom on Zitro Market.'),
       path: `/s/${params.slug}`,
       image: publicMediaUrl(loaderData.store.cover?.storage_path ?? loaderData.store.avatar?.storage_path, 'detail'),
       type: 'profile',
+      noindex: !loaderData.subscriptionActive,
+      follow: true,
+      jsonLd: [showroomLd, ...(breadcrumbLd ? [breadcrumbLd] : [])],
     });
   },
   pendingComponent: ShowroomSkeleton,
@@ -123,7 +142,7 @@ function Showroom() {
               {seller.mode === 'product' ? (
                 <Button asChild variant="outline"><Link to={subscriptionActive ? '/create' : '/subscription'}><Plus className="size-4" />{subscriptionActive ? 'Add Product' : 'Choose a Plan'}</Link></Button>
               ) : (
-                <Button asChild variant="outline"><Link to={subscriptionActive ? '/sell' : '/subscription'} search={subscriptionActive ? { new: true } : undefined}><Plus className="size-4" />{subscriptionActive ? 'Add Service' : 'Choose a Plan'}</Link></Button>
+                <Button asChild variant="outline">{subscriptionActive ? <Link to="/sell" search={{ new: true }}><Plus className="size-4" />Add Service</Link> : <Link to="/subscription"><Plus className="size-4" />Choose a Plan</Link>}</Button>
               )}
               <Button asChild variant="outline"><Link to="/sell"><Store className="size-4" />Seller Centre</Link></Button>
               <Button asChild variant="outline"><Link to="/subscription"><CreditCard className="size-4" />Subscription</Link></Button>

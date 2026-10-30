@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { getServiceFn } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
+import { buildBreadcrumbJsonLd, buildServiceJsonLd } from '@/lib/structured-data';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { ListingMediaGallery, type MediaGalleryItem } from '@/components/ListingMediaGallery';
@@ -25,11 +26,37 @@ export const Route = createFileRoute('/service/$slug')({
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Service unavailable');
     const img = (loaderData.media ?? []).find((m: any) => (m.kind ?? 'image') === 'image') as any;
+    const svc = loaderData.service as any;
+    const cat = svc.category as { name?: string; slug?: string } | null;
+    const sub = svc.subcategory as { name?: string; slug?: string } | null;
+    const serviceLd = buildServiceJsonLd({
+      slug: params.slug,
+      title: svc.title,
+      description: svc.description,
+      images: (loaderData.media ?? []).filter((m: any) => (m.kind ?? 'image') === 'image').map((m: any) => m.storage_path),
+      startingPrice: svc.amount,
+      currencyCode: svc.currency_code,
+      categoryName: cat?.name,
+      subcategoryName: sub?.name,
+      providerName: loaderData.store?.display_name,
+      providerSlug: loaderData.store?.slug,
+      city: svc.city,
+      state: svc.state,
+      countryCode: svc.country_code,
+    });
+    const breadcrumbLd = buildBreadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: 'Services', path: '/services' },
+      ...(cat?.name && cat?.slug ? [{ name: cat.name, path: `/c/${cat.slug}` }] : []),
+      ...(cat?.slug && sub?.name && sub?.slug ? [{ name: sub.name, path: `/c/${cat.slug}/${sub.slug}` }] : []),
+      { name: svc.title, path: `/service/${params.slug}` },
+    ]);
     return buildSeoHead({
       title: loaderData.service.title,
       description: loaderData.service.description,
       path: `/service/${params.slug}`,
       image: publicMediaUrl(img?.storage_path, 'detail'),
+      jsonLd: [serviceLd, ...(breadcrumbLd ? [breadcrumbLd] : [])],
     });
   },
   errorComponent: () => (
@@ -108,6 +135,23 @@ function ServiceDetailPage() {
 
         {/* Details Column — Reusing Product Detail Architecture & Spacing */}
         <div>
+          <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <Link to="/" className="hover:text-primary">Home</Link>
+            <span aria-hidden="true">/</span>
+            <Link to="/services" className="hover:text-primary">Services</Link>
+            {(s as any).category?.slug && (
+              <>
+                <span aria-hidden="true">/</span>
+                <a href={`/c/${(s as any).category.slug}`} className="font-medium hover:text-primary">{(s as any).category.name}</a>
+              </>
+            )}
+            {(s as any).category?.slug && (s as any).subcategory?.slug && (
+              <>
+                <span aria-hidden="true">/</span>
+                <a href={`/c/${(s as any).category.slug}/${(s as any).subcategory.slug}`} className="font-medium hover:text-primary">{(s as any).subcategory.name}</a>
+              </>
+            )}
+          </nav>
           <h1 className="font-display text-2xl font-extrabold md:text-3xl">{s.title}</h1>
           <p className="my-4 font-display text-2xl font-extrabold text-primary">
             {priceLabel(s)}

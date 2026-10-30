@@ -498,13 +498,13 @@ function PlansPage() {
               {d.countryCode ? `For sellers in: ${d.countryCode}` : 'Available Globally'}
             </p>
             <p className="mt-2 text-sm text-muted-foreground">{d.description}</p>
-            {d.limits.auto_refresh_interval_hours && (
+            {d.limits['auto_refresh_interval_hours'] && (
               <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-2.5 text-xs">
                 <p className="font-bold text-primary flex items-center gap-1.5">
                   <RefreshCw className="size-3.5" /> Automatic Listing Refresh
                 </p>
                 <p className="mt-0.5 text-foreground font-medium">
-                  Every {d.limits.auto_refresh_interval_hours} hours
+                  Every {d.limits['auto_refresh_interval_hours']} hours
                 </p>
               </div>
             )}

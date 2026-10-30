@@ -181,7 +181,8 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
       let imageCount = existingImages.length;
 
       // Verify that if no images exist, the first file in batch MUST be an image
-      const firstMime = resolveMediaMime(files[0]);
+      const firstFile = files[0];
+      const firstMime = firstFile ? resolveMediaMime(firstFile) : null;
       const firstRt = firstMime ? resourceTypeForMime(firstMime) : null;
       if (imageCount === 0 && firstRt === 'video') {
         throw new Error('A valid product image must be uploaded before adding a video. The first product asset must be an image.');

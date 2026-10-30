@@ -29,7 +29,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       const normalizedQ = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
       const rpcInput: SearchInput = {
         ...data,
-        q: normalizedQ?.raw ? normalizedQ.raw : data?.q,
+        ...(normalizedQ?.raw ? { q: normalizedQ.raw } : data?.q ? { q: data.q } : {}),
       };
       const baseArgs = searchRpcArgs(rpcInput);
       const rpcArgs = {
@@ -780,6 +780,148 @@ export const getServiceFn = createServerFn({ method: "GET" })
       };
     } catch (err) {
       console.error("getServiceFn error:", err);
+      return null;
+    }
+  });
+
+
+export const CATEGORY_LANDING_PAGE_SIZE = 24;
+
+export const getCategoryLandingFn = createServerFn({ method: "GET" })
+  .inputValidator((i: { category: string; sub?: string | undefined; page?: number | undefined; limit?: number | undefined }) => i)
+  .handler(async ({ data }) => {
+    try {
+      const sb = await db();
+      const catSlug = (data.category ?? "").trim();
+      if (!catSlug) return null;
+
+      const { data: catRow, error: catErr } = await sb
+        .from("categories")
+        .select(
+          "id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path),niche:niches(id,name,slug,mode,description)"
+        )
+        .eq("slug", catSlug)
+        .eq("is_active", true)
+        .maybeSingle();
+
+      if (catErr || !catRow) return null;
+
+      const nicheObj = (catRow as any).niche as {
+        id: string;
+        name: string;
+        slug: string;
+        mode: "product" | "service";
+        description: string | null;
+      } | null;
+      const mode: "product" | "service" = nicheObj?.mode === "service" ? "service" : "product";
+
+      const [subsRes, siblingsRes] = await Promise.all([
+        sb
+          .from("subcategories")
+          .select("id,name,slug,category_id")
+          .eq("category_id", catRow.id)
+          .eq("is_active", true)
+          .order("sort_order"),
+        sb
+          .from("categories")
+          .select("id,name,slug,media:media_assets!categories_image_media_id_fkey(storage_path)")
+          .eq("niche_id", catRow.niche_id)
+          .eq("is_active", true)
+          .neq("id", catRow.id)
+          .order("sort_order")
+          .limit(12),
+      ]);
+
+      const subcategories = (subsRes.data ?? []).map((s: any) => ({
+        id: s.id as string,
+        name: s.name as string,
+        slug: s.slug as string,
+        description: (s.description as string | null) ?? null,
+        category_id: s.category_id as string,
+      }));
+
+      let activeSub: (typeof subcategories)[number] | null = null;
+      const subSlug = (data.sub ?? "").trim();
+      if (subSlug) {
+        const foundSub = subcategories.find((s) => s.slug === subSlug);
+        if (!foundSub) return null;
+        activeSub = foundSub;
+      }
+
+      const siblingCategories = (siblingsRes.data ?? []).map((c: any) => ({
+        id: c.id as string,
+        name: c.name as string,
+        slug: c.slug as string,
+        image_path: (c.media?.storage_path as string | null) ?? null,
+      }));
+
+      const page = Math.max(1, Math.floor(data.page ?? 1));
+      const pageSize = Math.max(1, Math.min(data.limit ?? CATEGORY_LANDING_PAGE_SIZE, 48));
+
+      const categoryInfo = {
+        id: catRow.id as string,
+        name: catRow.name as string,
+        slug: catRow.slug as string,
+        description: ((catRow as any).description as string | null) ?? null,
+        image_path: ((catRow as any).media?.storage_path as string | null) ?? null,
+        niche: nicheObj,
+      };
+
+      if (mode === "service") {
+        const svcRes = await getServicesMarketplaceFn({
+          data: {
+            category: categoryInfo.slug,
+            ...(activeSub ? { subcategory: activeSub.slug } : {}),
+            page,
+            limit: pageSize,
+            seed: `cat-svc-${categoryInfo.slug}-${activeSub?.slug ?? "all"}`,
+          },
+        });
+        const total = svcRes.total ?? 0;
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        return {
+          mode,
+          category: categoryInfo,
+          subcategory: activeSub,
+          subcategories,
+          siblingCategories,
+          page,
+          pageSize,
+          total,
+          totalPages,
+          hasMore: svcRes.hasMore,
+          products: [] as any[],
+          services: svcRes.items ?? [],
+        };
+      }
+
+      const prodRes = await searchListingsFn({
+        data: {
+          category: categoryInfo.slug,
+          ...(activeSub ? { subcategory: activeSub.slug } : {}),
+          page,
+          limit: pageSize,
+          seed: `cat-prod-${categoryInfo.slug}-${activeSub?.slug ?? "all"}`,
+        },
+      });
+      const total = prodRes.total ?? 0;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      return {
+        mode,
+        category: categoryInfo,
+        subcategory: activeSub,
+        subcategories,
+        siblingCategories,
+        page,
+        pageSize,
+        total,
+        totalPages,
+        hasMore: prodRes.hasMore,
+        products: prodRes.rows ?? [],
+        services: [] as any[],
+      };
+    } catch (err) {
+      console.error("getCategoryLandingFn error:", err);
       return null;
     }
   });

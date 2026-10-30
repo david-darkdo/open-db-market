@@ -70,10 +70,10 @@ function ProfilePage() {
                 ? `Service Provider · ${seller.store?.display_name ?? 'Profile'}`
                 : 'Buyer Account'}
             </p>
-            {activePlan?.name && (
+            {activePlan?.['name'] && (
               <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
                 {activePlan.icon_key && <PlanIcon iconKey={activePlan.icon_key} className="size-3.5" />}
-                <span>{activePlan.name} Plan</span>
+                <span>{activePlan['name']} Plan</span>
               </div>
             )}
           </div>

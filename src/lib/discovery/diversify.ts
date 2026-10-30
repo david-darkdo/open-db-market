@@ -167,7 +167,7 @@ export function diversifyMarketplaceStream<T>(
       let bestAdjustedScore = -Infinity;
 
       for (let i = 0; i < remaining.length; i++) {
-        const cand = remaining[i];
+        const cand = remaining[i]!;
         const sKey = cand.meta.sellerKey;
         const cKey =
           mode === 'category'
@@ -228,7 +228,7 @@ export function diversifyMarketplaceStream<T>(
       chosenIdx = 0;
     }
 
-    const [selected] = remaining.splice(chosenIdx, 1);
+    const selected = remaining.splice(chosenIdx, 1)[0]!;
     result.push(selected.raw);
     sellerHistory.push(selected.meta.sellerKey);
     categoryHistory.push(
