@@ -1,4 +1,5 @@
 import type { Database } from "@/integrations/supabase/types";
+import { normalizeMarketplaceSearchQuery } from "./discovery";
 
 export type SearchInput = {
   q?: string;
@@ -32,4 +33,44 @@ export function searchRpcArgs(input: SearchInput = {}): Database["public"]["Func
   if (safe.min !== undefined && Number.isFinite(safe.min)) args.p_min = safe.min;
   if (safe.max !== undefined && Number.isFinite(safe.max)) args.p_max = safe.max;
   return args;
+}
+
+/** Normalized RPC arguments builder for discovery search. */
+export function buildSearchListingsRpcArgs(options: {
+  query?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+  page?: number;
+  niche?: string;
+  category?: string;
+  subcategory?: string;
+  state?: string;
+  city?: string;
+  min?: number;
+  max?: number;
+  kind?: "product" | "service";
+}) {
+  const rawQuery = options.query ?? options.q ?? "";
+  const norm = rawQuery ? normalizeMarketplaceSearchQuery(rawQuery) : null;
+  const p_query = norm
+    ? [norm.canonicalDimension, norm.normalized, ...norm.expandedTerms].filter(Boolean).join(" ")
+    : rawQuery;
+  const page = options.page ?? 1;
+  const limit = options.limit ?? 24;
+  const offset = options.offset !== undefined ? options.offset : (Math.max(1, page) - 1) * limit;
+
+  return {
+    p_query,
+    p_niche: options.niche ?? null,
+    p_category: options.category ?? null,
+    p_subcategory: options.subcategory ?? null,
+    p_state: options.state ?? null,
+    p_city: options.city ?? null,
+    p_min: options.min ?? null,
+    p_max: options.max ?? null,
+    p_kind: options.kind ?? "product",
+    p_limit: limit,
+    p_offset: offset,
+  };
 }

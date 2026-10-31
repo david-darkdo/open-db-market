@@ -10,6 +10,25 @@ export interface DiversifiableItem {
   isVerifiedSeller?: boolean;
 }
 
+export interface DiscoveryCandidate {
+  id: string;
+  kind?: 'product' | 'service';
+  seller_id?: string | null;
+  seller_name?: string | null;
+  seller_slug?: string | null;
+  category_id?: string | null;
+  category_name?: string | null;
+  subcategory_id?: string | null;
+  subcategory_name?: string | null;
+  title?: string | null;
+  description?: string | null;
+  created_at?: string | null;
+  last_refreshed_at?: string | null;
+  baseScore?: number | null;
+  qualityScore?: number | null;
+  isVerifiedSeller?: boolean | null;
+}
+
 export interface DiversificationConfig {
   /** Target distinct other sellers before repeating a seller when inventory permits (default: 10) */
   sellerCooldownTarget?: number;
@@ -29,6 +48,8 @@ export interface DiversificationConfig {
   excludeIds?: Iterable<string>;
   /** Whether to preserve strong search relevance ordering more strictly than open-feed round-robin */
   mode?: 'feed' | 'category' | 'search' | 'recommendations';
+  /** Feed context (e.g. 'home_product_feed', 'category_feed') */
+  context?: string;
 }
 
 export interface DiscoveryCursorPayload {

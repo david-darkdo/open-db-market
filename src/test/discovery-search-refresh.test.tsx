@@ -1,4 +1,19 @@
-// @ts-nocheck -- This suite targets discovery helpers not yet implemented (extractContextualDimensions, scoreDiscoveryCandidate, buildSearchListingsRpcArgs); its runtime failures are intentionally left visible.
+import React from 'react';
+import { vi } from 'vitest';
+
+vi.mock('@tanstack/react-router', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, any>>();
+  return {
+    ...actual,
+    Link: React.forwardRef<HTMLAnchorElement, any>(({ children, to, ...props }, ref) => (
+      <a ref={ref} href={typeof to === 'string' ? to : '#'} {...props}>
+        {children}
+      </a>
+    )),
+    useNavigate: () => vi.fn(),
+  };
+});
+
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
 import {

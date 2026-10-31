@@ -182,7 +182,7 @@ function SearchPage() {
     queryKey: ['public-search-products-infinite', search.q, search.category, search.sub, search.state, search.city],
     enabled: search.type === 'all' || search.type === 'products',
     initialPageParam: 1,
-    initialData:
+    initialData: () =>
       (search.type === 'all' || search.type === 'products') && loaderData?.firstProducts?.rows
         ? {
             pages: [loaderData.firstProducts],
@@ -220,7 +220,7 @@ function SearchPage() {
     queryKey: ['public-search-services-infinite', search.q, search.category, search.sub, search.state, search.city],
     enabled: search.type === 'all' || search.type === 'services',
     initialPageParam: 1,
-    initialData:
+    initialData: () =>
       (search.type === 'all' || search.type === 'services') && loaderData?.firstServices?.items
         ? {
             pages: [loaderData.firstServices],
