@@ -22,17 +22,37 @@ import type { DiversifiableItem, DiversificationConfig } from './types';
  */
 export function diversifyMarketplaceStream<T>(
   items: T[],
-  getMeta: (item: T) => DiversifiableItem,
-  config: DiversificationConfig = {}
+  getMetaOrConfig?: ((item: T) => DiversifiableItem) | DiversificationConfig,
+  maybeConfig?: DiversificationConfig
 ): T[] {
   if (!items || items.length === 0) return [];
+
+  const getMeta: (item: T) => DiversifiableItem =
+    typeof getMetaOrConfig === 'function'
+      ? getMetaOrConfig
+      : (item: any) => ({
+          id: String(item.id ?? item.listing_id),
+          sellerKey: String(item.seller_id ?? item.sellerKey ?? item.seller_slug ?? 'unknown-seller'),
+          categoryKey: String(item.category_id ?? item.categoryKey ?? 'uncategorized'),
+          subcategoryKey: item.subcategory_id ?? item.subcategoryKey ?? null,
+          baseScore: item.baseScore ?? item.score,
+          qualityScore: item.qualityScore ?? item.quality_score,
+          freshnessTimestamp: item.last_refreshed_at ?? item.freshnessTimestamp ?? item.published_at ?? item.created_at,
+          publishedAt: item.published_at ?? item.created_at,
+          isVerifiedSeller: item.isVerifiedSeller ?? item.seller_verified,
+        });
+
+  const config: DiversificationConfig =
+    typeof getMetaOrConfig === 'object' && getMetaOrConfig !== null && !maybeConfig
+      ? getMetaOrConfig
+      : (maybeConfig ?? {});
 
   const sellerCooldownTarget = config.sellerCooldownTarget ?? 10;
   const maxPerSellerInShortWindow = config.maxPerSellerInShortWindow ?? 2;
   const categoryCooldownTarget = config.categoryCooldownTarget ?? 6;
   const maxPerCategoryInWindow = config.maxPerCategoryInWindow ?? 2;
   const seed = config.seed ?? 'zitro-feed';
-  const mode = config.mode ?? 'feed';
+  const mode = config.mode ?? (config.context === 'category_feed' ? 'category' : 'feed');
   const isSearch = mode === 'search';
 
   const excluded = new Set<string>(config.excludeIds ?? []);
@@ -81,6 +101,16 @@ export function diversifyMarketplaceStream<T>(
   const remaining = [...pool];
   const result: T[] = [];
 
+  function getDistinctInterveningSellers(sellerKey: string): number {
+    const lastIdx = sellerHistory.lastIndexOf(sellerKey);
+    if (lastIdx === -1) return Infinity;
+    const distinct = new Set<string>();
+    for (let i = lastIdx + 1; i < sellerHistory.length; i++) {
+      distinct.add(sellerHistory[i]);
+    }
+    return distinct.size;
+  }
+
   while (remaining.length > 0) {
     // Count distinct remaining sellers and categories/subcategories right now
     const activeSellers = new Set<string>();
@@ -98,119 +128,105 @@ export function diversifyMarketplaceStream<T>(
     const distinctSellersCount = activeSellers.size;
     const distinctCategoriesCount = activeCategories.size;
 
-    // Effective cooldown targets scale dynamically with available distinct sellers/categories
-    const effectiveSellerCooldown = Math.min(
+    const lastSeller = sellerHistory.length > 0 ? sellerHistory[sellerHistory.length - 1] : null;
+    const lastCategory = categoryHistory.length > 0 ? categoryHistory[categoryHistory.length - 1] : null;
+
+    const targetSellerGap = Math.min(
       sellerCooldownTarget,
       Math.max(0, distinctSellersCount - 1)
     );
-    const effectiveCatCooldown = Math.min(
-      categoryCooldownTarget,
-      Math.max(0, distinctCategoriesCount - 1)
+    const maxSellerAllowedIn8 = Math.max(
+      maxPerSellerInShortWindow,
+      Math.ceil(8 / Math.max(1, distinctSellersCount))
+    );
+    const maxCatAllowedIn8 = Math.max(
+      maxPerCategoryInWindow,
+      Math.ceil(8 / Math.max(1, distinctCategoriesCount))
     );
 
-    // Progressive relaxation passes:
-    // Pass 0: Strict seller cooldown (effectiveSellerCooldown) + strict category round-robin (effectiveCatCooldown)
-    // Pass 1: Moderate seller cooldown (min(5, distinctSellers - 1)) + rolling category cap (maxPerCategoryInWindow in last 8)
-    // Pass 2: No consecutive seller + maxPerSellerInShortWindow in last 8 + no consecutive category
-    // Pass 3: No consecutive seller (when distinctSellersCount > 1) + category diversity preferred
-    // Pass 4: Fallback to highest scoring remaining item (only reached when a single seller/category remains)
+    const window8Sellers = sellerHistory.slice(-8);
+    const window8Categories = categoryHistory.slice(-8);
+
+    // Build hierarchical filter predicates from strictest to relaxed
+    type Predicate = (cand: { meta: DiversifiableItem }) => boolean;
+    const candidatePredicates: Predicate[] = [];
+
+    // Pass 1: Strictest - seller gap >= target, seller window ok, cat gap ok, cat window ok
+    candidatePredicates.push((cand) => {
+      const sKey = cand.meta.sellerKey;
+      const cKey =
+        mode === 'category'
+          ? cand.meta.subcategoryKey || cand.meta.categoryKey
+          : cand.meta.categoryKey;
+
+      if (distinctSellersCount > 1 && sKey === lastSeller) return false;
+      if (getDistinctInterveningSellers(sKey) < targetSellerGap) return false;
+      if (window8Sellers.filter((s) => s === sKey).length >= maxSellerAllowedIn8) return false;
+
+      if (distinctCategoriesCount > 1 && cKey === lastCategory) return false;
+      if (window8Categories.filter((c) => c === cKey).length >= maxCatAllowedIn8) return false;
+      return true;
+    });
+
+    // Pass 2: Keep full seller cooldown, relax category constraints
+    candidatePredicates.push((cand) => {
+      const sKey = cand.meta.sellerKey;
+      if (distinctSellersCount > 1 && sKey === lastSeller) return false;
+      if (getDistinctInterveningSellers(sKey) < targetSellerGap) return false;
+      if (window8Sellers.filter((s) => s === sKey).length >= maxSellerAllowedIn8) return false;
+      return true;
+    });
+
+    // Pass 3: Progressively relax seller cooldown, but NEVER pick last seller if distinctSellersCount > 1
+    for (let gap = targetSellerGap - 1; gap >= 1; gap--) {
+      const g = gap;
+      candidatePredicates.push((cand) => {
+        const sKey = cand.meta.sellerKey;
+        if (distinctSellersCount > 1 && sKey === lastSeller) return false;
+        if (getDistinctInterveningSellers(sKey) < g) return false;
+        if (window8Sellers.filter((s) => s === sKey).length >= maxSellerAllowedIn8) return false;
+        return true;
+      });
+    }
+
+    // Pass 4: Any item from a different seller
+    if (distinctSellersCount > 1) {
+      candidatePredicates.push((cand) => cand.meta.sellerKey !== lastSeller);
+    }
+
+    // Pass 5: Fallback if only 1 seller or all else failed
+    candidatePredicates.push(() => true);
+
     let chosenIdx = -1;
 
-    const passes: Array<{
-      sellerGap: number;
-      sellerWindowMax: number;
-      catGap: number;
-      catWindowMax: number;
-    }> = [
-      {
-        sellerGap: effectiveSellerCooldown,
-        sellerWindowMax: 1,
-        catGap: effectiveCatCooldown,
-        catWindowMax: 1,
-      },
-      {
-        sellerGap: Math.min(5, effectiveSellerCooldown),
-        sellerWindowMax: maxPerSellerInShortWindow,
-        catGap: Math.min(3, effectiveCatCooldown),
-        catWindowMax: maxPerCategoryInWindow,
-      },
-      {
-        sellerGap: Math.min(2, effectiveSellerCooldown),
-        sellerWindowMax: maxPerSellerInShortWindow,
-        catGap: Math.min(1, effectiveCatCooldown),
-        catWindowMax: maxPerCategoryInWindow,
-      },
-      {
-        sellerGap: distinctSellersCount > 1 ? 1 : 0,
-        sellerWindowMax: distinctSellersCount > 1 ? maxPerSellerInShortWindow + 1 : 999,
-        catGap: 0,
-        catWindowMax: 999,
-      },
-      {
-        sellerGap: 0,
-        sellerWindowMax: 999,
-        catGap: 0,
-        catWindowMax: 999,
-      },
-    ];
-
-    for (const pass of passes) {
-      const recentSellersForGap =
-        pass.sellerGap > 0 ? sellerHistory.slice(-pass.sellerGap) : [];
-      const recentSellersWindow8 = sellerHistory.slice(-8);
-
-      const recentCatsForGap =
-        pass.catGap > 0 ? categoryHistory.slice(-pass.catGap) : [];
-      const recentCatsWindow8 = categoryHistory.slice(-8);
-
+    for (const predicate of candidatePredicates) {
       let bestCandidateIdx = -1;
       let bestAdjustedScore = -Infinity;
 
       for (let i = 0; i < remaining.length; i++) {
         const cand = remaining[i];
+        if (!predicate(cand)) continue;
+
         const sKey = cand.meta.sellerKey;
         const cKey =
           mode === 'category'
             ? cand.meta.subcategoryKey || cand.meta.categoryKey
             : cand.meta.categoryKey;
 
-        // Check seller gap constraint
-        if (pass.sellerGap > 0 && recentSellersForGap.includes(sKey)) {
-          continue;
-        }
-
-        // Check seller rolling window constraint
-        if (pass.sellerWindowMax < 999) {
-          const sellerCountIn8 = recentSellersWindow8.filter((s) => s === sKey).length;
-          if (sellerCountIn8 >= pass.sellerWindowMax) {
-            continue;
-          }
-        }
-
-        // Check category gap constraint
-        if (pass.catGap > 0 && recentCatsForGap.includes(cKey)) {
-          continue;
-        }
-
-        // Check category rolling window constraint
-        if (pass.catWindowMax < 999 && distinctCategoriesCount > 1) {
-          const catCountIn8 = recentCatsWindow8.filter((c) => c === cKey).length;
-          if (catCountIn8 >= pass.catWindowMax) {
-            continue;
-          }
-        }
-
         // Calculate dynamic novelty bonus to reward unseen/under-represented sellers and categories
         const totalSellerAppearances = sellerHistory.filter((s) => s === sKey).length;
         const totalCategoryAppearances = categoryHistory.filter((c) => c === cKey).length;
 
-        const sellerNoveltyBonus = totalSellerAppearances === 0 ? 6.0 : Math.max(0, 3.0 - totalSellerAppearances * 0.75);
+        const sellerNoveltyBonus =
+          totalSellerAppearances === 0 ? 6.0 : Math.max(0, 3.0 - totalSellerAppearances * 0.75);
         const categoryNoveltyBonus =
           totalCategoryAppearances === 0 ? 8.0 : Math.max(0, 4.0 - totalCategoryAppearances * 0.85);
 
         const adjustedScore =
           cand.score +
-          (isSearch ? sellerNoveltyBonus * 0.6 + categoryNoveltyBonus * 0.5 : sellerNoveltyBonus + categoryNoveltyBonus);
+          (isSearch
+            ? sellerNoveltyBonus * 0.6 + categoryNoveltyBonus * 0.5
+            : sellerNoveltyBonus + categoryNoveltyBonus);
 
         if (adjustedScore > bestAdjustedScore) {
           bestAdjustedScore = adjustedScore;

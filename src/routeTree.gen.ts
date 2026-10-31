@@ -15,6 +15,7 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CartRouteImport } from './routes/cart'
 import { Route as CreateRouteImport } from './routes/create'
+import { Route as IndexnowDottxtRouteImport } from './routes/indexnow[.]txt'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SearchRouteImport } from './routes/search'
@@ -30,6 +31,7 @@ import { Route as AdminPaymentsRouteImport } from './routes/admin.payments'
 import { Route as AdminPlansRouteImport } from './routes/admin.plans'
 import { Route as AdminProductArchitectureRouteImport } from './routes/admin.product-architecture'
 import { Route as AdminProductListingsRouteImport } from './routes/admin.product-listings'
+import { Route as AdminSeoRouteImport } from './routes/admin.seo'
 import { Route as AdminServiceArchitectureRouteImport } from './routes/admin.service-architecture'
 import { Route as AdminServiceListingsRouteImport } from './routes/admin.service-listings'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
@@ -40,7 +42,11 @@ import { Route as MediaSplatRouteImport } from './routes/media.$'
 import { Route as PSlugRouteImport } from './routes/p.$slug'
 import { Route as SSlugRouteImport } from './routes/s.$slug'
 import { Route as ServiceSlugRouteImport } from './routes/service.$slug'
+import { Route as SitemapsNameRouteImport } from './routes/sitemaps.$name'
 import { Route as AuthenticatedSellIndexRouteImport } from './routes/_authenticated/sell.index'
+import { Route as ApiCronSeoDispatchRouteImport } from './routes/api.cron.seo-dispatch'
+import { Route as CCategoryIndexRouteImport } from './routes/c.$category.index'
+import { Route as CCategorySubRouteImport } from './routes/c.$category.$sub'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -69,6 +75,11 @@ const CartRoute = CartRouteImport.update({
 const CreateRoute = CreateRouteImport.update({
   id: '/create',
   path: '/create',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IndexnowDottxtRoute = IndexnowDottxtRouteImport.update({
+  id: '/indexnow.txt',
+  path: '/indexnow.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfileRoute = ProfileRouteImport.update({
@@ -147,6 +158,11 @@ const AdminProductListingsRoute = AdminProductListingsRouteImport.update({
   path: '/product-listings',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminSeoRoute = AdminSeoRouteImport.update({
+  id: '/seo',
+  path: '/seo',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminServiceArchitectureRoute =
   AdminServiceArchitectureRouteImport.update({
     id: '/service-architecture',
@@ -198,10 +214,30 @@ const ServiceSlugRoute = ServiceSlugRouteImport.update({
   path: '/service/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SitemapsNameRoute = SitemapsNameRouteImport.update({
+  id: '/sitemaps/$name',
+  path: '/sitemaps/$name',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedSellIndexRoute = AuthenticatedSellIndexRouteImport.update({
   id: '/sell/',
   path: '/sell/',
   getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const ApiCronSeoDispatchRoute = ApiCronSeoDispatchRouteImport.update({
+  id: '/api/cron/seo-dispatch',
+  path: '/api/cron/seo-dispatch',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CCategoryIndexRoute = CCategoryIndexRouteImport.update({
+  id: '/c/$category/',
+  path: '/c/$category/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CCategorySubRoute = CCategorySubRouteImport.update({
+  id: '/c/$category/$sub',
+  path: '/c/$category/$sub',
+  getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -210,6 +246,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRouteWithChildren
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
+  '/indexnow.txt': typeof IndexnowDottxtRoute
   '/profile': typeof ProfileRoute
   '/saved': typeof SavedRoute
   '/search': typeof SearchRoute
@@ -224,6 +261,7 @@ export interface FileRoutesByFullPath {
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
   '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/seo': typeof AdminSeoRoute
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
   '/admin/service-listings': typeof AdminServiceListingsRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -234,14 +272,19 @@ export interface FileRoutesByFullPath {
   '/p/$slug': typeof PSlugRoute
   '/s/$slug': typeof SSlugRoute
   '/service/$slug': typeof ServiceSlugRoute
+  '/sitemaps/$name': typeof SitemapsNameRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
+  '/c/$category/$sub': typeof CCategorySubRoute
   '/sell/': typeof AuthenticatedSellIndexRoute
+  '/c/$category/': typeof CCategoryIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRouteWithChildren
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
+  '/indexnow.txt': typeof IndexnowDottxtRoute
   '/profile': typeof ProfileRoute
   '/saved': typeof SavedRoute
   '/search': typeof SearchRoute
@@ -256,6 +299,7 @@ export interface FileRoutesByTo {
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
   '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/seo': typeof AdminSeoRoute
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
   '/admin/service-listings': typeof AdminServiceListingsRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -266,8 +310,12 @@ export interface FileRoutesByTo {
   '/p/$slug': typeof PSlugRoute
   '/s/$slug': typeof SSlugRoute
   '/service/$slug': typeof ServiceSlugRoute
+  '/sitemaps/$name': typeof SitemapsNameRoute
   '/admin': typeof AdminIndexRoute
+  '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
+  '/c/$category/$sub': typeof CCategorySubRoute
   '/sell': typeof AuthenticatedSellIndexRoute
+  '/c/$category': typeof CCategoryIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -277,6 +325,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRouteWithChildren
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
+  '/indexnow.txt': typeof IndexnowDottxtRoute
   '/profile': typeof ProfileRoute
   '/saved': typeof SavedRoute
   '/search': typeof SearchRoute
@@ -291,6 +340,7 @@ export interface FileRoutesById {
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
   '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/seo': typeof AdminSeoRoute
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
   '/admin/service-listings': typeof AdminServiceListingsRoute
   '/admin/settings': typeof AdminSettingsRoute
@@ -301,8 +351,12 @@ export interface FileRoutesById {
   '/p/$slug': typeof PSlugRoute
   '/s/$slug': typeof SSlugRoute
   '/service/$slug': typeof ServiceSlugRoute
+  '/sitemaps/$name': typeof SitemapsNameRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
+  '/c/$category/$sub': typeof CCategorySubRoute
   '/_authenticated/sell/': typeof AuthenticatedSellIndexRoute
+  '/c/$category/': typeof CCategoryIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -312,6 +366,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/cart'
     | '/create'
+    | '/indexnow.txt'
     | '/profile'
     | '/saved'
     | '/search'
@@ -326,6 +381,7 @@ export interface FileRouteTypes {
     | '/admin/plans'
     | '/admin/product-architecture'
     | '/admin/product-listings'
+    | '/admin/seo'
     | '/admin/service-architecture'
     | '/admin/service-listings'
     | '/admin/settings'
@@ -336,14 +392,19 @@ export interface FileRouteTypes {
     | '/p/$slug'
     | '/s/$slug'
     | '/service/$slug'
+    | '/sitemaps/$name'
     | '/admin/'
+    | '/api/cron/seo-dispatch'
+    | '/c/$category/$sub'
     | '/sell/'
+    | '/c/$category/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/auth'
     | '/cart'
     | '/create'
+    | '/indexnow.txt'
     | '/profile'
     | '/saved'
     | '/search'
@@ -358,6 +419,7 @@ export interface FileRouteTypes {
     | '/admin/plans'
     | '/admin/product-architecture'
     | '/admin/product-listings'
+    | '/admin/seo'
     | '/admin/service-architecture'
     | '/admin/service-listings'
     | '/admin/settings'
@@ -368,8 +430,12 @@ export interface FileRouteTypes {
     | '/p/$slug'
     | '/s/$slug'
     | '/service/$slug'
+    | '/sitemaps/$name'
     | '/admin'
+    | '/api/cron/seo-dispatch'
+    | '/c/$category/$sub'
     | '/sell'
+    | '/c/$category'
   id:
     | '__root__'
     | '/'
@@ -378,6 +444,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/cart'
     | '/create'
+    | '/indexnow.txt'
     | '/profile'
     | '/saved'
     | '/search'
@@ -392,6 +459,7 @@ export interface FileRouteTypes {
     | '/admin/plans'
     | '/admin/product-architecture'
     | '/admin/product-listings'
+    | '/admin/seo'
     | '/admin/service-architecture'
     | '/admin/service-listings'
     | '/admin/settings'
@@ -402,8 +470,12 @@ export interface FileRouteTypes {
     | '/p/$slug'
     | '/s/$slug'
     | '/service/$slug'
+    | '/sitemaps/$name'
     | '/admin/'
+    | '/api/cron/seo-dispatch'
+    | '/c/$category/$sub'
     | '/_authenticated/sell/'
+    | '/c/$category/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -413,6 +485,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRouteWithChildren
   CartRoute: typeof CartRoute
   CreateRoute: typeof CreateRoute
+  IndexnowDottxtRoute: typeof IndexnowDottxtRoute
   ProfileRoute: typeof ProfileRoute
   SavedRoute: typeof SavedRoute
   SearchRoute: typeof SearchRoute
@@ -424,6 +497,10 @@ export interface RootRouteChildren {
   PSlugRoute: typeof PSlugRoute
   SSlugRoute: typeof SSlugRoute
   ServiceSlugRoute: typeof ServiceSlugRoute
+  SitemapsNameRoute: typeof SitemapsNameRoute
+  ApiCronSeoDispatchRoute: typeof ApiCronSeoDispatchRoute
+  CCategorySubRoute: typeof CCategorySubRoute
+  CCategoryIndexRoute: typeof CCategoryIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -468,6 +545,13 @@ declare module '@tanstack/react-router' {
       path: '/create'
       fullPath: '/create'
       preLoaderRoute: typeof CreateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/indexnow.txt': {
+      id: '/indexnow.txt'
+      path: '/indexnow.txt'
+      fullPath: '/indexnow.txt'
+      preLoaderRoute: typeof IndexnowDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/profile': {
@@ -575,6 +659,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminProductListingsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/seo': {
+      id: '/admin/seo'
+      path: '/seo'
+      fullPath: '/admin/seo'
+      preLoaderRoute: typeof AdminSeoRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/service-architecture': {
       id: '/admin/service-architecture'
       path: '/service-architecture'
@@ -645,12 +736,40 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ServiceSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sitemaps/$name': {
+      id: '/sitemaps/$name'
+      path: '/sitemaps/$name'
+      fullPath: '/sitemaps/$name'
+      preLoaderRoute: typeof SitemapsNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/sell/': {
       id: '/_authenticated/sell/'
       path: '/sell'
       fullPath: '/sell/'
       preLoaderRoute: typeof AuthenticatedSellIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/cron/seo-dispatch': {
+      id: '/api/cron/seo-dispatch'
+      path: '/api/cron/seo-dispatch'
+      fullPath: '/api/cron/seo-dispatch'
+      preLoaderRoute: typeof ApiCronSeoDispatchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/c/$category/': {
+      id: '/c/$category/'
+      path: '/c/$category'
+      fullPath: '/c/$category/'
+      preLoaderRoute: typeof CCategoryIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/c/$category/$sub': {
+      id: '/c/$category/$sub'
+      path: '/c/$category/$sub'
+      fullPath: '/c/$category/$sub'
+      preLoaderRoute: typeof CCategorySubRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -674,6 +793,7 @@ interface AdminRouteChildren {
   AdminPlansRoute: typeof AdminPlansRoute
   AdminProductArchitectureRoute: typeof AdminProductArchitectureRoute
   AdminProductListingsRoute: typeof AdminProductListingsRoute
+  AdminSeoRoute: typeof AdminSeoRoute
   AdminServiceArchitectureRoute: typeof AdminServiceArchitectureRoute
   AdminServiceListingsRoute: typeof AdminServiceListingsRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
@@ -690,6 +810,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminPlansRoute: AdminPlansRoute,
   AdminProductArchitectureRoute: AdminProductArchitectureRoute,
   AdminProductListingsRoute: AdminProductListingsRoute,
+  AdminSeoRoute: AdminSeoRoute,
   AdminServiceArchitectureRoute: AdminServiceArchitectureRoute,
   AdminServiceListingsRoute: AdminServiceListingsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
@@ -717,6 +838,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRouteWithChildren,
   CartRoute: CartRoute,
   CreateRoute: CreateRoute,
+  IndexnowDottxtRoute: IndexnowDottxtRoute,
   ProfileRoute: ProfileRoute,
   SavedRoute: SavedRoute,
   SearchRoute: SearchRoute,
@@ -728,6 +850,10 @@ const rootRouteChildren: RootRouteChildren = {
   PSlugRoute: PSlugRoute,
   SSlugRoute: SSlugRoute,
   ServiceSlugRoute: ServiceSlugRoute,
+  SitemapsNameRoute: SitemapsNameRoute,
+  ApiCronSeoDispatchRoute: ApiCronSeoDispatchRoute,
+  CCategorySubRoute: CCategorySubRoute,
+  CCategoryIndexRoute: CCategoryIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,4 +1,5 @@
-import type { DiversifiableItem } from './types';
+import type { DiscoveryCandidate, DiversifiableItem, NormalizedSearchQuery } from './types';
+import { normalizeMarketplaceSearchQuery } from './query-normalizer';
 
 /**
  * Deterministic string hash in [0, 1) using FNV-1a 32-bit algorithm.
@@ -54,4 +55,62 @@ export function computeCandidateDiscoveryScore(
 
   // In feed/browse mode, freshness + quality + deterministic session exploration create a lively, balanced feed
   return baseScore * 0.6 + qualityBonus + freshnessBonus * 1.35 + verifiedBonus + explorationJitter;
+}
+
+/**
+ * Score a candidate's relevance against a search query across Seller, Category, Subcategory,
+ * Title, Description, and Dimensions.
+ */
+export function scoreDiscoveryCandidate(
+  candidate: DiscoveryCandidate,
+  query: NormalizedSearchQuery | string
+): number {
+  const normQuery = typeof query === 'string' ? normalizeMarketplaceSearchQuery(query) : query;
+  if (!normQuery) return 0;
+
+  const targetTokens = new Set([
+    ...normQuery.tokens,
+    ...normQuery.expandedTerms.map((t) => t.toLowerCase()),
+    ...normQuery.dimensions,
+  ]);
+
+  let score = 0;
+
+  // 1. Exact or partial match in seller name / slug
+  const sName = (candidate.seller_name || '').toLowerCase();
+  const sSlug = (candidate.seller_slug || '').toLowerCase();
+  for (const token of targetTokens) {
+    if (sName.includes(token) || sSlug.includes(token)) {
+      score += 100;
+    }
+  }
+
+  // 2. Exact or partial match in category / subcategory
+  const cName = (candidate.category_name || '').toLowerCase();
+  const subName = (candidate.subcategory_name || '').toLowerCase();
+  for (const token of targetTokens) {
+    if (cName.includes(token)) score += 50;
+    if (subName.includes(token)) score += 60;
+  }
+
+  // 3. Match in title
+  const title = (candidate.title || '').toLowerCase();
+  for (const token of targetTokens) {
+    if (title.includes(token)) score += 30;
+  }
+
+  // 4. Match in description
+  const desc = (candidate.description || '').toLowerCase();
+  for (const token of targetTokens) {
+    if (desc.includes(token)) score += 10;
+  }
+
+  // 5. Match in dimensions
+  for (const dim of normQuery.dimensions) {
+    if (title.includes(dim) || desc.includes(dim)) {
+      score += 40;
+    }
+  }
+
+  return score;
 }

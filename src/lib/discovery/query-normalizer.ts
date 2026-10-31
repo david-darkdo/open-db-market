@@ -16,7 +16,8 @@ export const MARKETPLACE_CONCEPT_SYNONYMS: Record<string, string[]> = {
   basin: ['wash hand basin', 'washbasin', 'wash basin', 'countertop basin', 'pedestal basin', 'vanity basin', 'sink'],
   basins: ['basin', 'wash hand basin', 'washbasin', 'wash basin', 'countertop basin', 'pedestal basin'],
   washbasin: ['wash basin', 'wash hand basin', 'basin', 'countertop basin', 'pedestal basin', 'vanity'],
-  'wash hand basin': ['washbasin', 'wash basin', 'basin', 'countertop basin', 'pedestal basin', 'vanity basin'],
+  'wash hand basin': ['wash basin', 'hand basin', 'bathroom sink', 'ceramic basin', 'washbasin', 'basin', 'countertop basin', 'pedestal basin', 'vanity basin'],
+  'wash basin': ['wash hand basin', 'washbasin', 'hand basin', 'bathroom sink', 'ceramic basin', 'basin'],
   vanity: ['vanity basin', 'cabinet basin', 'wash basin', 'bathroom cabinet', 'countertop basin'],
   pedestal: ['pedestal basin', 'wash hand basin', 'wash basin', 'standing basin'],
   sink: ['kitchen sink', 'wash basin', 'workstation sink', 'nano sink', 'double bowl', 'single bowl'],
@@ -36,6 +37,7 @@ export const MARKETPLACE_CONCEPT_SYNONYMS: Record<string, string[]> = {
   doors: ['door', 'security door', 'pivot door', 'wooden door', 'flush door', 'steel door', 'armored door', 'turkey door'],
   'turkey door': ['security door', 'armored door', 'steel door', 'pivot door', 'luxury door', 'entrance door'],
   'turkish door': ['security door', 'turkey door', 'armored door', 'steel door', 'pivot door'],
+  'turkish security door': ['security door', 'turkey door', 'armored door', 'steel door', 'pivot door', 'entrance door', 'doors'],
   'security door': ['armored door', 'steel door', 'turkey door', 'pivot door', 'entrance door', 'doors'],
   'armored door': ['security door', 'steel door', 'turkey door', 'pivot door', 'doors'],
   'pivot door': ['security door', 'entrance door', 'luxury door', 'turkey door', 'armored door'],
@@ -115,6 +117,17 @@ const STOP_WORDS = new Set([
   'on',
 ]);
 
+const TYPO_REPLACEMENTS: Record<string, string> = {
+  porcelian: 'porcelain',
+  vitrifed: 'vitrified',
+  marbel: 'marble',
+  dor: 'door',
+  dors: 'doors',
+  watr: 'water',
+  wter: 'water',
+  clost: 'closet',
+};
+
 /**
  * Compute bounded Levenshtein edit distance between two short tokens for typo tolerance.
  */
@@ -144,8 +157,8 @@ export function editDistance(a: string, b: string): number {
  * Contextual Measurement & Dimension Parser.
  * Recognizes dimension expressions such as:
  * - "60 x 120", "60x120", "60 by 120", "60*120", "60-120", "60×120", "60x120cm", "600x600mm"
- * - Shorthand trade sizes like "2 by 2" / "2x2" when paired with tile context
- * Does NOT corrupt non-measurement phrases like "phase 2" or "3 bedroom".
+ * - Shorthand trade sizes like "2 by 2" / "2x2", "2ft by 4ft"
+ * Does NOT corrupt non-measurement phrases like "2 doors by Solidas" or "phase 2".
  */
 export function parseContextualMeasurements(input: string): {
   dimensions: string[];
@@ -160,10 +173,15 @@ export function parseContextualMeasurements(input: string): {
   let canonicalDimension: string | null = null;
   let normalizedText = input;
 
-  // Match explicit 2D measurements: e.g., 60 x 120, 60 by 120, 60*120, 60-120 (when >= 10), 600x1200mm
-  const dimRegex = /\b(\d{1,4})\s*(?:x|by|\*|×|-)\s*(\d{1,4})\s*(cm|mm|m|in|inch|ft)?\b/gi;
+  // Match explicit 2D measurements: e.g., 60 x 120, 60 by 120, 60*120, 60-120 (when >= 10), 600x1200mm, 2ft by 4ft
+  const dimRegex = /\b(\d{1,4})\s*(?:ft|cm|mm|m|in|inch)?\s*(?:x|by|\*|×|-)\s*(\d{1,4})\s*(cm|mm|m|in|inch|ft)?\b/gi;
 
   normalizedText = normalizedText.replace(dimRegex, (fullMatch, rawD1: string, rawD2: string, rawUnit?: string) => {
+    // Avoid non-measurement phrasing like "2 doors by Solidas"
+    if (/\b(?:door|doors|seller|store|item|phase|room|bedroom)\b/i.test(fullMatch)) {
+      return fullMatch;
+    }
+
     const d1 = parseInt(rawD1, 10);
     const d2 = parseInt(rawD2, 10);
     const unit = (rawUnit || '').toLowerCase();
@@ -181,6 +199,16 @@ export function parseContextualMeasurements(input: string): {
       dimensionsSet.add('60 x 60 cm');
       dimensionsSet.add('600x600');
       return '60x60 60 x 60 cm';
+    }
+
+    // Handle "2 by 4" / "2ft by 4ft" trade shorthand for 60x120cm tiles
+    if (((d1 === 2 && d2 === 4) || (d1 === 4 && d2 === 2)) && (!unit || unit === 'ft' || fullMatch.includes('ft'))) {
+      const canonical = '60x120';
+      if (!canonicalDimension) canonicalDimension = canonical;
+      dimensionsSet.add('60x120');
+      dimensionsSet.add('60 x 120 cm');
+      dimensionsSet.add('600x1200');
+      return '60x120 60 x 120 cm';
     }
 
     if (d1 <= 0 || d2 <= 0) return fullMatch;
@@ -237,6 +265,10 @@ export function parseContextualMeasurements(input: string): {
   };
 }
 
+export function extractContextualDimensions(input: string): string[] {
+  return parseContextualMeasurements(input).dimensions;
+}
+
 /**
  * Normalize singular/plural forms for common English marketplace nouns without over-stemming.
  */
@@ -279,12 +311,20 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
   }
 
   // Stage A: Unicode NFKD accent removal + lowercase + whitespace collapse
-  const unicodeClean = raw
+  let unicodeClean = raw
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim();
+
+  // Apply explicit typo corrections directly to normalized string
+  for (const [typo, correct] of Object.entries(TYPO_REPLACEMENTS)) {
+    const typoRegex = new RegExp(`\\b${typo}\\b`, 'gi');
+    if (typoRegex.test(unicodeClean)) {
+      unicodeClean = unicodeClean.replace(typoRegex, correct);
+    }
+  }
 
   // Stage B: Contextual Measurement & Dimension Parser
   const { dimensions, canonicalDimension, normalizedText } = parseContextualMeasurements(unicodeClean);
@@ -350,7 +390,6 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
       const maxDist = tok.length >= 7 ? 2 : 1;
       for (const key of conceptKeys) {
         if (key.includes(' ')) {
-          // Compare against individual words of multi-word concept keys (e.g. "watr" -> "water" in "water closet")
           const keyWords = key.split(' ');
           if (keyWords.some((kw) => kw.length >= 4 && editDistance(tok, kw) <= 1)) {
             expandedSet.add(key);

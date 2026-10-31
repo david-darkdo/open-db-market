@@ -3,11 +3,13 @@ Allow: /
 Disallow: /sell
 Disallow: /cart
 Disallow: /auth
+Disallow: /auth/callback
 Disallow: /admin
 Disallow: /profile
 Disallow: /saved
 Disallow: /settings
 Disallow: /subscription
 Disallow: /create
+Disallow: /media/
 
 Sitemap: https://zitromarket.com/sitemap.xml
