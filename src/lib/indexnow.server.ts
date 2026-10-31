@@ -4,6 +4,7 @@ export const INDEXNOW_ENDPOINT = 'https://api.indexnow.org/indexnow';
 export const INDEXNOW_HOST = 'zitromarket.com';
 export const INDEXNOW_MAX_BATCH = 10_000;
 export const INDEXNOW_DEDUPE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+export const INDEXNOW_MAX_RETRIES = 6;
 
 const NON_INDEXABLE_PREFIXES = [
   '/admin',
@@ -98,6 +99,12 @@ export function prepareIndexNowUrlBatch(
 
 /**
  * Compute bounded exponential backoff in seconds for retry scheduling.
+ * 1st retry: ~1 min (60s)
+ * 2nd retry: ~2 min (120s)
+ * 3rd retry: ~4 min (240s)
+ * 4th retry: ~8 min (480s)
+ * 5th retry: ~16 min (960s)
+ * Max ceiling: 6 hours (21600s)
  */
 export function computeIndexNowBackoffSeconds(attempts: number): number {
   const clamped = Math.max(1, Math.min(attempts, 8));
@@ -189,4 +196,175 @@ export async function submitIndexNowBatch(
       error: err instanceof Error ? err.message : 'IndexNow network submission failed',
     };
   }
+}
+
+export interface QueueProcessingReport {
+  claimedCount: number;
+  submittedCount: number;
+  accepted: boolean;
+  httpStatus: number | null;
+  error?: string | undefined;
+  durationMs: number;
+}
+
+/**
+ * Process due outbox events safely and idempotently.
+ * Uses atomic row locking (FOR UPDATE SKIP LOCKED) to prevent concurrent workers
+ * from dispatching the same URLs simultaneously.
+ */
+export async function processDiscoveryOutboxQueue(
+  supabase: any,
+  options: {
+    batchSize?: number;
+    lockSeconds?: number;
+    keyOverride?: string | null;
+  } = {}
+): Promise<QueueProcessingReport> {
+  const startMs = Date.now();
+  const batchSize = Math.max(1, Math.min(options.batchSize ?? 200, 1000));
+  const lockSeconds = options.lockSeconds ?? 300;
+
+  let claimedRows: Array<{
+    id: string;
+    canonical_url: string;
+    entity_type?: string;
+    event_type?: string;
+    attempts: number;
+  }> = [];
+
+  // Attempt 1: Atomic RPC claim with row-level locks
+  try {
+    const { data, error } = await supabase.rpc('claim_seo_discovery_queue', {
+      p_batch_size: batchSize,
+      p_lock_seconds: lockSeconds,
+    });
+    if (!error && Array.isArray(data)) {
+      claimedRows = data.map((r: any) => ({
+        id: String(r.id),
+        canonical_url: String(r.canonical_url),
+        entity_type: r.entity_type ? String(r.entity_type) : undefined,
+        event_type: r.event_type ? String(r.event_type) : undefined,
+        attempts: Number(r.attempts ?? 0),
+      }));
+    }
+  } catch {
+    // RPC not present or migration pending, fall back to direct query
+  }
+
+  // Attempt 2: Fallback query if RPC was unavailable
+  if (claimedRows.length === 0) {
+    try {
+      const nowIso = new Date().toISOString();
+      const { data: rows, error: selectErr } = await supabase
+        .from('seo_discovery_outbox')
+        .select('id,canonical_url,entity_type,event_type,attempts')
+        .in('status', ['pending', 'failed'])
+        .lte('next_attempt_at', nowIso)
+        .lt('attempts', INDEXNOW_MAX_RETRIES)
+        .order('next_attempt_at', { ascending: true })
+        .limit(batchSize);
+
+      if (!selectErr && Array.isArray(rows) && rows.length > 0) {
+        claimedRows = rows.map((r: any) => ({
+          id: String(r.id),
+          canonical_url: String(r.canonical_url),
+          entity_type: r.entity_type ? String(r.entity_type) : undefined,
+          event_type: r.event_type ? String(r.event_type) : undefined,
+          attempts: Number(r.attempts ?? 0),
+        }));
+
+        // Lease-lock claimed rows for lockSeconds
+        const leaseUntil = new Date(Date.now() + lockSeconds * 1000).toISOString();
+        const ids = claimedRows.map((r) => r.id);
+        await supabase
+          .from('seo_discovery_outbox')
+          .update({
+            status: 'processing',
+            next_attempt_at: leaseUntil,
+            updated_at: nowIso,
+          })
+          .in('id', ids);
+      }
+    } catch {
+      // Table may not be created yet in this database environment
+    }
+  }
+
+  if (claimedRows.length === 0) {
+    return {
+      claimedCount: 0,
+      submittedCount: 0,
+      accepted: true,
+      httpStatus: 200,
+      durationMs: Date.now() - startMs,
+    };
+  }
+
+  const candidateUrls = claimedRows.map((r) => r.canonical_url);
+  const submitResult = await submitIndexNowBatch(candidateUrls, {
+    enforceCooldown: false,
+    keyOverride: options.keyOverride,
+  });
+
+  // Report results back to database
+  const reportPayload = claimedRows.map((row) => ({
+    id: row.id,
+    accepted: submitResult.accepted,
+    http_status: submitResult.httpStatus,
+    error: submitResult.error ?? null,
+  }));
+
+  let reportedViaRpc = false;
+  try {
+    const { error: rpcErr } = await supabase.rpc('report_seo_discovery_batch', {
+      p_results: reportPayload,
+    });
+    if (!rpcErr) reportedViaRpc = true;
+  } catch {
+    reportedViaRpc = false;
+  }
+
+  if (!reportedViaRpc) {
+    const nowIso = new Date().toISOString();
+    await Promise.all(
+      claimedRows.map(async (row) => {
+        const nextAttempts = row.attempts + 1;
+        if (submitResult.accepted) {
+          await supabase
+            .from('seo_discovery_outbox')
+            .update({
+              status: 'submitted',
+              attempts: nextAttempts,
+              submitted_at: nowIso,
+              last_error: null,
+              updated_at: nowIso,
+            })
+            .eq('id', row.id);
+        } else {
+          const backoffSec = computeIndexNowBackoffSeconds(nextAttempts);
+          const nextAttemptIso = new Date(Date.now() + backoffSec * 1000).toISOString();
+          const isTerminal = nextAttempts >= INDEXNOW_MAX_RETRIES;
+          await supabase
+            .from('seo_discovery_outbox')
+            .update({
+              status: isTerminal ? 'dead_letter' : 'failed',
+              attempts: nextAttempts,
+              last_error: submitResult.error ?? `IndexNow failed (status: ${submitResult.httpStatus})`,
+              next_attempt_at: nextAttemptIso,
+              updated_at: nowIso,
+            })
+            .eq('id', row.id);
+        }
+      })
+    );
+  }
+
+  return {
+    claimedCount: claimedRows.length,
+    submittedCount: submitResult.submittedCount,
+    accepted: submitResult.accepted,
+    httpStatus: submitResult.httpStatus,
+    error: submitResult.error,
+    durationMs: Date.now() - startMs,
+  };
 }

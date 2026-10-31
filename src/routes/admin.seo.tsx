@@ -3,10 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   ExternalLink,
   FileCode2,
   Globe,
+  Play,
   RefreshCw,
+  RotateCcw,
   SearchCheck,
   Send,
 } from 'lucide-react';
@@ -16,6 +19,8 @@ import { fmtDate } from '@/lib/admin';
 import {
   dispatchAdminIndexNowFn,
   getAdminSeoOverviewFn,
+  processAdminOutboxQueueFn,
+  retryFailedOutboxEventsFn,
 } from '@/lib/seo-admin.functions';
 
 export const Route = createFileRoute('/admin/seo')({
@@ -46,6 +51,36 @@ function AdminSearchDiscoveryPage() {
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : 'Could not dispatch IndexNow batch.');
+    },
+  });
+
+  const processQueueMutation = useMutation({
+    mutationFn: () => processAdminOutboxQueueFn({ data: { batchSize: 200 } }),
+    onSuccess: (report) => {
+      if (report.claimedCount === 0) {
+        toast.info('No due events pending in discovery queue.');
+      } else if (report.accepted) {
+        toast.success(
+          `Claimed and submitted ${report.submittedCount} URLs in ${report.durationMs}ms.`
+        );
+      } else {
+        toast.error(report.error ?? 'Queue batch dispatch encountered an error.');
+      }
+      void qc.invalidateQueries({ queryKey: ['admin-seo-overview'] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to process queue.');
+    },
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: () => retryFailedOutboxEventsFn(),
+    onSuccess: (res) => {
+      toast.success(`Reset ${res.resetCount} failed events back to pending for retry.`);
+      void qc.invalidateQueries({ queryKey: ['admin-seo-overview'] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to retry events.');
     },
   });
 
@@ -99,7 +134,7 @@ function AdminSearchDiscoveryPage() {
             disabled={dispatchMutation.isPending}
           >
             <Send className="mr-1.5 size-3.5" />
-            {dispatchMutation.isPending ? 'Submitting…' : 'Push Eligible URLs to IndexNow'}
+            {dispatchMutation.isPending ? 'Submitting…' : 'Push All Eligible to IndexNow'}
           </Button>
         </div>
       </div>
@@ -290,11 +325,11 @@ function AdminSearchDiscoveryPage() {
           </ul>
         </section>
 
-        {/* IndexNow & Search Engine Console Readiness */}
+        {/* IndexNow & Queue Status */}
         <section aria-label="IndexNow and Webmaster Tools status" className="rounded-2xl border bg-card p-5">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-base font-bold text-foreground flex items-center gap-2">
-              <Globe className="size-4 text-primary" /> IndexNow &amp; Search Console Status
+              <Globe className="size-4 text-primary" /> IndexNow &amp; Discovery Queue Status
             </h3>
             {data.indexNowConfigured ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-600">
@@ -307,10 +342,10 @@ function AdminSearchDiscoveryPage() {
             )}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Push notification queue for Bing, Yandex, and participating IndexNow search engines.
+            Automated push notification queue with bounded exponential backoff for Bing, Yandex, and IndexNow engines.
           </p>
 
-          <div className="mt-4 grid grid-cols-3 gap-2.5 text-center">
+          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-center">
             <div className="rounded-xl border bg-background p-3">
               <p className="text-[10px] font-semibold uppercase text-muted-foreground">Pending</p>
               <p className="mt-1 font-display text-lg font-extrabold text-foreground">
@@ -324,23 +359,50 @@ function AdminSearchDiscoveryPage() {
               </p>
             </div>
             <div className="rounded-xl border bg-background p-3">
-              <p className="text-[10px] font-semibold uppercase text-muted-foreground">Failed</p>
+              <p className="text-[10px] font-semibold uppercase text-muted-foreground">Failed (Retrying)</p>
               <p className="mt-1 font-display text-lg font-extrabold text-amber-600">
                 {outbox.failedCount}
               </p>
             </div>
+            <div className="rounded-xl border bg-background p-3">
+              <p className="text-[10px] font-semibold uppercase text-muted-foreground">Terminal Dead-Letter</p>
+              <p className="mt-1 font-display text-lg font-extrabold text-destructive">
+                {outbox.deadLetterCount}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => processQueueMutation.mutate()}
+              disabled={processQueueMutation.isPending || outbox.pendingCount + outbox.failedCount === 0}
+            >
+              <Play className="mr-1.5 size-3.5" />
+              {processQueueMutation.isPending ? 'Processing Queue…' : 'Process Due Queue Now'}
+            </Button>
+            {(outbox.failedCount > 0 || outbox.deadLetterCount > 0) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => retryMutation.mutate()}
+                disabled={retryMutation.isPending}
+              >
+                <RotateCcw className="mr-1.5 size-3.5" />
+                {retryMutation.isPending ? 'Resetting…' : 'Retry Failed Events'}
+              </Button>
+            )}
           </div>
 
           <div className="mt-4 space-y-2 rounded-xl border bg-secondary/30 p-3.5 text-xs">
-            <p className="font-bold text-foreground">Search Engine Submission Endpoints</p>
-            <p className="text-muted-foreground">
-              1. <strong>Google Search Console &amp; Bing Webmaster Tools</strong>: Submit{' '}
-              <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px]">
-                {data.sitemapIndexUrl}
-              </code>
+            <p className="font-bold text-foreground">Automated Dispatch Architecture</p>
+            <p className="text-muted-foreground flex items-center gap-1.5">
+              <Clock className="size-3.5 text-primary shrink-0" />
+              <strong>Scheduled Cron</strong>: Runs every 10 minutes via <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px]">{data.cronEndpointUrl}</code>.
             </p>
             <p className="text-muted-foreground">
-              2. <strong>IndexNow Key Verification URL</strong>:{' '}
+              <strong>IndexNow Key Location</strong>:{' '}
               <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px]">
                 {data.indexNowKeyLocation}
               </code>{' '}
@@ -353,23 +415,20 @@ function AdminSearchDiscoveryPage() {
       {/* Recent Discovery Outbox Queue */}
       {outbox.recentItems.length > 0 && (
         <section aria-label="Recent discovery outbox events" className="rounded-2xl border bg-card p-5">
-          <div className="flex items-center justify-between border-b pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
             <div>
               <h3 className="font-display text-base font-bold text-foreground">
                 Recent Discovery Outbox Events
               </h3>
               <p className="text-xs text-muted-foreground">
-                Deduplicated lifecycle changes queued for IndexNow push notification.
+                Deduplicated lifecycle changes queued for search engine discovery and IndexNow.
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => dispatchMutation.mutate('outbox')}
-              disabled={dispatchMutation.isPending || outbox.pendingCount + outbox.failedCount === 0}
-            >
-              Process Pending Queue ({outbox.pendingCount + outbox.failedCount})
-            </Button>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">
+                Total Queue Records: <strong>{outbox.totalEvents}</strong>
+              </span>
+            </div>
           </div>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -379,13 +438,17 @@ function AdminSearchDiscoveryPage() {
                   <th className="py-2 font-semibold">Entity</th>
                   <th className="py-2 font-semibold">Event</th>
                   <th className="py-2 font-semibold">Status</th>
+                  <th className="py-2 font-semibold">Attempts</th>
+                  <th className="py-2 font-semibold">Last Error</th>
                   <th className="py-2 font-semibold">Updated</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {outbox.recentItems.map((item) => (
                   <tr key={item.id}>
-                    <td className="py-2 font-mono text-foreground">{item.canonical_url}</td>
+                    <td className="py-2 font-mono text-foreground max-w-[260px] truncate" title={item.canonical_url}>
+                      {item.canonical_url}
+                    </td>
                     <td className="py-2 capitalize text-muted-foreground">{item.entity_type}</td>
                     <td className="py-2 capitalize text-muted-foreground">{item.event_type}</td>
                     <td className="py-2">
@@ -394,12 +457,18 @@ function AdminSearchDiscoveryPage() {
                           item.status === 'submitted'
                             ? 'bg-emerald-500/10 text-emerald-600'
                             : item.status === 'failed'
-                              ? 'bg-destructive/10 text-destructive'
-                              : 'bg-primary/10 text-primary'
+                              ? 'bg-amber-500/10 text-amber-600'
+                              : item.status === 'dead_letter'
+                                ? 'bg-destructive/10 text-destructive'
+                                : 'bg-primary/10 text-primary'
                         }`}
                       >
                         {item.status}
                       </span>
+                    </td>
+                    <td className="py-2 font-mono">{item.attempts}</td>
+                    <td className="py-2 max-w-[200px] truncate text-muted-foreground" title={item.last_error ?? 'None'}>
+                      {item.last_error ?? '—'}
                     </td>
                     <td className="py-2 text-muted-foreground">{fmtDate(item.updated_at)}</td>
                   </tr>

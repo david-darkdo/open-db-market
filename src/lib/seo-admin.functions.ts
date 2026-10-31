@@ -6,8 +6,8 @@ import {
   loadEligibleSitemapInventory,
 } from './sitemap.server';
 import {
-  computeIndexNowBackoffSeconds,
   getServerIndexNowKey,
+  processDiscoveryOutboxQueue,
   submitIndexNowBatch,
 } from './indexnow.server';
 
@@ -41,16 +41,22 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
 
     let outboxMigrationApplied = false;
     let pendingCount = 0;
+    let processingCount = 0;
     let submittedCount = 0;
     let failedCount = 0;
+    let deadLetterCount = 0;
     let recentOutbox: OutboxRowSummary[] = [];
 
     try {
-      const [pendingRes, submittedRes, failedRes, recentRes] = await Promise.all([
+      const [pendingRes, processingRes, submittedRes, failedRes, deadLetterRes, recentRes] = await Promise.all([
         (supabase as any)
           .from('seo_discovery_outbox')
           .select('id', { count: 'exact', head: true })
           .eq('status', 'pending'),
+        (supabase as any)
+          .from('seo_discovery_outbox')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'processing'),
         (supabase as any)
           .from('seo_discovery_outbox')
           .select('id', { count: 'exact', head: true })
@@ -61,16 +67,22 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
           .eq('status', 'failed'),
         (supabase as any)
           .from('seo_discovery_outbox')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'dead_letter'),
+        (supabase as any)
+          .from('seo_discovery_outbox')
           .select('id,canonical_url,entity_type,event_type,status,attempts,last_error,submitted_at,updated_at')
           .order('updated_at', { ascending: false })
-          .limit(20),
+          .limit(25),
       ]);
 
       if (!recentRes.error) {
         outboxMigrationApplied = true;
         pendingCount = Number(pendingRes.count ?? 0);
+        processingCount = Number(processingRes.count ?? 0);
         submittedCount = Number(submittedRes.count ?? 0);
         failedCount = Number(failedRes.count ?? 0);
+        deadLetterCount = Number(deadLetterRes.count ?? 0);
         recentOutbox = (recentRes.data ?? []) as OutboxRowSummary[];
       }
     } catch {
@@ -83,6 +95,7 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
       siteOrigin: SITE_ORIGIN,
       sitemapIndexUrl: `${SITE_ORIGIN}/sitemap.xml`,
       robotsTxtUrl: `${SITE_ORIGIN}/robots.txt`,
+      cronEndpointUrl: `${SITE_ORIGIN}/api/cron/seo-dispatch`,
       indexNowConfigured: Boolean(indexNowKey),
       indexNowKeyLocation: `${SITE_ORIGIN}/indexnow.txt`,
       counts: {
@@ -115,11 +128,57 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
       outbox: {
         migrationApplied: outboxMigrationApplied,
         pendingCount,
+        processingCount,
         submittedCount,
         failedCount,
+        deadLetterCount,
+        totalEvents: pendingCount + processingCount + submittedCount + failedCount + deadLetterCount,
         recentItems: recentOutbox,
       },
     };
+  });
+
+export const processAdminOutboxQueueFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input?: { batchSize?: number }) => input ?? { batchSize: 200 })
+  .handler(async ({ context, data }) => {
+    const supabase = context.supabase;
+    await assertAdmin(supabase);
+    return processDiscoveryOutboxQueue(supabase, { batchSize: data?.batchSize ?? 200 });
+  });
+
+export const retryFailedOutboxEventsFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const supabase = context.supabase;
+    await assertAdmin(supabase);
+
+    try {
+      const { data, error } = await (supabase as any).rpc('retry_failed_seo_discovery_events');
+      if (!error && typeof data === 'number') {
+        return { resetCount: data };
+      }
+    } catch {
+      // Fallback if RPC is not present
+    }
+
+    const { data: rows, error: updateErr } = await (supabase as any)
+      .from('seo_discovery_outbox')
+      .update({
+        status: 'pending',
+        attempts: 0,
+        next_attempt_at: new Date().toISOString(),
+        last_error: null,
+        updated_at: new Date().toISOString(),
+      })
+      .in('status', ['failed', 'dead_letter'])
+      .select('id');
+
+    if (updateErr) {
+      throw new Error(`Failed to reset failed events: ${updateErr.message}`);
+    }
+
+    return { resetCount: rows?.length ?? 0 };
   });
 
 export const dispatchAdminIndexNowFn = createServerFn({ method: 'POST' })
@@ -130,74 +189,27 @@ export const dispatchAdminIndexNowFn = createServerFn({ method: 'POST' })
     await assertAdmin(supabase);
     const mode = data?.mode ?? 'outbox';
 
-    let candidateUrls: string[] = [];
-    let outboxIds: Array<{ id: string; attempts: number }> = [];
-
     if (mode === 'outbox') {
-      try {
-        const { data: rows, error } = await (supabase as any)
-          .from('seo_discovery_outbox')
-          .select('id,canonical_url,attempts')
-          .in('status', ['pending', 'failed'])
-          .lte('next_attempt_at', new Date().toISOString())
-          .order('updated_at', { ascending: true })
-          .limit(200);
-
-        if (!error && Array.isArray(rows) && rows.length > 0) {
-          candidateUrls = rows.map((r: any) => String(r.canonical_url));
-          outboxIds = rows.map((r: any) => ({ id: String(r.id), attempts: Number(r.attempts ?? 0) }));
-        }
-      } catch {
-        // Fallback to eligible URLs if outbox table is not yet applied
-      }
+      const report = await processDiscoveryOutboxQueue(supabase, { batchSize: 200 });
+      return {
+        configured: Boolean(getServerIndexNowKey()),
+        submittedCount: report.submittedCount,
+        accepted: report.accepted,
+        httpStatus: report.httpStatus,
+        urls: [],
+        error: report.error,
+      };
     }
 
-    if (candidateUrls.length === 0) {
-      const inv = await loadEligibleSitemapInventory();
-      candidateUrls = [
-        ...inv.staticEntries.map((e) => e.loc),
-        ...inv.categoryEntries.map((e) => e.loc),
-        ...inv.productEntries.slice(0, 100).map((e) => e.loc),
-        ...inv.showroomEntries.slice(0, 50).map((e) => e.loc),
-        ...inv.serviceEntries.slice(0, 50).map((e) => e.loc),
-      ];
-    }
+    // mode === 'all_eligible'
+    const inv = await loadEligibleSitemapInventory();
+    const candidateUrls = [
+      ...inv.staticEntries.map((e) => e.loc),
+      ...inv.categoryEntries.map((e) => e.loc),
+      ...inv.productEntries.slice(0, 100).map((e) => e.loc),
+      ...inv.showroomEntries.slice(0, 50).map((e) => e.loc),
+      ...inv.serviceEntries.slice(0, 50).map((e) => e.loc),
+    ];
 
-    const result = await submitIndexNowBatch(candidateUrls, { enforceCooldown: false });
-
-    if (outboxIds.length > 0) {
-      const nowIso = new Date().toISOString();
-      await Promise.all(
-        outboxIds.map(async (row) => {
-          const nextAttempts = row.attempts + 1;
-          if (result.accepted) {
-            await (supabase as any)
-              .from('seo_discovery_outbox')
-              .update({
-                status: 'submitted',
-                attempts: nextAttempts,
-                submitted_at: nowIso,
-                last_error: null,
-                updated_at: nowIso,
-              })
-              .eq('id', row.id);
-          } else {
-            const backoffSec = computeIndexNowBackoffSeconds(nextAttempts);
-            const nextAttemptIso = new Date(Date.now() + backoffSec * 1000).toISOString();
-            await (supabase as any)
-              .from('seo_discovery_outbox')
-              .update({
-                status: 'failed',
-                attempts: nextAttempts,
-                last_error: result.error ?? 'Submission failed',
-                next_attempt_at: nextAttemptIso,
-                updated_at: nowIso,
-              })
-              .eq('id', row.id);
-          }
-        })
-      );
-    }
-
-    return result;
+    return submitIndexNowBatch(candidateUrls, { enforceCooldown: false });
   });

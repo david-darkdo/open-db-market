@@ -2,6 +2,7 @@ import { SITE_ORIGIN, canonicalPath } from './seo.ts';
 import { publicDb } from './public-db.server.ts';
 
 export const SITEMAP_SHARD_SIZE = 10_000;
+export const SITEMAP_PAGE_SIZE = 1_000;
 
 export const SITEMAP_CACHE_CONTROL =
   'public, max-age=0, s-maxage=900, stale-while-revalidate=86400';
@@ -16,6 +17,13 @@ export interface SitemapUrlEntry {
 export interface SitemapIndexEntry {
   loc: string;
   lastmod?: string | null | undefined;
+}
+
+export class SitemapDatabaseError extends Error {
+  constructor(message: string, public readonly originalError?: unknown) {
+    super(message);
+    this.name = 'SitemapDatabaseError';
+  }
 }
 
 /**
@@ -150,103 +158,257 @@ export interface EligibleSitemapInventory {
 }
 
 /**
- * Query the database for all genuinely public, active, and indexable URLs
- * following Zitro Market's strict eligibility rules.
+ * Generic helper to fetch all rows of a query across multiple pagination pages.
+ * Enforces explicit error checking and guarantees all records are retrieved without
+ * silent row limit truncation.
  */
-export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInventory> {
-  const sb = publicDb();
+export async function fetchAllRowsPaginated<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
+  pageSize = SITEMAP_PAGE_SIZE,
+  maxRecords = 5_000_000
+): Promise<T[]> {
+  const allRows: T[] = [];
+  let offset = 0;
 
-  const [listingsRes, servicesRes, sellersRes, storefrontsRes, categoriesRes, subcategoriesRes] =
-    await Promise.all([
-      sb
-        .from('listings')
-        .select('id,slug,title,description,seller_id,category_id,subcategory_id,updated_at,published_at')
-        .eq('status', 'published')
-        .order('published_at', { ascending: false }),
-      sb
-        .from('services')
-        .select('id,slug,title,description,seller_id,category_id,subcategory_id,updated_at,published_at')
-        .eq('status', 'published')
-        .order('published_at', { ascending: false }),
-      sb.from('sellers').select('id,mode,status').eq('status', 'active'),
-      sb.from('storefronts').select('slug,display_name,bio,tagline,seller_id,created_at'),
-      sb.from('categories').select('id,slug,name,is_active,updated_at').eq('is_active', true).order('sort_order'),
-      sb
-        .from('subcategories')
-        .select('id,slug,name,category_id,is_active,updated_at')
-        .eq('is_active', true)
-        .order('sort_order'),
-    ]);
+  while (offset < maxRecords) {
+    const { data, error } = await fetchPage(offset, offset + pageSize - 1);
+    if (error) {
+      throw new SitemapDatabaseError(
+        `Failed to retrieve database rows: ${error.message ?? 'Unknown database error'} (code: ${error.code ?? 'none'})`,
+        error
+      );
+    }
 
-  const rawListings = (listingsRes.data ?? []) as Array<{
-    id: string;
-    slug: string;
-    title: string;
-    description: string | null;
-    seller_id: string;
-    category_id: string | null;
-    subcategory_id: string | null;
-    updated_at: string | null;
-    published_at: string | null;
-  }>;
+    const rows = (data ?? []) as T[];
+    allRows.push(...rows);
 
-  const rawServices = (servicesRes.data ?? []) as Array<{
-    id: string;
-    slug: string;
-    title: string;
-    description: string | null;
-    seller_id: string;
-    category_id: string | null;
-    subcategory_id: string | null;
-    updated_at: string | null;
-    published_at: string | null;
-  }>;
+    if (rows.length < pageSize) {
+      break;
+    }
 
-  const activeSellers = new Map<string, { id: string; mode: string; status: string }>();
-  for (const s of (sellersRes.data ?? []) as Array<{ id: string; mode: string; status: string }>) {
-    if (s.status === 'active') {
-      activeSellers.set(s.id, s);
+    offset += pageSize;
+  }
+
+  return allRows;
+}
+
+/**
+ * Efficiently resolve seller entitlements in batch without N+1 RPC queries.
+ * Replicates the exact canonical logic of `public.seller_entitlement(_seller, _key)`:
+ * 1. If seller status is not 'active' -> 0 quota.
+ * 2. Active, unexpired subscription row in seller_subscriptions (ORDER BY starts_at DESC, created_at DESC).
+ * 3. Fallback to assigned plan on sellers table (only if seller has NO seller_subscriptions records).
+ * 4. Fallback to default active plan.
+ */
+export async function batchResolveSellerEntitlements(
+  sb: any,
+  nowIso = new Date().toISOString()
+): Promise<{
+  eligibleProductSellers: Set<string>;
+  eligibleServiceSellers: Set<string>;
+}> {
+  // 1. Fetch all active plans with entitlements in 1 query
+  const { data: plansData, error: plansErr } = await sb
+    .from('plans')
+    .select('id,is_default,is_active,plan_entitlements(key,int_value)')
+    .eq('is_active', true);
+
+  if (plansErr) {
+    throw new SitemapDatabaseError(`Failed to load plans: ${plansErr.message}`, plansErr);
+  }
+
+  const planEntitlementMap = new Map<string, { max_active_listings: number; max_active_services: number }>();
+  let defaultEntitlements = { max_active_listings: 0, max_active_services: 0 };
+
+  for (const p of plansData ?? []) {
+    let maxListings = 0;
+    let maxServices = 0;
+    for (const pe of (p as any).plan_entitlements ?? []) {
+      if (pe.key === 'max_active_listings') maxListings = Number(pe.int_value ?? 0);
+      if (pe.key === 'max_active_services') maxServices = Number(pe.int_value ?? 0);
+    }
+    const ent = { max_active_listings: maxListings, max_active_services: maxServices };
+    planEntitlementMap.set(p.id, ent);
+    if (p.is_default) {
+      defaultEntitlements = ent;
     }
   }
 
-  // Collect distinct active seller IDs that have published listings or services
-  const productSellerIds = new Set<string>();
-  for (const l of rawListings) {
-    if (l.seller_id && activeSellers.has(l.seller_id)) {
-      productSellerIds.add(l.seller_id);
+  // 2. Fetch all active seller subscriptions (paginated)
+  const activeSubs = await fetchAllRowsPaginated<any>((from, to) =>
+    sb
+      .from('seller_subscriptions')
+      .select('seller_id,plan_id,status,starts_at,expires_at')
+      .eq('status', 'active')
+      .lte('starts_at', nowIso)
+      .gt('expires_at', nowIso)
+      .order('starts_at', { ascending: false })
+      .range(from, to)
+  );
+
+  const activePlanBySeller = new Map<string, string>();
+  for (const sub of activeSubs) {
+    if (!activePlanBySeller.has(sub.seller_id)) {
+      activePlanBySeller.set(sub.seller_id, sub.plan_id);
     }
   }
 
-  const serviceSellerIds = new Set<string>();
-  for (const s of rawServices) {
-    if (s.seller_id && activeSellers.has(s.seller_id)) {
-      serviceSellerIds.add(s.seller_id);
-    }
-  }
+  // 3. Fetch all seller IDs that have ever had any subscription row (to enforce step 3 rule)
+  const allSubSellerRows = await fetchAllRowsPaginated<any>((from, to) =>
+    sb
+      .from('seller_subscriptions')
+      .select('seller_id')
+      .range(from, to)
+  );
+  const sellersWithAnySub = new Set<string>(allSubSellerRows.map((r: any) => String(r.seller_id)));
+
+  // 4. Fetch all active sellers (paginated)
+  const activeSellers = await fetchAllRowsPaginated<any>((from, to) =>
+    sb
+      .from('sellers')
+      .select('id,status,mode,plan_id')
+      .eq('status', 'active')
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
 
   const eligibleProductSellers = new Set<string>();
   const eligibleServiceSellers = new Set<string>();
 
-  await Promise.all([
-    ...[...productSellerIds].map(async (sellerId) => {
-      const { data: quota } = await sb.rpc('seller_entitlement', {
-        _seller: sellerId,
-        _key: 'max_active_listings',
-      });
-      if (Number(quota ?? 0) > 0) {
-        eligibleProductSellers.add(sellerId);
-      }
-    }),
-    ...[...serviceSellerIds].map(async (sellerId) => {
-      const { data: quota } = await sb.rpc('seller_entitlement', {
-        _seller: sellerId,
-        _key: 'max_active_services',
-      });
-      if (Number(quota ?? 0) > 0) {
-        eligibleServiceSellers.add(sellerId);
-      }
-    }),
-  ]);
+  for (const s of activeSellers) {
+    if (s.status && s.status !== 'active') continue;
+    let maxListings = 0;
+    let maxServices = 0;
+
+    // Check step 2: active subscription
+    const subPlanId = activePlanBySeller.get(s.id);
+    if (subPlanId && planEntitlementMap.has(subPlanId)) {
+      const ent = planEntitlementMap.get(subPlanId)!;
+      maxListings = ent.max_active_listings;
+      maxServices = ent.max_active_services;
+    } else if (!sellersWithAnySub.has(s.id) && s.plan_id && planEntitlementMap.has(s.plan_id)) {
+      // Check step 3: legacy assigned plan on sellers table
+      const ent = planEntitlementMap.get(s.plan_id)!;
+      maxListings = ent.max_active_listings;
+      maxServices = ent.max_active_services;
+    } else {
+      // Check step 4: default active plan
+      maxListings = defaultEntitlements.max_active_listings;
+      maxServices = defaultEntitlements.max_active_services;
+    }
+
+    if (maxListings > 0) eligibleProductSellers.add(s.id);
+    if (maxServices > 0) eligibleServiceSellers.add(s.id);
+  }
+
+  return { eligibleProductSellers, eligibleServiceSellers };
+}
+
+/**
+ * Query the database for all genuinely public, active, and indexable URLs
+ * following Zitro Market's strict eligibility and pagination rules.
+ * Never silently truncates inventory or masks database failures.
+ */
+export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInventory> {
+  const sb = publicDb();
+  const nowIso = new Date().toISOString();
+
+  // 1. Fetch batched seller entitlements in 3 clean paginated queries (zero N+1)
+  const { eligibleProductSellers, eligibleServiceSellers } =
+    await batchResolveSellerEntitlements(sb, nowIso);
+
+  // 2. Fetch published listings with deterministic ordering & pagination
+  const rawListings = await fetchAllRowsPaginated<{
+    id: string;
+    slug: string;
+    title: string;
+    description: string | null;
+    seller_id: string;
+    category_id: string | null;
+    subcategory_id: string | null;
+    updated_at: string | null;
+    published_at: string | null;
+  }>((from, to) =>
+    sb
+      .from('listings')
+      .select('id,slug,title,description,seller_id,category_id,subcategory_id,updated_at,published_at')
+      .eq('status', 'published')
+      .order('published_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+
+  // 3. Fetch published services with deterministic ordering & pagination
+  const rawServices = await fetchAllRowsPaginated<{
+    id: string;
+    slug: string;
+    title: string;
+    description: string | null;
+    seller_id: string;
+    category_id: string | null;
+    subcategory_id: string | null;
+    updated_at: string | null;
+    published_at: string | null;
+  }>((from, to) =>
+    sb
+      .from('services')
+      .select('id,slug,title,description,seller_id,category_id,subcategory_id,updated_at,published_at')
+      .eq('status', 'published')
+      .order('published_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+
+  // 4. Fetch storefronts with deterministic ordering & pagination
+  const rawStorefronts = await fetchAllRowsPaginated<{
+    slug: string;
+    display_name: string;
+    bio: string | null;
+    tagline: string | null;
+    seller_id: string;
+    created_at: string | null;
+  }>((from, to) =>
+    sb
+      .from('storefronts')
+      .select('slug,display_name,bio,tagline,seller_id,created_at')
+      .order('seller_id', { ascending: true })
+      .range(from, to)
+  );
+
+  // 5. Fetch active categories with deterministic ordering & pagination
+  const rawCategories = await fetchAllRowsPaginated<{
+    id: string;
+    slug: string;
+    name: string;
+    is_active: boolean;
+    updated_at: string | null;
+  }>((from, to) =>
+    sb
+      .from('categories')
+      .select('id,slug,name,is_active,updated_at')
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+
+  // 6. Fetch active subcategories with deterministic ordering & pagination
+  const rawSubcategories = await fetchAllRowsPaginated<{
+    id: string;
+    slug: string;
+    name: string;
+    category_id: string;
+    is_active: boolean;
+    updated_at: string | null;
+  }>((from, to) =>
+    sb
+      .from('subcategories')
+      .select('id,slug,name,category_id,is_active,updated_at')
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
 
   const categoryActiveCount = new Map<string, number>();
   const categoryLatestMod = new Map<string, string>();
@@ -336,15 +498,6 @@ export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInv
     }
   }
 
-  const rawStorefronts = (storefrontsRes.data ?? []) as Array<{
-    slug: string;
-    display_name: string;
-    bio: string | null;
-    tagline: string | null;
-    seller_id: string;
-    created_at: string | null;
-  }>;
-
   const showroomEntries: SitemapUrlEntry[] = [];
   let showroomsMissingBio = 0;
 
@@ -368,20 +521,6 @@ export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInv
       priority: '0.7',
     });
   }
-
-  const rawCategories = (categoriesRes.data ?? []) as Array<{
-    id: string;
-    slug: string;
-    name: string;
-    updated_at: string | null;
-  }>;
-  const rawSubcategories = (subcategoriesRes.data ?? []) as Array<{
-    id: string;
-    slug: string;
-    name: string;
-    category_id: string;
-    updated_at: string | null;
-  }>;
 
   const categorySlugById = new Map<string, string>();
   const categoryEntries: SitemapUrlEntry[] = [];
@@ -467,6 +606,7 @@ export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInv
 
 /**
  * Compute the list of sitemap index entries across all partitions and shards.
+ * Guarantees that sitemap index entries strictly represent actual generated shards.
  */
 export function buildSitemapIndexEntriesFromInventory(
   inv: EligibleSitemapInventory
@@ -495,7 +635,8 @@ export function buildSitemapIndexEntriesFromInventory(
     family: 'products' | 'showrooms' | 'services',
     entries: SitemapUrlEntry[]
   ) => {
-    const shardCount = Math.max(1, Math.ceil(entries.length / SITEMAP_SHARD_SIZE));
+    if (entries.length === 0) return;
+    const shardCount = Math.ceil(entries.length / SITEMAP_SHARD_SIZE);
     for (let s = 1; s <= shardCount; s++) {
       const slice = entries.slice((s - 1) * SITEMAP_SHARD_SIZE, s * SITEMAP_SHARD_SIZE);
       indexEntries.push({
