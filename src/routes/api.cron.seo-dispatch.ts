@@ -4,34 +4,10 @@ import { processDiscoveryOutboxQueue } from '@/lib/indexnow.server';
 
 async function handleCron(request: Request): Promise<Response> {
   const cronSecret = (process.env['CRON_SECRET'] ?? '').trim();
+  const isProduction = process.env.NODE_ENV === 'production';
 
-  // If CRON_SECRET is configured, strictly enforce authentication
-  if (cronSecret) {
-    const authHeader = request.headers.get('Authorization') ?? '';
-    const xSecret = request.headers.get('x-cron-secret') ?? '';
-    const url = new URL(request.url);
-    const querySecret = url.searchParams.get('secret') ?? '';
-
-    const isBearerValid = authHeader === `Bearer ${cronSecret}`;
-    const isHeaderValid = xSecret === cronSecret;
-    const isQueryValid = querySecret === cronSecret;
-
-    if (!isBearerValid && !isHeaderValid && !isQueryValid) {
-      return new Response(
-        JSON.stringify({
-          error: 'UNAUTHORIZED: Valid CRON_SECRET is required to trigger SEO dispatch worker.',
-        }),
-        {
-          status: 401,
-          headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'no-store',
-          },
-        }
-      );
-    }
-  } else if (process.env.NODE_ENV === 'production') {
-    // In production, reject cron execution if secret is not set to prevent unauthenticated resource exhaustion
+  // 1. In production, strictly require CRON_SECRET to be configured
+  if (isProduction && !cronSecret) {
     return new Response(
       JSON.stringify({
         error: 'CRON_DISABLED: CRON_SECRET is not configured in server environment variables.',
@@ -46,11 +22,52 @@ async function handleCron(request: Request): Promise<Response> {
     );
   }
 
-  try {
-    const supabaseUrl = process.env['SUPABASE_URL'] || process.env['VITE_SUPABASE_URL'];
-    const serviceRoleKey = process.env['SUPABASE_SERVICE_ROLE_KEY'];
-    let sb: any;
+  // 2. If CRON_SECRET is configured, strictly authenticate via header (Authorization: Bearer <secret> or x-cron-secret)
+  // URL query parameter secrets are strictly rejected to prevent leakage in server, proxy, and browser logs.
+  if (cronSecret) {
+    const authHeader = request.headers.get('Authorization') ?? '';
+    const xSecret = request.headers.get('x-cron-secret') ?? '';
 
+    const isBearerValid = authHeader === `Bearer ${cronSecret}`;
+    const isHeaderValid = xSecret === cronSecret;
+
+    if (!isBearerValid && !isHeaderValid) {
+      return new Response(
+        JSON.stringify({
+          error: 'UNAUTHORIZED: Valid CRON_SECRET header (Bearer or x-cron-secret) is required to trigger SEO dispatch worker.',
+        }),
+        {
+          status: 401,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        }
+      );
+    }
+  }
+
+  // 3. Background worker requires service_role client in production to bypass RLS and execute claim/report RPCs
+  const supabaseUrl = process.env['SUPABASE_URL'] || process.env['VITE_SUPABASE_URL'];
+  const serviceRoleKey = process.env['SUPABASE_SERVICE_ROLE_KEY'];
+
+  if (!serviceRoleKey && isProduction) {
+    return new Response(
+      JSON.stringify({
+        error: 'SERVICE_UNAVAILABLE: SUPABASE_SERVICE_ROLE_KEY is required for SEO cron dispatch in production.',
+      }),
+      {
+        status: 503,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      }
+    );
+  }
+
+  try {
+    let sb: any;
     if (supabaseUrl && serviceRoleKey) {
       const { createClient } = await import('@supabase/supabase-js');
       sb = createClient(supabaseUrl, serviceRoleKey, {
@@ -70,6 +87,7 @@ async function handleCron(request: Request): Promise<Response> {
         accepted: report.accepted,
         httpStatus: report.httpStatus,
         durationMs: report.durationMs,
+        ...(report.error ? { error: report.error } : {}),
         timestamp: new Date().toISOString(),
       }),
       {
@@ -81,7 +99,6 @@ async function handleCron(request: Request): Promise<Response> {
       }
     );
   } catch (err) {
-    console.error('Error during scheduled SEO dispatch:', err);
     return new Response(
       JSON.stringify({
         success: false,

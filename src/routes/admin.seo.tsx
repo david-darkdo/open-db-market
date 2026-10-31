@@ -349,40 +349,50 @@ function AdminSearchDiscoveryPage() {
             <div className="rounded-xl border bg-background p-3">
               <p className="text-[10px] font-semibold uppercase text-muted-foreground">Pending</p>
               <p className="mt-1 font-display text-lg font-extrabold text-foreground">
-                {outbox.pendingCount}
+                {outbox.pendingCount !== null ? outbox.pendingCount : '—'}
               </p>
             </div>
             <div className="rounded-xl border bg-background p-3">
               <p className="text-[10px] font-semibold uppercase text-muted-foreground">Submitted</p>
               <p className="mt-1 font-display text-lg font-extrabold text-emerald-600">
-                {outbox.submittedCount}
+                {outbox.submittedCount !== null ? outbox.submittedCount : '—'}
               </p>
             </div>
             <div className="rounded-xl border bg-background p-3">
               <p className="text-[10px] font-semibold uppercase text-muted-foreground">Failed (Retrying)</p>
               <p className="mt-1 font-display text-lg font-extrabold text-amber-600">
-                {outbox.failedCount}
+                {outbox.failedCount !== null ? outbox.failedCount : '—'}
               </p>
             </div>
             <div className="rounded-xl border bg-background p-3">
               <p className="text-[10px] font-semibold uppercase text-muted-foreground">Terminal Dead-Letter</p>
               <p className="mt-1 font-display text-lg font-extrabold text-destructive">
-                {outbox.deadLetterCount}
+                {outbox.deadLetterCount !== null ? outbox.deadLetterCount : '—'}
               </p>
             </div>
           </div>
+
+          {!outbox.migrationApplied && (
+            <div className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
+              Discovery outbox table is awaiting migration deployment (0033_search_discovery_engine.sql).
+            </div>
+          )}
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
               onClick={() => processQueueMutation.mutate()}
-              disabled={processQueueMutation.isPending || outbox.pendingCount + outbox.failedCount === 0}
+              disabled={
+                processQueueMutation.isPending ||
+                !outbox.countsAvailable ||
+                ((outbox.pendingCount ?? 0) + (outbox.failedCount ?? 0) === 0)
+              }
             >
               <Play className="mr-1.5 size-3.5" />
               {processQueueMutation.isPending ? 'Processing Queue…' : 'Process Due Queue Now'}
             </Button>
-            {(outbox.failedCount > 0 || outbox.deadLetterCount > 0) && (
+            {((outbox.failedCount ?? 0) > 0 || (outbox.deadLetterCount ?? 0) > 0) && (
               <Button
                 variant="outline"
                 size="sm"
@@ -426,7 +436,7 @@ function AdminSearchDiscoveryPage() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">
-                Total Queue Records: <strong>{outbox.totalEvents}</strong>
+                Total Queue Records: <strong>{outbox.totalEvents ?? '—'}</strong>
               </span>
             </div>
           </div>

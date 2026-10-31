@@ -37,7 +37,7 @@ create table if not exists public.seo_discovery_outbox (
 
 create index if not exists idx_seo_discovery_outbox_status_next
   on public.seo_discovery_outbox (status, next_attempt_at)
-  where status in ('pending', 'failed');
+  where status in ('pending', 'failed', 'processing');
 
 create index if not exists idx_seo_discovery_outbox_created_at
   on public.seo_discovery_outbox (created_at desc);
@@ -721,8 +721,11 @@ begin
   with claimed as (
     select o.id
     from public.seo_discovery_outbox o
-    where o.status in ('pending', 'failed')
-      and o.next_attempt_at <= now()
+    where (
+      (o.status in ('pending', 'failed') and o.next_attempt_at <= now())
+      or
+      (o.status = 'processing' and o.next_attempt_at <= now())
+    )
       and o.attempts < 6
     order by o.next_attempt_at asc, o.created_at asc
     limit least(greatest(coalesce(p_batch_size, 200), 1), 1000)
@@ -781,7 +784,8 @@ begin
           submitted_at = now(),
           last_error = null,
           updated_at = now()
-      where id = v_id;
+      where id = v_id
+        and status = 'processing';
     else
       -- Compute bounded exponential backoff (1m, 2m, 4m, 8m, 16m, max 6h)
       v_backoff_sec := least(21600, 60 * power(2, least(v_next_attempts - 1, 8)));
@@ -792,7 +796,8 @@ begin
           last_error = coalesce(v_error, 'HTTP ' || coalesce(v_status_code::text, 'unknown')),
           next_attempt_at = now() + (v_backoff_sec || ' seconds')::interval,
           updated_at = now()
-      where id = v_id;
+      where id = v_id
+        and status = 'processing';
     end if;
   end loop;
 end;

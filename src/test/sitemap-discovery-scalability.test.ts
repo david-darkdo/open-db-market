@@ -195,6 +195,115 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
       expect(eligibleProductSellers.has('seller-inactive')).toBe(false);
     });
 
+    it('enforces exact seller_entitlement SQL parity across subscription history and mode matching', async () => {
+      const mockPlans = [
+        {
+          id: 'default-product-plan',
+          name: 'Default Product',
+          target_mode: 'product',
+          is_active: true,
+          is_default: true,
+          plan_entitlements: [
+            { key: 'max_active_listings', int_value: 3 },
+            { key: 'max_active_services', int_value: 0 },
+          ],
+        },
+        {
+          id: 'default-service-plan',
+          name: 'Default Service',
+          target_mode: 'service',
+          is_active: true,
+          is_default: true,
+          plan_entitlements: [
+            { key: 'max_active_listings', int_value: 0 },
+            { key: 'max_active_services', int_value: 5 },
+          ],
+        },
+        {
+          id: 'custom-pro-plan',
+          name: 'Pro Plan',
+          target_mode: 'product',
+          is_active: true,
+          is_default: false,
+          plan_entitlements: [
+            { key: 'max_active_listings', int_value: 50 },
+            { key: 'max_active_services', int_value: 0 },
+          ],
+        },
+      ];
+
+      // Seller A: has had subscriptions before, but currently has NO active unexpired subscription
+      // Under SQL step 2: NOT EXISTS in seller_subscriptions is FALSE, so seller CANNOT use s.plan_id ('custom-pro-plan')!
+      // Must fall back to default product plan (3 listings).
+      const mockSellers = [
+        { id: 'seller-expired-sub', status: 'active', mode: 'product', plan_id: 'custom-pro-plan' },
+        { id: 'service-artisan', status: 'active', mode: 'service', plan_id: null },
+      ];
+
+      const mockSb = {
+        from: vi.fn((table: string) => {
+          if (table === 'plans') {
+            return {
+              select: () => ({
+                eq: () => Promise.resolve({ data: mockPlans, error: null }),
+              }),
+            };
+          }
+          if (table === 'seller_subscriptions') {
+            return {
+              select: (cols: string) => {
+                if (cols === 'seller_id') {
+                  // Seller A has historical subscription record
+                  return {
+                    range: () => Promise.resolve({ data: [{ seller_id: 'seller-expired-sub' }], error: null }),
+                  };
+                }
+                return {
+                  eq: () => ({
+                    lte: () => ({
+                      gt: () => ({
+                        order: () => ({
+                          // No currently active unexpired subscription
+                          range: () => Promise.resolve({ data: [], error: null }),
+                        }),
+                      }),
+                    }),
+                  }),
+                };
+              },
+            };
+          }
+          if (table === 'sellers') {
+            return {
+              select: () => ({
+                eq: (col: string, val: any) => ({
+                  order: () => ({
+                    range: () =>
+                      Promise.resolve({
+                        data: mockSellers.filter((s: any) => s[col] === val),
+                        error: undefined,
+                      }),
+                  }),
+                }),
+              }),
+            };
+          }
+          return {};
+        }),
+      } as any;
+
+      const { eligibleProductSellers, eligibleServiceSellers } =
+        await batchResolveSellerEntitlements(mockSb, '2026-06-01T00:00:00Z');
+
+      // Product seller falls back to default product plan (max_active_listings: 3 > 0)
+      expect(eligibleProductSellers.has('seller-expired-sub')).toBe(true);
+      expect(eligibleServiceSellers.has('seller-expired-sub')).toBe(false);
+
+      // Service artisan seller gets default service plan (max_active_services: 5 > 0)
+      expect(eligibleServiceSellers.has('service-artisan')).toBe(true);
+      expect(eligibleProductSellers.has('service-artisan')).toBe(false);
+    });
+
     it('excludes showrooms when seller has zero published items', () => {
       // Empty showroom inventory yields no showroom shards in index
       const inventoryNoShowrooms = {
@@ -332,7 +441,7 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
       );
     });
 
-    it('processes queue claiming with atomic RPC or fallback and updates status', async () => {
+    it('processes queue claiming with atomic RPC and rejects unsafe non-atomic fallback on error', async () => {
       const mockOutboxRows = [
         {
           id: 'outbox-1',
@@ -390,6 +499,22 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
         }
       }
     });
+
+    it('returns explicit CLAIM_FAILED error without non-atomic table fallback if claim RPC fails', async () => {
+      const mockSbFailingRpc = {
+        rpc: vi.fn((fnName: string) => {
+          if (fnName === 'claim_seo_discovery_queue') {
+            return Promise.resolve({ data: null, error: { message: 'Database connection failed' } });
+          }
+          return Promise.resolve({ data: null, error: null });
+        }),
+      } as any;
+
+      const report = await processDiscoveryOutboxQueue(mockSbFailingRpc, { batchSize: 50 });
+      expect(report.accepted).toBe(false);
+      expect(report.claimedCount).toBe(0);
+      expect(report.error).toContain('CLAIM_FAILED');
+    });
   });
 
   describe('5. Scheduled Cron Worker Endpoint (/api/cron/seo-dispatch)', () => {
@@ -412,7 +537,7 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
 
       const handler = (CronDispatchRoute as any).options.server.handlers.GET;
 
-      // No auth header or query param
+      // No auth header
       const unauthReq = new Request('https://zitromarket.com/api/cron/seo-dispatch');
       const resUnauth: Response = await handler({ request: unauthReq });
       expect(resUnauth.status).toBe(401);
@@ -423,9 +548,16 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
       });
       const resWrong: Response = await handler({ request: wrongReq });
       expect(resWrong.status).toBe(401);
+
+      // Query param auth must be strictly rejected (only headers allowed)
+      const queryReq = new Request(
+        'https://zitromarket.com/api/cron/seo-dispatch?secret=secret-production-token-1234'
+      );
+      const resQuery: Response = await handler({ request: queryReq });
+      expect(resQuery.status).toBe(401);
     });
 
-    it('accepts authorized requests with Bearer token, x-cron-secret, or query param', async () => {
+    it('accepts authorized requests with Bearer token or x-cron-secret header', async () => {
       const validSecret = 'valid-super-secret-token-xyz';
       process.env['CRON_SECRET'] = validSecret;
 
@@ -434,7 +566,7 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
       const indexnowModule = await import('@/lib/indexnow.server');
       const spy = vi
         .spyOn(indexnowModule, 'processDiscoveryOutboxQueue')
-        .mockResolvedValueOnce({
+        .mockResolvedValue({
           claimedCount: 5,
           submittedCount: 5,
           accepted: true,
@@ -443,15 +575,24 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
           durationMs: 150,
         });
 
-      // Bearer header
+      // 1. Bearer header
       const bearerReq = new Request('https://zitromarket.com/api/cron/seo-dispatch', {
         headers: { Authorization: `Bearer ${validSecret}` },
       });
       const resBearer: Response = await handler({ request: bearerReq });
       expect(resBearer.status).toBe(200);
-      const json = await resBearer.json();
-      expect(json.success).toBe(true);
-      expect(json.claimed).toBe(5);
+      const jsonBearer = await resBearer.json();
+      expect(jsonBearer.success).toBe(true);
+      expect(jsonBearer.claimed).toBe(5);
+
+      // 2. x-cron-secret header
+      const xSecretReq = new Request('https://zitromarket.com/api/cron/seo-dispatch', {
+        headers: { 'x-cron-secret': validSecret },
+      });
+      const resXSecret: Response = await handler({ request: xSecretReq });
+      expect(resXSecret.status).toBe(200);
+      const jsonXSecret = await resXSecret.json();
+      expect(jsonXSecret.success).toBe(true);
 
       spy.mockRestore();
     });
@@ -467,6 +608,22 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
       expect(res.status).toBe(503);
       const json = await res.json();
       expect(json.error).toContain('CRON_DISABLED');
+    });
+
+    it('rejects execution in production if SUPABASE_SERVICE_ROLE_KEY is not configured', async () => {
+      process.env['CRON_SECRET'] = 'valid-secret-1234';
+      process.env['NODE_ENV'] = 'production';
+      delete process.env['SUPABASE_SERVICE_ROLE_KEY'];
+
+      const handler = (CronDispatchRoute as any).options.server.handlers.GET;
+      const req = new Request('https://zitromarket.com/api/cron/seo-dispatch', {
+        headers: { Authorization: 'Bearer valid-secret-1234' },
+      });
+      const res: Response = await handler({ request: req });
+
+      expect(res.status).toBe(503);
+      const json = await res.json();
+      expect(json.error).toContain('SERVICE_UNAVAILABLE');
     });
   });
 });

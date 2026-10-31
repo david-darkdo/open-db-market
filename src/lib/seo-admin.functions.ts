@@ -40,12 +40,15 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
     const sitemapPartitions = buildSitemapIndexEntriesFromInventory(inventory);
 
     let outboxMigrationApplied = false;
-    let pendingCount = 0;
-    let processingCount = 0;
-    let submittedCount = 0;
-    let failedCount = 0;
-    let deadLetterCount = 0;
+    let countsAvailable = false;
+    let pendingCount: number | null = null;
+    let processingCount: number | null = null;
+    let submittedCount: number | null = null;
+    let failedCount: number | null = null;
+    let deadLetterCount: number | null = null;
+    let totalEvents: number | null = null;
     let recentOutbox: OutboxRowSummary[] = [];
+    let outboxError: string | null = null;
 
     try {
       const [pendingRes, processingRes, submittedRes, failedRes, deadLetterRes, recentRes] = await Promise.all([
@@ -76,17 +79,42 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
           .limit(25),
       ]);
 
-      if (!recentRes.error) {
+      const anyError =
+        pendingRes.error ||
+        processingRes.error ||
+        submittedRes.error ||
+        failedRes.error ||
+        deadLetterRes.error ||
+        recentRes.error;
+
+      if (!anyError) {
         outboxMigrationApplied = true;
-        pendingCount = Number(pendingRes.count ?? 0);
-        processingCount = Number(processingRes.count ?? 0);
-        submittedCount = Number(submittedRes.count ?? 0);
-        failedCount = Number(failedRes.count ?? 0);
-        deadLetterCount = Number(deadLetterRes.count ?? 0);
+        countsAvailable = true;
+        const pCount = typeof pendingRes.count === 'number' ? pendingRes.count : 0;
+        const prCount = typeof processingRes.count === 'number' ? processingRes.count : 0;
+        const sCount = typeof submittedRes.count === 'number' ? submittedRes.count : 0;
+        const fCount = typeof failedRes.count === 'number' ? failedRes.count : 0;
+        const dCount = typeof deadLetterRes.count === 'number' ? deadLetterRes.count : 0;
+
+        pendingCount = pCount;
+        processingCount = prCount;
+        submittedCount = sCount;
+        failedCount = fCount;
+        deadLetterCount = dCount;
+        totalEvents = pCount + prCount + sCount + fCount + dCount;
         recentOutbox = (recentRes.data ?? []) as OutboxRowSummary[];
+      } else {
+        outboxError = (anyError as any)?.message ?? 'One or more outbox queries returned an error';
+        if ((anyError as any)?.code === '42P01') {
+          outboxMigrationApplied = false;
+        } else {
+          outboxMigrationApplied = true;
+        }
       }
-    } catch {
+    } catch (err: any) {
       outboxMigrationApplied = false;
+      countsAvailable = false;
+      outboxError = err?.message ?? 'Failed to access seo_discovery_outbox';
     }
 
     const indexNowKey = getServerIndexNowKey();
@@ -127,12 +155,14 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
       diagnostics: inventory.diagnostics,
       outbox: {
         migrationApplied: outboxMigrationApplied,
+        countsAvailable,
+        outboxError,
         pendingCount,
         processingCount,
         submittedCount,
         failedCount,
         deadLetterCount,
-        totalEvents: pendingCount + processingCount + submittedCount + failedCount + deadLetterCount,
+        totalEvents,
         recentItems: recentOutbox,
       },
     };
@@ -153,32 +183,12 @@ export const retryFailedOutboxEventsFn = createServerFn({ method: 'POST' })
     const supabase = context.supabase;
     await assertAdmin(supabase);
 
-    try {
-      const { data, error } = await (supabase as any).rpc('retry_failed_seo_discovery_events');
-      if (!error && typeof data === 'number') {
-        return { resetCount: data };
-      }
-    } catch {
-      // Fallback if RPC is not present
+    const { data, error } = await (supabase as any).rpc('retry_failed_seo_discovery_events');
+    if (error) {
+      throw new Error(`Failed to reset failed events: ${error.message ?? 'RPC error'}`);
     }
 
-    const { data: rows, error: updateErr } = await (supabase as any)
-      .from('seo_discovery_outbox')
-      .update({
-        status: 'pending',
-        attempts: 0,
-        next_attempt_at: new Date().toISOString(),
-        last_error: null,
-        updated_at: new Date().toISOString(),
-      })
-      .in('status', ['failed', 'dead_letter'])
-      .select('id');
-
-    if (updateErr) {
-      throw new Error(`Failed to reset failed events: ${updateErr.message}`);
-    }
-
-    return { resetCount: rows?.length ?? 0 };
+    return { resetCount: typeof data === 'number' ? data : 0 };
   });
 
 export const dispatchAdminIndexNowFn = createServerFn({ method: 'POST' })

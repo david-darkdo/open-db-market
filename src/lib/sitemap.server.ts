@@ -210,15 +210,22 @@ export async function batchResolveSellerEntitlements(
   // 1. Fetch all active plans with entitlements in 1 query
   const { data: plansData, error: plansErr } = await sb
     .from('plans')
-    .select('id,is_default,is_active,plan_entitlements(key,int_value)')
+    .select('id,target_mode,is_default,is_active,plan_entitlements(key,int_value)')
     .eq('is_active', true);
 
   if (plansErr) {
     throw new SitemapDatabaseError(`Failed to load plans: ${plansErr.message}`, plansErr);
   }
 
-  const planEntitlementMap = new Map<string, { max_active_listings: number; max_active_services: number }>();
-  let defaultEntitlements = { max_active_listings: 0, max_active_services: 0 };
+  interface PlanInfo {
+    target_mode: 'product' | 'service';
+    max_active_listings: number;
+    max_active_services: number;
+  }
+
+  const planEntitlementMap = new Map<string, PlanInfo>();
+  let defaultProductEntitlements = { max_active_listings: 0, max_active_services: 0 };
+  let defaultServiceEntitlements = { max_active_listings: 0, max_active_services: 0 };
 
   for (const p of plansData ?? []) {
     let maxListings = 0;
@@ -227,10 +234,16 @@ export async function batchResolveSellerEntitlements(
       if (pe.key === 'max_active_listings') maxListings = Number(pe.int_value ?? 0);
       if (pe.key === 'max_active_services') maxServices = Number(pe.int_value ?? 0);
     }
-    const ent = { max_active_listings: maxListings, max_active_services: maxServices };
+    const mode: 'product' | 'service' = (p as any).target_mode === 'service' ? 'service' : 'product';
+    const ent: PlanInfo = { target_mode: mode, max_active_listings: maxListings, max_active_services: maxServices };
     planEntitlementMap.set(p.id, ent);
+
     if (p.is_default) {
-      defaultEntitlements = ent;
+      if (mode === 'service') {
+        defaultServiceEntitlements = ent;
+      } else {
+        defaultProductEntitlements = ent;
+      }
     }
   }
 
@@ -238,7 +251,7 @@ export async function batchResolveSellerEntitlements(
   const activeSubs = await fetchAllRowsPaginated<any>((from, to) =>
     sb
       .from('seller_subscriptions')
-      .select('seller_id,plan_id,status,starts_at,expires_at')
+      .select('seller_id,plan_id,status,starts_at,expires_at,created_at')
       .eq('status', 'active')
       .lte('starts_at', nowIso)
       .gt('expires_at', nowIso)
@@ -246,14 +259,14 @@ export async function batchResolveSellerEntitlements(
       .range(from, to)
   );
 
-  const activePlanBySeller = new Map<string, string>();
+  const activeSubsBySeller = new Map<string, Array<{ plan_id: string }>>();
   for (const sub of activeSubs) {
-    if (!activePlanBySeller.has(sub.seller_id)) {
-      activePlanBySeller.set(sub.seller_id, sub.plan_id);
-    }
+    const list = activeSubsBySeller.get(sub.seller_id) ?? [];
+    list.push({ plan_id: sub.plan_id });
+    activeSubsBySeller.set(sub.seller_id, list);
   }
 
-  // 3. Fetch all seller IDs that have ever had any subscription row (to enforce step 3 rule)
+  // 3. Fetch all seller IDs that have ever had any subscription row (to enforce step 3 rule: NOT EXISTS in seller_subscriptions)
   const allSubSellerRows = await fetchAllRowsPaginated<any>((from, to) =>
     sb
       .from('seller_subscriptions')
@@ -277,24 +290,41 @@ export async function batchResolveSellerEntitlements(
 
   for (const s of activeSellers) {
     if (s.status && s.status !== 'active') continue;
+    const sellerMode: 'product' | 'service' = s.mode === 'service' ? 'service' : 'product';
+
     let maxListings = 0;
     let maxServices = 0;
+    let resolved = false;
 
-    // Check step 2: active subscription
-    const subPlanId = activePlanBySeller.get(s.id);
-    if (subPlanId && planEntitlementMap.has(subPlanId)) {
-      const ent = planEntitlementMap.get(subPlanId)!;
-      maxListings = ent.max_active_listings;
-      maxServices = ent.max_active_services;
-    } else if (!sellersWithAnySub.has(s.id) && s.plan_id && planEntitlementMap.has(s.plan_id)) {
-      // Check step 3: legacy assigned plan on sellers table
-      const ent = planEntitlementMap.get(s.plan_id)!;
-      maxListings = ent.max_active_listings;
-      maxServices = ent.max_active_services;
-    } else {
-      // Check step 4: default active plan
-      maxListings = defaultEntitlements.max_active_listings;
-      maxServices = defaultEntitlements.max_active_services;
+    // Check step 1: active unexpired subscription matching s.mode and active plan
+    const subs = activeSubsBySeller.get(s.id);
+    if (subs && subs.length > 0) {
+      for (const sub of subs) {
+        const plan = planEntitlementMap.get(sub.plan_id);
+        if (plan && plan.target_mode === sellerMode) {
+          maxListings = plan.max_active_listings;
+          maxServices = plan.max_active_services;
+          resolved = true;
+          break;
+        }
+      }
+    }
+
+    // Check step 2: legacy assigned plan on sellers table (only if seller has NO history in seller_subscriptions)
+    if (!resolved && !sellersWithAnySub.has(s.id) && s.plan_id) {
+      const plan = planEntitlementMap.get(s.plan_id);
+      if (plan && plan.target_mode === sellerMode) {
+        maxListings = plan.max_active_listings;
+        maxServices = plan.max_active_services;
+        resolved = true;
+      }
+    }
+
+    // Check step 3: default active plan matching sellerMode
+    if (!resolved) {
+      const def = sellerMode === 'service' ? defaultServiceEntitlements : defaultProductEntitlements;
+      maxListings = def.max_active_listings;
+      maxServices = def.max_active_services;
     }
 
     if (maxListings > 0) eligibleProductSellers.add(s.id);
