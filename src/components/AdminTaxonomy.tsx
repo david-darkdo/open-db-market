@@ -9,7 +9,7 @@ import { parseDbError } from '@/lib/db-errors';
 import { publicMediaUrl } from '@/lib/format';
 import { uploadMedia, IMAGE_ACCEPT } from '@/lib/seller';
 import { slugify } from '@/lib/seller';
-import { ATTR_TYPES, ATTR_TYPE_LABELS } from '@/lib/catalogue';
+import { ATTR_TYPES, ATTR_TYPE_LABELS, fetchAllPages } from '@/lib/catalogue';
 
 const selectClass = 'h-10 w-full rounded-md border bg-card px-3 text-sm';
 
@@ -26,21 +26,21 @@ function useTaxonomy(mode: Mode) {
   return useQuery({
     queryKey: ['admin-taxonomy', mode],
     queryFn: async () => {
-      const [n, c, s, f, a, sellers, usage] = await Promise.all([
+      const [n, c, subs, familiesAll, attrsAll, sellers, usage] = await Promise.all([
         supabase.from('niches').select('*').order('sort_order'),
         supabase.from('categories').select('*, media:media_assets!categories_image_media_id_fkey(storage_path)').order('sort_order'),
-        supabase.from('subcategories').select('*').order('sort_order'),
-        supabase.from('catalogue_families').select('*').order('name'),
-        supabase.from('attribute_definitions').select('*, media:media_assets!attribute_definitions_image_media_id_fkey(storage_path)').order('sort_order'),
+        fetchAllPages((from, to) => supabase.from('subcategories').select('*').order('sort_order').order('id').range(from, to)),
+        fetchAllPages((from, to) => supabase.from('catalogue_families').select('*').order('name').order('id').range(from, to)),
+        fetchAllPages((from, to) => supabase.from('attribute_definitions').select('*, media:media_assets!attribute_definitions_image_media_id_fkey(storage_path)').order('sort_order').order('id').range(from, to)),
         supabase.from('sellers').select('id, storefronts(display_name)'),
         supabase.rpc('admin_taxonomy_usage'),
       ]);
-      for (const r of [n, c, s, f, a, sellers, usage]) if (r.error) throw r.error;
+      for (const r of [n, c, sellers, usage]) if (r.error) throw r.error;
       const niches = (n.data ?? []).filter(x => x.mode === mode);
       const categories = (c.data ?? []).filter(x => niches.some(y => y.id === x.niche_id));
-      const subcategories = (s.data ?? []).filter(x => categories.some(y => y.id === x.category_id));
-      const families = (f.data ?? []).filter(x => categories.some(y => y.id === x.category_id));
-      const attributes = (a.data ?? []).filter(x => categories.some(y => y.id === x.category_id));
+      const subcategories = subs.filter(x => categories.some(y => y.id === x.category_id));
+      const families = familiesAll.filter(x => categories.some(y => y.id === x.category_id));
+      const attributes = attrsAll.filter(x => categories.some(y => y.id === x.category_id));
       const usageMap = Object.fromEntries((usage.data ?? []).map(u => [u.entity_id, Number(u.listings) + Number(u.services)]));
       return { mode, niches, categories, subcategories, families, attributes, sellers: sellers.data ?? [], usage: usageMap as Record<string, number> };
     },

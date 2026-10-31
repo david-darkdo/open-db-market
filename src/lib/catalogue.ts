@@ -1,17 +1,73 @@
 export const ATTR_TYPES = ['text', 'number', 'decimal', 'boolean', 'select', 'multiselect', 'measurement', 'date'] as const;
 export type AttrType = (typeof ATTR_TYPES)[number];
 export const ATTR_TYPE_LABELS: Record<AttrType, string> = { text: 'Text', number: 'Whole number', decimal: 'Decimal', boolean: 'Yes / No', select: 'Single selection', multiselect: 'Multiple selection', measurement: 'Measurement (number + unit)', date: 'Date' };
-export type CatalogueAttribute = { id: string; category_id: string; subcategory_id: string | null; family_id?: string | null; is_active: boolean; is_required: boolean; data_type: string; options: string[] | null; min_value: number | null; max_value: number | null };
-/** Family-linked specifications resolve by their canonical family_id. Category/subcategory-only attributes remain inherited. */
-export function applicableAttributes<T extends CatalogueAttribute>(rows: T[], category: string, subcategory: string, family = '') {
-  return rows.filter(a => {
-    if (!a.is_active) return false;
-    // A family assignment is the most specific relationship and is authoritative.
-    // Do not let duplicated category/subcategory metadata hide a correctly linked family spec.
-    if (a.family_id) return Boolean(family) && a.family_id === family;
-    if (a.category_id !== category) return false;
-    return !a.subcategory_id || a.subcategory_id === subcategory;
+export type CatalogueAttribute = {
+  id: string;
+  key?: string;
+  label?: string;
+  category_id: string;
+  subcategory_id: string | null;
+  family_id?: string | null;
+  is_active: boolean;
+  is_required: boolean;
+  data_type: string;
+  options: string[] | null;
+  min_value: number | null;
+  max_value: number | null;
+  sort_order?: number;
+};
+
+export const SUPABASE_PAGE_SIZE = 1000;
+
+/**
+ * Paginates a Supabase PostgREST query in chunks of 1,000 rows so large tables
+ * like `attribute_definitions` (3,650+ rows) and `catalogue_families` (820+ rows)
+ * are never silently truncated by PostgREST's default 1,000-row limit.
+ */
+export async function fetchAllPages<T>(
+  buildPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  pageSize = SUPABASE_PAGE_SIZE,
+): Promise<T[]> {
+  const all: T[] = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await buildPage(from, from + pageSize - 1);
+    if (error) throw error;
+    const batch = data ?? [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+  return all;
+}
+
+function sortCatalogueAttributes<T extends CatalogueAttribute>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    const orderDiff = (a.sort_order ?? 0) - (b.sort_order ?? 0);
+    if (orderDiff !== 0) return orderDiff;
+    return 0;
   });
+}
+
+/**
+ * Resolve one specification schema for the selected product:
+ * - When a product family is selected and has active family-specific attributes (`a.family_id === family`),
+ *   those family-specific attributes are authoritative and replace inherited category/subcategory defaults,
+ *   ordered by `sort_order`.
+ * - Otherwise, return active category/subcategory-level attributes (`!a.family_id`) matching the selected
+ *   category and subcategory, ordered by `sort_order`.
+ */
+export function applicableAttributes<T extends CatalogueAttribute>(rows: T[], category: string, subcategory: string, family = ''): T[] {
+  const active = rows.filter(a => a.is_active);
+  if (family) {
+    const specific = active.filter(a => a.family_id === family && (!category || !a.category_id || a.category_id === category));
+    if (specific.length > 0) {
+      return sortCatalogueAttributes(specific);
+    }
+  }
+  return sortCatalogueAttributes(
+    active.filter(a => !a.family_id && a.category_id === category && (!a.subcategory_id || a.subcategory_id === subcategory)),
+  );
 }
 export function validFamily(f: { category_id: string; subcategory_id: string | null; is_active: boolean }, category: string, subcategory: string) {
   return f.is_active && f.category_id === category && (!f.subcategory_id || f.subcategory_id === subcategory);

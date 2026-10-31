@@ -5,9 +5,9 @@ import { ADMIN_NAV, ENTITLEMENT_KEYS } from '@/lib/admin';
 const base = { id: 'a', category_id: 'c', subcategory_id: null, family_id: null, is_active: true, is_required: false, options: ['Matt', 'Gloss'], min_value: 1, max_value: 10 };
 
 describe('dynamic attributes', () => {
-  it('family-scoped attributes only apply to listings in that family', () => {
+  it('family-scoped attributes take precedence for that family and fall back to category attributes otherwise', () => {
     const rows = [{ ...base, id: 'all', data_type: 'text' }, { ...base, id: 'fam', family_id: 'floor', data_type: 'text' }];
-    expect(applicableAttributes(rows, 'c', '', 'floor').map(a => a.id)).toEqual(['all', 'fam']);
+    expect(applicableAttributes(rows, 'c', '', 'floor').map(a => a.id)).toEqual(['fam']);
     expect(applicableAttributes(rows, 'c', '', 'wall').map(a => a.id)).toEqual(['all']);
   });
   it('whole numbers reject decimals; decimals accept them', () => {

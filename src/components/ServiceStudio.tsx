@@ -31,7 +31,7 @@ import { parseDbError } from '@/lib/db-errors';
 import { FileDropzone } from '@/components/FileDropzone';
 import { MEDIA_LIMITS, validateUploadRequest } from '@/lib/media-policy';
 import { runUploadBatch, type UploadReporter } from '@/lib/upload-batch';
-import { attributeError, attributeValueColumns } from '@/lib/catalogue';
+import { attributeError, attributeValueColumns, fetchAllPages } from '@/lib/catalogue';
 
 export type ServiceRow = {
   id: string;
@@ -311,23 +311,45 @@ function ServiceWizard({
   const { data: tax } = useQuery({
     queryKey: ['service-taxonomy', seller.id],
     queryFn: async () => {
-      const [c, s, a] = await Promise.all([
-        supabase
-          .from('categories')
-          .select('*, niche:niches!inner(mode)')
-          .eq('niche.mode', 'service')
-          .eq('is_active', true)
-          .order('sort_order'),
-        supabase.from('subcategories').select('*').eq('is_active', true).order('sort_order'),
-        supabase.from('attribute_definitions').select('*').eq('is_active', true).order('sort_order'),
-      ]);
+      const c = await supabase
+        .from('categories')
+        .select('*, niche:niches!inner(mode)')
+        .eq('niche.mode', 'service')
+        .eq('is_active', true)
+        .order('sort_order')
+        .order('id');
       if (c.error) throw c.error;
-      if (s.error) throw s.error;
-      if (a.error) throw a.error;
+      const categories = c.data ?? [];
+      const categoryIds = categories.map((cat) => cat.id);
+      if (categoryIds.length === 0) {
+        return { categories: [], subs: [], attrs: [] };
+      }
+      const [subs, attrs] = await Promise.all([
+        fetchAllPages((from, to) =>
+          supabase
+            .from('subcategories')
+            .select('*')
+            .in('category_id', categoryIds)
+            .eq('is_active', true)
+            .order('sort_order')
+            .order('id')
+            .range(from, to),
+        ),
+        fetchAllPages((from, to) =>
+          supabase
+            .from('attribute_definitions')
+            .select('*')
+            .in('category_id', categoryIds)
+            .eq('is_active', true)
+            .order('sort_order')
+            .order('id')
+            .range(from, to),
+        ),
+      ]);
       return {
-        categories: c.data ?? [],
-        subs: s.data ?? [],
-        attrs: a.data ?? [],
+        categories,
+        subs,
+        attrs,
       };
     },
   });

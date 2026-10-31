@@ -12,11 +12,12 @@ import { MAX_IMAGE_BYTES, PRODUCT_MEDIA_ACCEPT, signedUrls, uploadListingPhoto, 
 import { resolveMediaMime, resourceTypeForMime, MEDIA_LIMITS, PHOTO_FORMATS_ERROR } from '@/lib/media-policy';
 import { FileDropzone } from '@/components/FileDropzone';
 import { runUploadBatch, type UploadReporter } from '@/lib/upload-batch';
-import { applicableAttributes, attributeError, attributeValueColumns, validFamily } from '@/lib/catalogue';
+import { applicableAttributes, attributeError, attributeValueColumns, fetchAllPages, validFamily } from '@/lib/catalogue';
 import { LocationSelector, locationNames, useLocationReference, type LocationValue } from '@/components/LocationSelector';
 import type { Database } from '@/integrations/supabase/types';
 
 type Listing = Database['public']['Tables']['listings']['Row'];
+type AttributeRow = Database['public']['Tables']['attribute_definitions']['Row'];
 const selectClass = 'h-10 w-full rounded-md border bg-card px-3 text-sm';
 const STEPS = ['Category', 'Specifications', 'Details', 'Location', 'Photos', 'Preview'] as const;
 const UNITS = ['', 'piece', 'set', 'pair', 'carton', 'box', 'pack', 'sqm', 'm', 'kg', 'tonne', 'litre', 'bag', 'roll', 'sheet'];
@@ -40,13 +41,96 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   const [current, setCurrent] = useState<Listing | null>(listing);
   const ref = useLocationReference();
 
-  const { data: tax } = useQuery({ queryKey: ['studio-taxonomy', seller.id], queryFn: async () => {
-    const [c, s, a, f] = await Promise.all([supabase.from('categories').select('*').eq('niche_id', seller.niche_id).eq('is_active', true).order('sort_order'), supabase.from('subcategories').select('*').eq('is_active', true).order('sort_order'), supabase.from('attribute_definitions').select('*').eq('is_active', true).order('sort_order'), supabase.from('catalogue_families').select('*').eq('is_active', true).order('sort_order')]);
-    for (const r of [c, s, a, f]) if (r.error) throw r.error; return { categories: c.data ?? [], subs: s.data ?? [], attrs: a.data ?? [], families: f.data ?? [] };
-  } });
+  const {
+    data: tax,
+    isLoading: taxLoading,
+    error: taxError,
+    refetch: refetchTax,
+  } = useQuery({
+    queryKey: ['studio-taxonomy', seller.id, seller.niche_id],
+    queryFn: async () => {
+      const c = await supabase
+        .from('categories')
+        .select('*')
+        .eq('niche_id', seller.niche_id)
+        .eq('is_active', true)
+        .order('sort_order')
+        .order('id');
+      if (c.error) throw c.error;
+      const categories = c.data ?? [];
+      const categoryIds = categories.map(cat => cat.id);
+      if (categoryIds.length === 0) {
+        return { categories: [], subs: [], attrs: [] as AttributeRow[], families: [] };
+      }
+      const [subs, attrs, families] = await Promise.all([
+        fetchAllPages((from, to) =>
+          supabase
+            .from('subcategories')
+            .select('*')
+            .in('category_id', categoryIds)
+            .eq('is_active', true)
+            .order('sort_order')
+            .order('id')
+            .range(from, to),
+        ),
+        fetchAllPages((from, to) =>
+          supabase
+            .from('attribute_definitions')
+            .select('*')
+            .in('category_id', categoryIds)
+            .eq('is_active', true)
+            .order('sort_order')
+            .order('id')
+            .range(from, to),
+        ),
+        fetchAllPages((from, to) =>
+          supabase
+            .from('catalogue_families')
+            .select('*')
+            .in('category_id', categoryIds)
+            .eq('is_active', true)
+            .order('sort_order')
+            .order('id')
+            .range(from, to),
+        ),
+      ]);
+      return { categories, subs, attrs, families };
+    },
+  });
+
+  const {
+    data: categoryScopedAttrs,
+    isLoading: categoryAttrsLoading,
+    error: categoryAttrsError,
+    refetch: refetchCategoryAttrs,
+  } = useQuery({
+    queryKey: ['studio-category-attributes', category],
+    enabled: Boolean(category),
+    queryFn: async () =>
+      fetchAllPages((from, to) =>
+        supabase
+          .from('attribute_definitions')
+          .select('*')
+          .eq('category_id', category)
+          .eq('is_active', true)
+          .order('sort_order')
+          .order('id')
+          .range(from, to),
+      ),
+  });
+
+  const attributePool = useMemo(() => {
+    const merged = new Map<string, AttributeRow>();
+    for (const a of tax?.attrs ?? []) merged.set(a.id, a);
+    for (const a of categoryScopedAttrs ?? []) merged.set(a.id, a);
+    return Array.from(merged.values());
+  }, [tax?.attrs, categoryScopedAttrs]);
+
+  const isTaxonomyLoading = taxLoading || (Boolean(category) && categoryAttrsLoading && !attributePool.some(a => a.category_id === category));
+  const taxonomyError = taxError ?? categoryAttrsError;
+
   const { data: currencies = [] } = useQuery({ queryKey: ['currencies'], queryFn: async () => (await supabase.from('currencies').select('code,name').order('code')).data ?? [] });
   const { data: saved = [] } = useQuery({ queryKey: ['editor-values', current?.id], enabled: !!current, queryFn: async () => { const r = await supabase.from('listing_attribute_values').select('*').eq('listing_id', current?.id ?? ''); if (r.error) throw r.error; return r.data; } });
-  useEffect(() => { if (saved.length) setValues(v => ({ ...Object.fromEntries(saved.map(s => [s.attribute_id, String(s.value_text ?? s.value_number ?? s.value_bool ?? '').split('|').join(', ')])), ...v })); }, [saved]);
   useEffect(() => { if (!currency && location.country) { const c = ref.data?.countries.find(x => x.code === location.country)?.currency_code; if (c) setCurrency(c); } }, [location.country, ref.data, currency]);
   const { data: catUsage } = useQuery({
     queryKey: ['seller-category-usage', seller.id],
@@ -68,9 +152,46 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
   const mediaKey = ['editor-media', current?.id];
   const { data: media = [] } = useQuery({ queryKey: mediaKey, enabled: !!current, queryFn: async () => { const r = await supabase.from('listing_media').select('id,role,position,media_id,media_assets(storage_path,resource_type,mime_type)').eq('listing_id', current?.id ?? '').order('position'); if (r.error) throw r.error; const urls = await signedUrls((r.data ?? []).map(m => (m.media_assets as any)?.storage_path ?? '')); return (r.data ?? []).map(m => ({ ...m, url: urls[(m.media_assets as any)?.storage_path ?? ''] })); } });
 
-  const attrs = useMemo(() => applicableAttributes(tax?.attrs ?? [], category, sub, family), [tax, category, sub, family]);
-  const families = (tax?.families ?? []).filter(f => validFamily(f, category, sub));
+  const categorySubs = useMemo(() => (tax?.subs ?? []).filter(s => s.category_id === category), [tax?.subs, category]);
+  const families = useMemo(() => (tax?.families ?? []).filter(f => validFamily(f, category, sub)), [tax?.families, category, sub]);
+  const attrs = useMemo(() => applicableAttributes(attributePool, category, sub, family), [attributePool, category, sub, family]);
   const labels = Object.fromEntries(attrs.map(a => [a.key, a.label]));
+
+  const categoryHasFamilySpecs = useMemo(
+    () => attributePool.some(a => a.is_active && a.category_id === category && Boolean(a.family_id)),
+    [attributePool, category],
+  );
+  const subFamiliesHaveSpecs = useMemo(
+    () => families.some(f => attributePool.some(a => a.is_active && a.family_id === f.id)),
+    [families, attributePool],
+  );
+  const categoryHasGenericSpecs = useMemo(
+    () => attributePool.some(a => a.is_active && a.category_id === category && !a.family_id),
+    [attributePool, category],
+  );
+  const requiresSubcategory = Boolean(category) && categorySubs.length > 0 && categoryHasFamilySpecs;
+  const requiresFamily = Boolean(category) && families.length > 0 && (subFamiliesHaveSpecs || (categoryHasFamilySpecs && !categoryHasGenericSpecs));
+
+  useEffect(() => {
+    if (!saved.length || isTaxonomyLoading) return;
+    const allowedIds = new Set(attrs.map(a => a.id));
+    const hydrated = Object.fromEntries(
+      saved
+        .filter(s => allowedIds.size === 0 || allowedIds.has(s.attribute_id))
+        .map(s => [s.attribute_id, String(s.value_text ?? s.value_number ?? s.value_bool ?? '').split('|').join(', ')]),
+    );
+    setValues(v => ({ ...hydrated, ...v }));
+  }, [saved, attrs, isTaxonomyLoading]);
+
+  // Keep attribute values isolated to the currently applicable specification schema when switching families or categories
+  useEffect(() => {
+    if (isTaxonomyLoading || !category) return;
+    const allowedIds = new Set(attrs.map(a => a.id));
+    setValues(prev => {
+      const nextEntries = Object.entries(prev).filter(([k]) => allowedIds.has(k));
+      return nextEntries.length === Object.keys(prev).length ? prev : Object.fromEntries(nextEntries);
+    });
+  }, [attrs, category, sub, family, isTaxonomyLoading]);
 
   // Auto-sync dimensional family (e.g., "60 × 60" / slug "60x60") to the "size" attribute when present
   const selectedFamilyObj = families.find(f => f.id === family);
@@ -87,17 +208,49 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
     }
   }, [sizeAttr, familyMatchedSize, values]);
 
+  const clearAttrErrors = (prevErrs: Record<string, string>, extraClear: Record<string, string> = {}) => {
+    const next = Object.fromEntries(Object.entries(prevErrs).filter(([k]) => !k.startsWith('attr:')));
+    return { ...next, ...extraClear };
+  };
+
+  const handleCategoryChange = (nextCategory: string) => {
+    setCategory(nextCategory);
+    setSub('');
+    setFamily('');
+    setValues({});
+    setErrs(prev => clearAttrErrors(prev, { category: '', subcategory: '', family: '' }));
+  };
+
+  const handleSubcategoryChange = (nextSub: string) => {
+    setSub(nextSub);
+    setFamily('');
+    const nextAttrs = applicableAttributes(attributePool, category, nextSub, '');
+    const allowedIds = new Set(nextAttrs.map(a => a.id));
+    setValues(prev => Object.fromEntries(Object.entries(prev).filter(([k]) => allowedIds.has(k))));
+    setErrs(prev => clearAttrErrors(prev, { subcategory: '', family: '' }));
+  };
+
+  const handleFamilyChange = (nextFamily: string) => {
+    setFamily(nextFamily);
+    const nextAttrs = applicableAttributes(attributePool, category, sub, nextFamily);
+    const allowedIds = new Set(nextAttrs.map(a => a.id));
+    setValues(prev => Object.fromEntries(Object.entries(prev).filter(([k]) => allowedIds.has(k))));
+    setErrs(prev => clearAttrErrors(prev, { family: '' }));
+  };
+
   const validate = (s: number, forPublish = false) => {
     const e: Record<string, string> = {};
-    const selectedCategoryName = tax?.categories.find(c => c.id === category)?.name?.trim().toLowerCase();
-    const isRoofingMaterials = selectedCategoryName === 'roofing materials';
     if (s >= 0) {
       if (!category) {
         e['category'] = 'Choose a category.';
-      } else if (isRoofingMaterials && !sub) {
-        e['subcategory'] = 'Choose a roofing subcategory.';
-      } else if (isRoofingMaterials && !family) {
-        e['family'] = 'Choose a product family so the correct roofing specifications can load.';
+      } else if (isTaxonomyLoading) {
+        e['category'] = 'Please wait while category specifications load.';
+      } else if (taxonomyError) {
+        e['category'] = 'Specifications could not be loaded. Please retry.';
+      } else if (requiresSubcategory && !sub) {
+        e['subcategory'] = 'Choose a subcategory.';
+      } else if (requiresFamily && !family) {
+        e['family'] = 'Choose a product family so the correct specifications can load.';
       } else if (catUsage && catUsage.limit > 0) {
         const isAlreadyUsed = (catUsage.used_category_ids || []).includes(category);
         const isCurrentListingCat = listing?.category_id === category;
@@ -111,7 +264,7 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
     if (s >= 3) { if (!location.country) e['location'] = 'Choose a country.'; if (origin && !/^[A-Za-z]{2}$/.test(origin)) e['origin'] = 'Use a two-letter country code, e.g. CN.'; }
     setErrs(e); return Object.keys(e).length === 0;
   };
-  const firstBadStep = (e: Record<string, string>) => e['category'] ? 0 : Object.keys(e).some(k => k.startsWith('attr:')) ? 1 : (e['title'] || e['price'] || e['currency']) ? 2 : 3;
+  const firstBadStep = (e: Record<string, string>) => (e['category'] || e['subcategory'] || e['family']) ? 0 : Object.keys(e).some(k => k.startsWith('attr:')) ? 1 : (e['title'] || e['price'] || e['currency']) ? 2 : 3;
 
   async function saveDraft(): Promise<Listing | null> {
     if (!validate(3)) { setStep(s => Math.min(s, 3)); return null; }
@@ -187,7 +340,8 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
       let imageCount = existingImages.length;
 
       // Verify that if no images exist, the first file in batch MUST be an image
-      const firstMime = resolveMediaMime(files[0]);
+      const firstFile = files[0];
+      const firstMime = firstFile ? resolveMediaMime(firstFile) : null;
       const firstRt = firstMime ? resourceTypeForMime(firstMime) : null;
       if (imageCount === 0 && firstRt === 'video') {
         throw new Error('A valid product image must be uploaded before adding a video. The first product asset must be an image.');
@@ -248,8 +402,17 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
       </p>
     </div>
     <ol className="mb-6 flex gap-1 overflow-x-auto pb-1" aria-label="Steps">
-      {STEPS.map((s, i) => <li key={s}><button type="button" disabled={busy || (i > 3 && !current)} aria-current={i === step ? 'step' : undefined} onClick={() => { if (i <= step || current) setStep(i); }} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${i === step ? 'bg-primary text-primary-foreground' : i < step ? 'bg-secondary text-foreground' : 'bg-card text-muted-foreground'} disabled:opacity-50`}>{i + 1}. {s}</button></li>)}
+      {STEPS.map((s, i) => <li key={s}><button type="button" disabled={busy || isTaxonomyLoading || (i > 3 && !current)} aria-current={i === step ? 'step' : undefined} onClick={() => { if (i <= step) { setStep(i); } else if (current && validate(Math.min(i - 1, 3))) { setStep(i); } }} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${i === step ? 'bg-primary text-primary-foreground' : i < step ? 'bg-secondary text-foreground' : 'bg-card text-muted-foreground'} disabled:opacity-50`}>{i + 1}. {s}</button></li>)}
     </ol>
+
+    {taxonomyError && (
+      <div role="alert" className="mb-4 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-xs text-destructive">
+        <p className="font-semibold">Product taxonomy or specifications could not load.</p>
+        <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => { void refetchTax(); if (category) void refetchCategoryAttrs(); }}>
+          Retry loading specifications
+        </Button>
+      </div>
+    )}
 
     {step === 0 && <section className="space-y-4">
       {catUsage && catUsage.limit > 0 && (
@@ -269,7 +432,7 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
           className={selectClass}
           value={category}
           aria-invalid={!!errs['category']}
-          onChange={e => { setCategory(e.target.value); setSub(''); setFamily(''); }}
+          onChange={e => handleCategoryChange(e.target.value)}
         >
           <option value="">Select category</option>
           {tax?.categories.map(c => {
@@ -284,23 +447,38 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
         </select>
         <Err m={errs['category']} />
       </div>
-      <div><Label htmlFor="w-sub">Subcategory</Label><select id="w-sub" className={selectClass} value={sub} aria-invalid={!!errs['subcategory']} disabled={!category} onChange={e => { setSub(e.target.value); setFamily(''); setErrs(v => ({ ...v, subcategory: '', family: '' })); }}><option value="">Select subcategory</option>{tax?.subs.filter(s => s.category_id === category).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select><Err m={errs['subcategory']} /></div>
-      <div><Label htmlFor="w-family">Product family</Label><select id="w-family" className={selectClass} value={family} aria-invalid={!!errs['family']} disabled={!sub} onChange={e => { setFamily(e.target.value); setErrs(v => ({ ...v, family: '' })); }}><option value="">Select product family</option>{families.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select><Err m={errs['family']} /><p className="mt-1 text-xs text-muted-foreground">Products in the same family appear together as related products.</p></div>
+      <div><Label htmlFor="w-sub">Subcategory{requiresSubcategory && <span className="text-primary"> *</span>}</Label><select id="w-sub" className={selectClass} value={sub} aria-invalid={!!errs['subcategory']} disabled={!category || isTaxonomyLoading} onChange={e => handleSubcategoryChange(e.target.value)}><option value="">Select subcategory</option>{categorySubs.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select><Err m={errs['subcategory']} /></div>
+      <div><Label htmlFor="w-family">Product family{requiresFamily && <span className="text-primary"> *</span>}</Label><select id="w-family" className={selectClass} value={family} aria-invalid={!!errs['family']} disabled={!category || isTaxonomyLoading || (categorySubs.length > 0 && !sub)} onChange={e => handleFamilyChange(e.target.value)}><option value="">Select product family</option>{families.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select><Err m={errs['family']} /><p className="mt-1 text-xs text-muted-foreground">Products in the same family appear together as related products and load family-specific technical specifications.</p></div>
+      {isTaxonomyLoading && category && (
+        <p className="text-xs text-muted-foreground">Loading specifications for selected category…</p>
+      )}
     </section>}
 
     {step === 1 && <section className="space-y-4">
-      {!attrs.length && <p className="text-sm text-muted-foreground">No specifications are defined for this selection. Continue to the next step.</p>}
-      {familyMatchedSize && sizeAttr && (
-        <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
-          <span className="font-semibold text-primary">{sizeAttr.label}:</span> Locked to <span className="font-bold">{selectedFamilyObj?.name}</span> from your selected product family.
-        </div>
+      {isTaxonomyLoading ? (
+        <p className="text-sm text-muted-foreground">Loading product specifications…</p>
+      ) : !attrs.length ? (
+        <p className="text-sm text-muted-foreground">No specifications are defined for this selection. Continue to the next step.</p>
+      ) : (
+        <>
+          {(famName || subName || catName) && (
+            <div className="rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
+              Showing <span className="font-semibold text-foreground">{attrs.length}</span> technical specification{attrs.length === 1 ? '' : 's'} for <span className="font-semibold text-foreground">{[catName, subName, famName].filter(Boolean).join(' › ')}</span>
+            </div>
+          )}
+          {familyMatchedSize && sizeAttr && (
+            <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
+              <span className="font-semibold text-primary">{sizeAttr.label}:</span> Locked to <span className="font-bold">{selectedFamilyObj?.name}</span> from your selected product family.
+            </div>
+          )}
+          {attrs.filter(a => !(familyMatchedSize && sizeAttr && a.id === sizeAttr.id)).map(a => { const id = `attr:${a.id}`; const v = values[a.id] ?? ''; const set = (x: string) => setValues(s => ({ ...s, [a.id]: x }));
+            return <div key={a.id}><Label htmlFor={id}>{a.label}{a.unit ? ` (${a.unit})` : ''}{a.is_required && <span className="text-primary"> *</span>}</Label>
+              {a.data_type === 'select' || a.data_type === 'boolean' ? <select id={id} className={selectClass} value={v} onChange={e => set(e.target.value)} aria-invalid={!!errs[id]}><option value="">Not specified</option>{(a.data_type === 'boolean' ? [['true', 'Yes'], ['false', 'No']] : (a.options ?? []).map(o => [o, o])).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              : a.data_type === 'multiselect' ? <div className="flex flex-wrap gap-2" role="group" aria-label={a.label}>{(a.options ?? []).map(o => { const on = v.split(/[|,]/).map(x => x.trim()).includes(o); return <button type="button" key={o} aria-pressed={on} onClick={() => { const cur = v.split(/[|,]/).map(x => x.trim()).filter(Boolean); set((on ? cur.filter(x => x !== o) : [...cur, o]).join(', ')); }} className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-primary bg-primary/15 text-primary' : ''}`}>{o}</button>; })}</div>
+              : <Input id={id} value={v} onChange={e => set(e.target.value)} aria-invalid={!!errs[id]} type={['number', 'decimal', 'measurement'].includes(a.data_type) ? 'number' : a.data_type === 'date' ? 'date' : 'text'} step={a.data_type === 'number' ? '1' : 'any'} {...(a.min_value != null ? { min: a.min_value } : {})} {...(a.max_value != null ? { max: a.max_value } : {})} />}
+              {a.help_text && <p className="mt-1 text-xs text-muted-foreground">{a.help_text}</p>}<Err m={errs[id]} /></div>; })}
+        </>
       )}
-      {attrs.filter(a => !(familyMatchedSize && sizeAttr && a.id === sizeAttr.id)).map(a => { const id = `attr:${a.id}`; const v = values[a.id] ?? ''; const set = (x: string) => setValues(s => ({ ...s, [a.id]: x }));
-        return <div key={a.id}><Label htmlFor={id}>{a.label}{a.unit ? ` (${a.unit})` : ''}{a.is_required && <span className="text-primary"> *</span>}</Label>
-          {a.data_type === 'select' || a.data_type === 'boolean' ? <select id={id} className={selectClass} value={v} onChange={e => set(e.target.value)} aria-invalid={!!errs[id]}><option value="">Not specified</option>{(a.data_type === 'boolean' ? [['true', 'Yes'], ['false', 'No']] : (a.options ?? []).map(o => [o, o])).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          : a.data_type === 'multiselect' ? <div className="flex flex-wrap gap-2" role="group" aria-label={a.label}>{(a.options ?? []).map(o => { const on = v.split(/[|,]/).map(x => x.trim()).includes(o); return <button type="button" key={o} aria-pressed={on} onClick={() => { const cur = v.split(/[|,]/).map(x => x.trim()).filter(Boolean); set((on ? cur.filter(x => x !== o) : [...cur, o]).join(', ')); }} className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-primary bg-primary/15 text-primary' : ''}`}>{o}</button>; })}</div>
-          : <Input id={id} value={v} onChange={e => set(e.target.value)} aria-invalid={!!errs[id]} type={['number', 'decimal', 'measurement'].includes(a.data_type) ? 'number' : a.data_type === 'date' ? 'date' : 'text'} step={a.data_type === 'number' ? '1' : 'any'} {...(a.min_value != null ? { min: a.min_value } : {})} {...(a.max_value != null ? { max: a.max_value } : {})} />}
-          {a.help_text && <p className="mt-1 text-xs text-muted-foreground">{a.help_text}</p>}<Err m={errs[id]} /></div>; })}
     </section>}
 
     {step === 2 && <section className="space-y-4">
@@ -364,9 +542,9 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
     )}{message && <p role="status" className="mt-5 text-primary">{message}</p>}
     <div className="mt-8 flex flex-wrap gap-3">
       {step > 0 && <Button variant="outline" disabled={busy} onClick={() => setStep(s => s - 1)}><ArrowLeft className="size-4" />Back</Button>}
-      {step < STEPS.length - 1 && <Button disabled={busy || (step === 4 && !current)} onClick={() => void next()}>{step === 3 ? (busy ? 'Saving…' : 'Save & add photos') : 'Next'}<ArrowRight className="size-4" /></Button>}
-      {step >= 2 && <Button variant="secondary" disabled={busy} onClick={() => void saveDraft()}>{current?.status === 'published' ? 'Save changes' : 'Save draft'}</Button>}
-      {step === 5 && current?.status !== 'published' && <Button disabled={busy} onClick={() => void publish()}><Check className="size-4" />Publish</Button>}
+      {step < STEPS.length - 1 && <Button disabled={busy || isTaxonomyLoading || (step === 4 && !current)} onClick={() => void next()}>{step === 3 ? (busy ? 'Saving…' : 'Save & add photos') : 'Next'}<ArrowRight className="size-4" /></Button>}
+      {step >= 2 && <Button variant="secondary" disabled={busy || isTaxonomyLoading} onClick={() => void saveDraft()}>{current?.status === 'published' ? 'Save changes' : 'Save draft'}</Button>}
+      {step === 5 && current?.status !== 'published' && <Button disabled={busy || isTaxonomyLoading} onClick={() => void publish()}><Check className="size-4" />Publish</Button>}
       {current?.status === 'published' && <Button asChild variant="outline"><Link to="/p/$slug" params={{ slug: current.slug }}>View live product</Link></Button>}
     </div>
   </div>;
