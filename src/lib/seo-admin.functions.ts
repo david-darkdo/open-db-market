@@ -174,7 +174,7 @@ export const processAdminOutboxQueueFn = createServerFn({ method: 'POST' })
   .handler(async ({ context, data }) => {
     const supabase = context.supabase;
     await assertAdmin(supabase);
-    return processDiscoveryOutboxQueue(supabase, { batchSize: data?.batchSize ?? 200 });
+    return processDiscoveryOutboxQueue(supabase, { batchSize: data?.batchSize ?? 200, runSource: 'admin_manual' });
   });
 
 export const retryFailedOutboxEventsFn = createServerFn({ method: 'POST' })
@@ -200,7 +200,7 @@ export const dispatchAdminIndexNowFn = createServerFn({ method: 'POST' })
     const mode = data?.mode ?? 'outbox';
 
     if (mode === 'outbox') {
-      const report = await processDiscoveryOutboxQueue(supabase, { batchSize: 200 });
+      const report = await processDiscoveryOutboxQueue(supabase, { batchSize: 200, runSource: 'admin_manual' });
       return {
         configured: Boolean(getServerIndexNowKey()),
         submittedCount: report.submittedCount,

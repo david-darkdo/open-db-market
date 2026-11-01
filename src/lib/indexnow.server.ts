@@ -205,12 +205,17 @@ export interface QueueProcessingReport {
   httpStatus: number | null;
   error?: string | undefined;
   durationMs: number;
+  batchesProcessed?: number;
 }
 
 /**
- * Process due outbox events safely and idempotently.
+ * Process due outbox events safely, idempotently, and within execution time budgets.
  * Uses atomic row locking (FOR UPDATE SKIP LOCKED) to prevent concurrent workers
  * from dispatching the same URLs simultaneously.
+ *
+ * Supports bounded multi-batch execution: processes multiple batches in one cron invocation
+ * while respecting Vercel function timeout limits (stops safely before budget exhaustion).
+ * Records an execution audit row in public.seo_discovery_run_log.
  */
 export async function processDiscoveryOutboxQueue(
   supabase: any,
@@ -218,111 +223,155 @@ export async function processDiscoveryOutboxQueue(
     batchSize?: number;
     lockSeconds?: number;
     keyOverride?: string | null;
+    runSource?: 'scheduled_cron' | 'admin_manual' | 'cli_backfill';
+    maxExecutionTimeMs?: number;
   } = {}
 ): Promise<QueueProcessingReport> {
   const startMs = Date.now();
+  const startedAt = new Date().toISOString();
   const batchSize = Math.max(1, Math.min(options.batchSize ?? 200, 1000));
   const lockSeconds = options.lockSeconds ?? 300;
+  const runSource = options.runSource ?? 'scheduled_cron';
+  const maxExecutionTimeMs = options.maxExecutionTimeMs ?? 8000; // 8 second default budget
 
-  let claimedRows: Array<{
-    id: string;
-    canonical_url: string;
-    entity_type?: string;
-    event_type?: string;
-    attempts: number;
-  }> = [];
+  let totalClaimed = 0;
+  let totalSubmitted = 0;
+  let totalFailed = 0;
+  let lastHttpStatus: number | null = 200;
+  let overallAccepted = true;
+  let lastError: string | undefined = undefined;
+  let batchesProcessed = 0;
 
-  // Atomic RPC claim with row-level locks (FOR UPDATE SKIP LOCKED)
-  try {
-    const { data, error } = await supabase.rpc('claim_seo_discovery_queue', {
-      p_batch_size: batchSize,
-      p_lock_seconds: lockSeconds,
+  const maxBatches = 10;
+
+  while (batchesProcessed < maxBatches) {
+    // 1. Time-budget check: ensure we leave at least 2000ms headroom for network reporting & DB write
+    if (Date.now() - startMs > maxExecutionTimeMs - 2000) {
+      break;
+    }
+
+    let batchRows: Array<{
+      id: string;
+      canonical_url: string;
+      entity_type?: string;
+      entity_id?: string;
+      event_type?: string;
+      attempts: number;
+    }> = [];
+
+    // Atomic RPC claim with row-level locks & pre-submission eligibility rechecking
+    try {
+      const { data, error } = await supabase.rpc('claim_seo_discovery_queue', {
+        p_batch_size: batchSize,
+        p_lock_seconds: lockSeconds,
+      });
+
+      if (error) {
+        lastError = `CLAIM_FAILED: ${error.message ?? 'Atomic claim RPC failed'}`;
+        overallAccepted = false;
+        break;
+      }
+
+      if (Array.isArray(data)) {
+        batchRows = data.map((r: any) => ({
+          id: String(r.id),
+          canonical_url: String(r.canonical_url),
+          entity_type: r.entity_type ? String(r.entity_type) : undefined,
+          entity_id: r.entity_id ? String(r.entity_id) : undefined,
+          event_type: r.event_type ? String(r.event_type) : undefined,
+          attempts: Number(r.attempts ?? 0),
+        }));
+      }
+    } catch (err: any) {
+      lastError = `CLAIM_FAILED: ${err?.message ?? 'Atomic claim RPC execution error'}`;
+      overallAccepted = false;
+      break;
+    }
+
+    // If no records were claimed, the queue is drained: exit cleanly
+    if (batchRows.length === 0) {
+      break;
+    }
+
+    batchesProcessed++;
+    totalClaimed += batchRows.length;
+
+    const candidateUrls = batchRows.map((r) => r.canonical_url);
+    const submitResult = await submitIndexNowBatch(candidateUrls, {
+      enforceCooldown: false,
+      keyOverride: options.keyOverride,
     });
-    if (error) {
-      return {
-        claimedCount: 0,
-        submittedCount: 0,
-        accepted: false,
-        httpStatus: null,
-        error: `CLAIM_FAILED: ${error.message ?? 'Atomic claim RPC failed'}`,
-        durationMs: Date.now() - startMs,
-      };
+
+    lastHttpStatus = submitResult.httpStatus;
+
+    if (!submitResult.accepted) {
+      overallAccepted = false;
+      lastError = submitResult.error ?? `HTTP ${submitResult.httpStatus}`;
+      totalFailed += batchRows.length;
+    } else {
+      totalSubmitted += submitResult.submittedCount;
     }
-    if (Array.isArray(data)) {
-      claimedRows = data.map((r: any) => ({
-        id: String(r.id),
-        canonical_url: String(r.canonical_url),
-        entity_type: r.entity_type ? String(r.entity_type) : undefined,
-        event_type: r.event_type ? String(r.event_type) : undefined,
-        attempts: Number(r.attempts ?? 0),
-      }));
+
+    // Report batch results back to database via atomic RPC
+    const reportPayload = batchRows.map((row) => ({
+      id: row.id,
+      accepted: submitResult.accepted,
+      http_status: submitResult.httpStatus,
+      error: submitResult.error ?? null,
+    }));
+
+    try {
+      const { error: rpcErr } = await supabase.rpc('report_seo_discovery_batch', {
+        p_results: reportPayload,
+      });
+      if (rpcErr) {
+        lastError = `REPORT_FAILED: ${rpcErr.message ?? 'Atomic report RPC failed'}`;
+        overallAccepted = false;
+        break;
+      }
+    } catch (err: any) {
+      lastError = `REPORT_FAILED: ${err?.message ?? 'Atomic report RPC execution error'}`;
+      overallAccepted = false;
+      break;
     }
-  } catch (err: any) {
-    return {
-      claimedCount: 0,
-      submittedCount: 0,
-      accepted: false,
-      httpStatus: null,
-      error: `CLAIM_FAILED: ${err?.message ?? 'Atomic claim RPC execution error'}`,
-      durationMs: Date.now() - startMs,
-    };
+
+    // If IndexNow rejected this batch, don't continue hammering with subsequent batches
+    if (!submitResult.accepted) {
+      break;
+    }
+
+    // If the claimed rows were fewer than batchSize, queue is drained
+    if (batchRows.length < batchSize) {
+      break;
+    }
   }
 
-  if (claimedRows.length === 0) {
-    return {
-      claimedCount: 0,
-      submittedCount: 0,
-      accepted: true,
-      httpStatus: 200,
-      durationMs: Date.now() - startMs,
-    };
-  }
+  const durationMs = Date.now() - startMs;
 
-  const candidateUrls = claimedRows.map((r) => r.canonical_url);
-  const submitResult = await submitIndexNowBatch(candidateUrls, {
-    enforceCooldown: false,
-    keyOverride: options.keyOverride,
-  });
-
-  // Report results back to database via atomic RPC
-  const reportPayload = claimedRows.map((row) => ({
-    id: row.id,
-    accepted: submitResult.accepted,
-    http_status: submitResult.httpStatus,
-    error: submitResult.error ?? null,
-  }));
-
+  // Asynchronously record execution audit log in public.seo_discovery_run_log
   try {
-    const { error: rpcErr } = await supabase.rpc('report_seo_discovery_batch', {
-      p_results: reportPayload,
+    await supabase.from('seo_discovery_run_log').insert({
+      run_source: runSource,
+      started_at: startedAt,
+      completed_at: new Date().toISOString(),
+      claimed_count: totalClaimed,
+      submitted_count: totalSubmitted,
+      failed_count: totalFailed,
+      http_status: lastHttpStatus,
+      duration_ms: durationMs,
+      error_message: lastError ?? null,
     });
-    if (rpcErr) {
-      return {
-        claimedCount: claimedRows.length,
-        submittedCount: submitResult.submittedCount,
-        accepted: false,
-        httpStatus: submitResult.httpStatus,
-        error: `REPORT_FAILED: ${rpcErr.message ?? 'Atomic report RPC failed'}`,
-        durationMs: Date.now() - startMs,
-      };
-    }
-  } catch (err: any) {
-    return {
-      claimedCount: claimedRows.length,
-      submittedCount: submitResult.submittedCount,
-      accepted: false,
-      httpStatus: submitResult.httpStatus,
-      error: `REPORT_FAILED: ${err?.message ?? 'Atomic report RPC execution error'}`,
-      durationMs: Date.now() - startMs,
-    };
+  } catch {
+    // Non-blocking: failure to write audit log must never fail worker execution
   }
 
   return {
-    claimedCount: claimedRows.length,
-    submittedCount: submitResult.submittedCount,
-    accepted: submitResult.accepted,
-    httpStatus: submitResult.httpStatus,
-    error: submitResult.error,
-    durationMs: Date.now() - startMs,
+    claimedCount: totalClaimed,
+    submittedCount: totalSubmitted,
+    accepted: overallAccepted,
+    httpStatus: lastHttpStatus,
+    error: lastError,
+    durationMs,
+    batchesProcessed,
   };
 }

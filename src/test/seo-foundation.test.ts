@@ -275,6 +275,7 @@ describe('3. Schema.org JSON-LD structured data builders', () => {
     expect((withPrice['offers'] as any)?.['@type']).toBe('Offer');
     expect((withPrice['offers'] as any)?.price).toBe('9500');
     expect((withPrice['offers'] as any)?.priceCurrency).toBe('NGN');
+    expect((withPrice['offers'] as any)?.availability).toBeUndefined();
     expect(withPrice['aggregateRating']).toBeUndefined();
 
     const withoutPrice = buildProductJsonLd({

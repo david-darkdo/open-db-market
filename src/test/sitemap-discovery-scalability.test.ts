@@ -626,4 +626,102 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
       expect(json.error).toContain('SERVICE_UNAVAILABLE');
     });
   });
+  describe('6. Discovery Security, Pre-Submission Eligibility & Bounded Worker Execution', () => {
+    it('executes bounded multi-batch worker runs and inserts execution run log', async () => {
+      let callCount = 0;
+      const mockInsert = vi.fn().mockResolvedValue({ error: null });
+      const mockSupabase = {
+        rpc: vi.fn(async (rpcName: string, params: any) => {
+          if (rpcName === 'claim_seo_discovery_queue') {
+            callCount++;
+            if (callCount === 1) {
+              return {
+                data: [
+                  { id: 'ev-1', canonical_url: 'https://zitromarket.com/c/tiles', entity_type: 'category', event_type: 'updated', attempts: 0 },
+                  { id: 'ev-2', canonical_url: 'https://zitromarket.com/p/royal-tile', entity_type: 'product', event_type: 'published', attempts: 0 },
+                ],
+                error: null,
+              };
+            }
+            // Second batch returns 0 rows (drained)
+            return { data: [], error: null };
+          }
+          if (rpcName === 'report_seo_discovery_batch') {
+            return { data: null, error: null };
+          }
+          return { data: null, error: null };
+        }),
+        from: vi.fn((table: string) => {
+          if (table === 'seo_discovery_run_log') {
+            return { insert: mockInsert };
+          }
+          return { insert: vi.fn() };
+        }),
+      };
+
+      const globalFetch = global.fetch;
+      global.fetch = vi.fn().mockResolvedValue({
+        status: 200,
+      } as any);
+
+      process.env['INDEXNOW_KEY'] = 'test-key-32-chars-long-1234567890';
+
+      const report = await processDiscoveryOutboxQueue(mockSupabase, {
+        batchSize: 10,
+        runSource: 'scheduled_cron',
+        maxExecutionTimeMs: 10000,
+      });
+
+      expect(report.claimedCount).toBe(2);
+      expect(report.submittedCount).toBe(2);
+      expect(report.accepted).toBe(true);
+      expect(report.batchesProcessed).toBe(1);
+      expect(mockSupabase.rpc).toHaveBeenCalledWith('claim_seo_discovery_queue', expect.anything());
+      expect(mockSupabase.rpc).toHaveBeenCalledWith('report_seo_discovery_batch', expect.anything());
+      expect(mockInsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          run_source: 'scheduled_cron',
+          claimed_count: 2,
+          submitted_count: 2,
+          failed_count: 0,
+        })
+      );
+
+      global.fetch = globalFetch;
+    });
+
+    it('stops safely before timeout when execution budget is near exhaustion', async () => {
+      const mockSupabase = {
+        rpc: vi.fn(async (rpcName: string) => {
+          if (rpcName === 'claim_seo_discovery_queue') {
+            return {
+              data: [{ id: 'ev-loop', canonical_url: 'https://zitromarket.com/c/doors', entity_type: 'category', attempts: 0 }],
+              error: null,
+            };
+          }
+          return { data: null, error: null };
+        }),
+        from: vi.fn(() => ({ insert: vi.fn().mockResolvedValue({ error: null }) })),
+      };
+
+      const globalFetch = global.fetch;
+      global.fetch = vi.fn().mockImplementation(async () => {
+        // Artificially simulate 50ms latency
+        await new Promise((r) => setTimeout(r, 50));
+        return { status: 200 } as any;
+      });
+
+      process.env['INDEXNOW_KEY'] = 'test-key-32-chars-long-1234567890';
+
+      // Very small budget: 60ms (should break early without looping 10 times)
+      const report = await processDiscoveryOutboxQueue(mockSupabase, {
+        batchSize: 1,
+        maxExecutionTimeMs: 80,
+      });
+
+      expect(report.batchesProcessed).toBeLessThanOrEqual(2);
+
+      global.fetch = globalFetch;
+    });
+  });
 });

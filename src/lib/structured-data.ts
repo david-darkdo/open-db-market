@@ -146,7 +146,6 @@ export function buildProductJsonLd(input: ProductJsonLdInput): Record<string, un
       url,
       priceCurrency: currency,
       price: rawAmount.toFixed(2).replace(/\.00$/, ''),
-      availability: 'https://schema.org/InStock',
     };
 
     if (input.sellerName) {

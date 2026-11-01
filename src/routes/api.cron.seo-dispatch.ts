@@ -77,7 +77,7 @@ async function handleCron(request: Request): Promise<Response> {
       sb = publicDb();
     }
 
-    const report = await processDiscoveryOutboxQueue(sb, { batchSize: 200 });
+    const report = await processDiscoveryOutboxQueue(sb, { batchSize: 200, runSource: 'scheduled_cron' });
 
     return new Response(
       JSON.stringify({
