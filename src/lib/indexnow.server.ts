@@ -350,12 +350,25 @@ export async function processDiscoveryOutboxQueue(
 
   // Asynchronously record execution audit log in public.seo_discovery_run_log
   try {
+    let totalSkipped = 0;
+    try {
+      const { count } = await supabase
+        .from('seo_discovery_outbox')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'skipped')
+        .gte('updated_at', startedAt);
+      totalSkipped = count ?? 0;
+    } catch {
+      totalSkipped = 0;
+    }
+
     await supabase.from('seo_discovery_run_log').insert({
       run_source: runSource,
       started_at: startedAt,
       completed_at: new Date().toISOString(),
       claimed_count: totalClaimed,
       submitted_count: totalSubmitted,
+      skipped_count: totalSkipped,
       failed_count: totalFailed,
       http_status: lastHttpStatus,
       duration_ms: durationMs,
