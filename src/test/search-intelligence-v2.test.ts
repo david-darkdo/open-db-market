@@ -9,6 +9,7 @@ import {
   searchLocationFeedV2Fn,
   logSearchEventFn,
 } from '@/lib/search.functions';
+import { ACTIVE_MAP_PROVIDER, OPENFREEMAP_POSITRON } from '@/lib/map-provider';
 
 describe('Zitro Market — Phase 2B Global Search Intelligence & Location Discovery', () => {
   describe('1. V2 Search Server Function Signatures & Structure', () => {
@@ -36,6 +37,24 @@ describe('Zitro Market — Phase 2B Global Search Intelligence & Location Discov
       expect(searchRouteCode).not.toContain("label: 'Users'");
       expect(searchRouteCode).not.toContain("label: \"Users\"");
       expect(searchRouteCode).not.toContain("tab: 'users'");
+    });
+
+    it('enforces two distinct search entry states: default mixed feed vs submitted results', () => {
+      const searchRoutePath = path.resolve('src/routes/search.tsx');
+      const searchRouteCode = fs.readFileSync(searchRoutePath, 'utf8');
+
+      // State determination logic
+      expect(searchRouteCode).toContain('hasSubmittedQuery');
+      expect(searchRouteCode).toContain('!hasSubmittedQuery');
+
+      // Default mixed discovery feed rendered when no query submitted
+      expect(searchRouteCode).toContain('mixedStream.map');
+
+      // 5 tabs visible only when keyword is submitted
+      expect(searchRouteCode).toContain('{hasSubmittedQuery && (');
+
+      // Fresh search submission resets active tab to Products
+      expect(searchRouteCode).toContain("tab: 'products'");
     });
   });
 
@@ -103,19 +122,25 @@ describe('Zitro Market — Phase 2B Global Search Intelligence & Location Discov
     });
   });
 
-  describe('4. Zero-Cost Map & Tile Provider Guarantee', () => {
-    it('uses CartoDB Positron and OpenStreetMap tiles with zero API keys or monthly costs', () => {
+  describe('4. Zero-Cost Vector Map & OpenFreeMap Provider Guarantee', () => {
+    it('uses OpenFreeMap Positron vector tiles with zero API keys or monthly costs', () => {
+      expect(ACTIVE_MAP_PROVIDER.id).toBe('openfreemap-positron');
+      expect(ACTIVE_MAP_PROVIDER.styleUrl).toBe('https://tiles.openfreemap.org/styles/positron');
+      expect(ACTIVE_MAP_PROVIDER.attribution).toContain('OpenStreetMap');
+      expect(ACTIVE_MAP_PROVIDER.attribution).toContain('OpenFreeMap');
+      expect(ACTIVE_MAP_PROVIDER.attribution).toContain('OpenMapTiles');
+
       const mapComponentPath = path.resolve('src/components/map/MarketplaceMap.tsx');
       const mapComponentCode = fs.readFileSync(mapComponentPath, 'utf8');
 
-      // Must use CartoDB Positron free tiles
-      expect(mapComponentCode).toContain('cartocdn.com');
-      // Must attribute OpenStreetMap and CARTO
-      expect(mapComponentCode).toContain('OpenStreetMap');
-      expect(mapComponentCode).toContain('CARTO');
-      // Must not require proprietary Mapbox, Google Maps, or paid subscription tokens
+      // Uses MapLibre GL vector engine
+      expect(mapComponentCode).toContain('maplibre-gl');
+      expect(mapComponentCode).toContain('ACTIVE_MAP_PROVIDER.styleUrl');
+
+      // Zero proprietary API tokens required
       expect(mapComponentCode).not.toContain('MAPBOX_ACCESS_TOKEN');
       expect(mapComponentCode).not.toContain('GOOGLE_MAPS_API_KEY');
+      expect(mapComponentCode).not.toContain('cartocdn.com');
     });
   });
 

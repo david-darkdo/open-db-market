@@ -1,17 +1,18 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import type { LocationFeedV2Item } from "@/lib/search.functions";
-import { Locate, Navigation, MapPin, Layers, AlertCircle, ShoppingBag, Wrench } from "lucide-react";
+import { Locate, MapPin, AlertCircle, ShoppingBag, Wrench } from "lucide-react";
 import { publicMediaUrl, formatNaira } from "@/lib/format";
+import { ACTIVE_MAP_PROVIDER } from "@/lib/map-provider";
 
-// Import Leaflet styles
-import "leaflet/dist/leaflet.css";
+// Import MapLibre GL styles
+import "maplibre-gl/dist/maplibre-gl.css";
 
 export interface MapBounds {
   minLat: number;
   maxLat: number;
   minLng: number;
   maxLng: number;
-  center: [number, number];
+  center: [number, number]; // [lat, lng]
   zoom: number;
 }
 
@@ -20,74 +21,71 @@ export interface MarketplaceMapProps {
   selectedId?: string | null;
   onSelectItem?: (item: LocationFeedV2Item) => void;
   onViewportChange?: (bounds: MapBounds) => void;
-  initialCenter?: [number, number];
+  initialCenter?: [number, number]; // [lng, lat]
   initialZoom?: number;
   className?: string;
 }
-
-const DEFAULT_CENTER: [number, number] = [9.0765, 7.3986]; // Abuja / Nigeria Centre
-const DEFAULT_ZOOM = 11;
 
 export function MarketplaceMap({
   items,
   selectedId,
   onSelectItem,
   onViewportChange,
-  initialCenter = DEFAULT_CENTER,
-  initialZoom = DEFAULT_ZOOM,
+  initialCenter = ACTIVE_MAP_PROVIDER.defaultCenter,
+  initialZoom = ACTIVE_MAP_PROVIDER.defaultZoom,
   className = "h-[420px] w-full",
 }: MarketplaceMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<any>(null);
-  const markersLayerRef = useRef<any>(null);
+  const markersRef = useRef<any[]>([]);
   const userMarkerRef = useRef<any>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isClient, setIsClient] = useState(false);
   const [geoLocating, setGeoLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
-  const [userCoords, setUserCoords] = useState<[number, number] | null>(null);
 
   // Mount only on client to ensure zero SSR collision
   useEffect(() => {
     setIsClient(true);
   }, []);
 
-  // Initialize Map
+  // Initialize MapLibre GL map with OpenFreeMap Positron vector style
   useEffect(() => {
     if (!isClient || !containerRef.current || mapRef.current) return;
 
     let isMounted = true;
 
     async function initMap() {
-      const L = await import("leaflet");
+      const maplibregl = await import("maplibre-gl");
 
       if (!isMounted || !containerRef.current || mapRef.current) return;
 
-      const map = L.map(containerRef.current, {
+      const map = new maplibregl.Map({
+        container: containerRef.current,
+        style: ACTIVE_MAP_PROVIDER.styleUrl,
         center: initialCenter,
         zoom: initialZoom,
-        zoomControl: false,
-        attributionControl: true,
+        minZoom: ACTIVE_MAP_PROVIDER.minZoom,
+        maxZoom: ACTIVE_MAP_PROVIDER.maxZoom,
+        attributionControl: false, // Custom attribution added below for clean layout
       });
 
-      // Free, high-performance CartoDB Positron tiles ($0 cost, zero API keys required)
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>',
-        subdomains: "abcd",
-        maxZoom: 19,
-      }).addTo(map);
+      // Add standard zoom & rotation controls to bottom-right
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
 
-      // Add Zoom Control to bottom-right
-      L.control.zoom({ position: "bottomright" }).addTo(map);
+      // Add required attribution control
+      map.addControl(
+        new maplibregl.AttributionControl({
+          compact: false,
+          customAttribution: ACTIVE_MAP_PROVIDER.attribution,
+        }),
+        "bottom-right"
+      );
 
-      // Create Layer Group for inventory markers
-      const markersLayer = L.layerGroup().addTo(map);
-      markersLayerRef.current = markersLayer;
       mapRef.current = map;
 
-      // Handle viewport change with debounce
+      // Viewport change handler with 400ms debounce
       const emitViewport = () => {
         if (!onViewportChange) return;
         if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
@@ -112,8 +110,9 @@ export function MarketplaceMap({
       map.on("moveend", emitViewport);
       map.on("zoomend", emitViewport);
 
-      // Initial viewport emit
-      emitViewport();
+      map.on("load", () => {
+        emitViewport();
+      });
     }
 
     void initMap();
@@ -121,6 +120,14 @@ export function MarketplaceMap({
     return () => {
       isMounted = false;
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (markersRef.current.length > 0) {
+        markersRef.current.forEach((m) => m.remove());
+        markersRef.current = [];
+      }
+      if (userMarkerRef.current) {
+        userMarkerRef.current.remove();
+        userMarkerRef.current = null;
+      }
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
@@ -130,18 +137,24 @@ export function MarketplaceMap({
 
   // Update Markers when items or selectedId changes
   useEffect(() => {
-    if (!mapRef.current || !markersLayerRef.current) return;
+    if (!mapRef.current) return;
 
     let isMounted = true;
 
     async function renderMarkers() {
-      const L = await import("leaflet");
-      if (!isMounted || !markersLayerRef.current) return;
+      const maplibregl = await import("maplibre-gl");
+      if (!isMounted || !mapRef.current) return;
 
-      markersLayerRef.current.clearLayers();
+      // Clear existing markers
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
 
       const validItems = items.filter(
-        (i) => typeof i.lat === "number" && typeof i.lng === "number" && !isNaN(i.lat) && !isNaN(i.lng)
+        (i) =>
+          typeof i.lat === "number" &&
+          typeof i.lng === "number" &&
+          !isNaN(i.lat) &&
+          !isNaN(i.lng)
       );
 
       validItems.forEach((item) => {
@@ -149,39 +162,33 @@ export function MarketplaceMap({
         const isProduct = item.entity_type === "product";
         const isApproximate = item.location_precision === "approximate_city";
 
-        // Custom responsive SVG pin
         const pinColor = isProduct ? "#0d9488" : "#6366f1"; // teal-600 vs indigo-500
         const strokeColor = isSelected ? "#000000" : "#ffffff";
         const pinSize = isSelected ? 38 : 30;
 
-        const iconHtml = `
-          <div class="relative flex items-center justify-center cursor-pointer transition-transform duration-200 hover:scale-110" style="width: ${pinSize}px; height: ${pinSize}px;">
-            <div style="background-color: ${pinColor}; border: 2px solid ${strokeColor};" class="size-full rounded-full shadow-md flex items-center justify-center text-white">
-              ${isProduct ? `
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>
-                </svg>
-              ` : `
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
-                </svg>
-              `}
+        // Custom responsive DOM marker element
+        const el = document.createElement("div");
+        el.className = "custom-marketplace-marker";
+        el.style.width = `${pinSize}px`;
+        el.style.height = `${pinSize}px`;
+        el.style.cursor = "pointer";
+
+        el.innerHTML = `
+          <div class="relative flex items-center justify-center transition-transform duration-200 hover:scale-110" style="width: ${pinSize}px; height: ${pinSize}px;">
+            <div style="background-color: ${pinColor}; border: 2px solid ${strokeColor}; width: 100%; height: 100%; border-radius: 9999px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1); display: flex; align-items: center; justify-content: center; color: white;">
+              ${
+                isProduct
+                  ? `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>`
+                  : `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`
+              }
             </div>
-            ${isApproximate ? `
-              <span class="absolute -bottom-1 -right-1 size-2.5 rounded-full bg-amber-400 border border-white" title="Approximate City Area"></span>
-            ` : ""}
+            ${
+              isApproximate
+                ? `<span style="position: absolute; bottom: -2px; right: -2px; width: 10px; height: 10px; border-radius: 9999px; background-color: #f59e0b; border: 1.5px solid white;" title="Approximate City Area"></span>`
+                : ""
+            }
           </div>
         `;
-
-        const customIcon = L.divIcon({
-          html: iconHtml,
-          className: "custom-marketplace-marker",
-          iconSize: [pinSize, pinSize],
-          iconAnchor: [pinSize / 2, pinSize / 2],
-          popupAnchor: [0, -pinSize / 2],
-        });
-
-        const marker = L.marker([item.lat!, item.lng!], { icon: customIcon });
 
         // Popup HTML with image, title, seller, and precision status
         const mediaUrl = publicMediaUrl(item.primary_media_path, "thumb");
@@ -189,50 +196,65 @@ export function MarketplaceMap({
         const href = item.entity_type === "product" ? `/product/${item.slug}` : `/service/${item.slug}`;
 
         const popupContent = `
-          <div style="font-family: inherit;" class="w-56 p-1 text-left">
-            ${mediaUrl ? `
-              <div class="h-28 w-full overflow-hidden rounded bg-gray-100 mb-2">
-                <img src="${mediaUrl}" alt="${item.title}" class="h-full w-full object-cover" />
-              </div>
-            ` : ""}
-            <div class="flex items-center gap-1.5 mb-1">
-              <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
-                isProduct ? "bg-teal-50 text-teal-700" : "bg-indigo-50 text-indigo-700"
+          <div style="font-family: inherit; font-size: 12px; width: 220px; padding: 4px; text-align: left;">
+            ${
+              mediaUrl
+                ? `<div style="height: 100px; width: 100%; overflow: hidden; border-radius: 8px; background-color: #f3f4f6; margin-bottom: 8px;">
+                     <img src="${mediaUrl}" alt="${item.title}" style="height: 100%; width: 100%; object-fit: cover;" />
+                   </div>`
+                : ""
+            }
+            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
+              <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 6px; border-radius: 4px; ${
+                isProduct ? "background-color: #f0fdfa; color: #0f766e;" : "background-color: #eef2ff; color: #4338ca;"
               }">
                 ${item.entity_type}
               </span>
-              ${isApproximate ? `
-                <span class="text-[10px] font-medium text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded">
-                  Approx. City
-                </span>
-              ` : `
-                <span class="text-[10px] font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded">
-                  Exact Location
-                </span>
-              `}
+              ${
+                isApproximate
+                  ? `<span style="font-size: 10px; font-weight: 600; color: #b45309; background-color: #fffbeb; padding: 2px 6px; border-radius: 4px; border: 1px solid #fde68a;">
+                       Approx. City
+                     </span>`
+                  : `<span style="font-size: 10px; font-weight: 600; color: #047857; background-color: #ecfdf5; padding: 2px 6px; border-radius: 4px;">
+                       Exact Location
+                     </span>`
+              }
             </div>
-            <a href="${href}" class="font-semibold text-xs leading-snug line-clamp-2 text-gray-900 hover:text-teal-600 hover:underline block mb-1">
+            <a href="${href}" style="font-weight: 600; font-size: 12px; line-height: 1.3; color: #111827; text-decoration: none; display: block; margin-bottom: 4px;">
               ${item.title}
             </a>
-            ${priceDisplay ? `
-              <p class="font-bold text-sm text-teal-700 mb-1">
-                ${priceDisplay} ${item.price_unit ? `<span class="text-[10px] font-normal text-gray-500">/${item.price_unit}</span>` : ""}
-              </p>
-            ` : ""}
-            <div class="flex items-center justify-between text-[11px] text-gray-500 border-t pt-1 mt-1">
-              <span class="truncate max-w-[120px] font-medium">${item.seller_name || "Zitro Verified"}</span>
-              <span class="truncate">${item.city || "Abuja"}</span>
+            ${
+              priceDisplay
+                ? `<p style="font-weight: 700; font-size: 13px; color: #0f766e; margin: 0 0 4px 0;">
+                     ${priceDisplay} ${item.price_unit ? `<span style="font-size: 10px; font-weight: 400; color: #6b7280;">/${item.price_unit}</span>` : ""}
+                   </p>`
+                : ""
+            }
+            <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #6b7280; border-top: 1px solid #f3f4f6; padding-top: 4px; margin-top: 4px;">
+              <span style="font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px;">${item.seller_name || "Zitro Verified"}</span>
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.city || "Nigeria"}</span>
             </div>
           </div>
         `;
 
-        marker.bindPopup(popupContent, { maxWidth: 260, className: "rounded-xl shadow-lg" });
+        const popup = new maplibregl.Popup({
+          offset: [0, -pinSize / 2],
+          closeButton: true,
+          maxWidth: "260px",
+          className: "custom-marketplace-popup",
+        }).setHTML(popupContent);
 
-        marker.on("click", () => {
+        el.addEventListener("click", () => {
           if (onSelectItem) onSelectItem(item);
         });
 
-        marker.addTo(markersLayerRef.current);
+        // MapLibre uses [lng, lat]
+        const marker = new maplibregl.Marker({ element: el })
+          .setLngLat([item.lng!, item.lat!])
+          .setPopup(popup)
+          .addTo(mapRef.current);
+
+        markersRef.current.push(marker);
       });
     }
 
@@ -243,7 +265,7 @@ export function MarketplaceMap({
     };
   }, [items, selectedId, onSelectItem]);
 
-  // Geolocation Handler
+  // Recenter to User's Geolocation
   const handleRecenterToUser = useCallback(() => {
     if (!navigator.geolocation) {
       setGeoError("Geolocation is not supported by your browser");
@@ -258,37 +280,37 @@ export function MarketplaceMap({
         setGeoLocating(false);
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
-        setUserCoords([lat, lng]);
 
         if (mapRef.current) {
-          mapRef.current.flyTo([lat, lng], 13, { duration: 1.2 });
+          mapRef.current.flyTo({ center: [lng, lat], zoom: 13, duration: 1200 });
 
-          // Render or update user position pin
-          const L = await import("leaflet");
+          const maplibregl = await import("maplibre-gl");
           if (userMarkerRef.current) {
-            userMarkerRef.current.setLatLng([lat, lng]);
+            userMarkerRef.current.setLngLat([lng, lat]);
           } else {
-            const userIcon = L.divIcon({
-              html: `
-                <div class="relative flex items-center justify-center size-6">
-                  <div class="absolute size-6 rounded-full bg-blue-400 animate-ping opacity-75"></div>
-                  <div class="size-4 rounded-full bg-blue-600 border-2 border-white shadow-md"></div>
-                </div>
-              `,
-              className: "user-loc-marker",
-              iconSize: [24, 24],
-              iconAnchor: [12, 12],
-            });
-            userMarkerRef.current = L.marker([lat, lng], { icon: userIcon }).addTo(mapRef.current);
+            const el = document.createElement("div");
+            el.className = "user-location-marker";
+            el.innerHTML = `
+              <div class="relative flex items-center justify-center size-6">
+                <div class="absolute size-6 rounded-full bg-blue-400 animate-ping opacity-75"></div>
+                <div class="size-4 rounded-full bg-blue-600 border-2 border-white shadow-md"></div>
+              </div>
+            `;
+            userMarkerRef.current = new maplibregl.Marker({ element: el })
+              .setLngLat([lng, lat])
+              .addTo(mapRef.current);
           }
         }
       },
       (err) => {
         setGeoLocating(false);
         setGeoError(err.message || "Unable to acquire current location");
-        // Smoothly fall back to Abuja centre
         if (mapRef.current) {
-          mapRef.current.flyTo(DEFAULT_CENTER, DEFAULT_ZOOM, { duration: 1.0 });
+          mapRef.current.flyTo({
+            center: ACTIVE_MAP_PROVIDER.defaultCenter,
+            zoom: ACTIVE_MAP_PROVIDER.defaultZoom,
+            duration: 1000,
+          });
         }
       },
       { timeout: 8000, enableHighAccuracy: false }
@@ -327,7 +349,7 @@ export function MarketplaceMap({
         </div>
         <div className="flex items-center gap-1.5 border-l pl-2">
           <span className="size-2 rounded-full bg-amber-400"></span>
-          <span>Approx. City Centre</span>
+          <span>Approximate City Area</span>
         </div>
       </div>
 

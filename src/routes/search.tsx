@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createFileRoute, Link, useNavigate, stripSearchParams } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
@@ -34,7 +34,11 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import { getTaxonomyFn } from '@/lib/public.functions';
+import {
+  getServicesMarketplaceFn,
+  getTaxonomyFn,
+  searchListingsFn,
+} from '@/lib/public.functions';
 import {
   searchProductsV2Fn,
   searchServicesV2Fn,
@@ -70,7 +74,7 @@ const DISCOVERY_TABS = [
 
 type SearchFilters = {
   q: string;
-  tab: DiscoveryTab;
+  tab?: DiscoveryTab;
   category: string;
   sub: string;
   state: string;
@@ -87,10 +91,49 @@ const taxonomyQuery = queryOptions({
   staleTime: 5 * 60_000,
 });
 
+const defaultProductsFirstPageQuery = (category: string, sub: string, state: string, city: string) =>
+  queryOptions({
+    queryKey: ['default-search-products-first', category, sub, state, city],
+    queryFn: () =>
+      searchListingsFn({
+        data: {
+          q: '',
+          category,
+          subcategory: sub,
+          state,
+          city,
+          kind: 'product',
+          page: 1,
+          limit: SEARCH_PAGE_SIZE,
+          seed: `default-prod-${category || 'all'}-${sub || 'all'}`,
+        },
+      }),
+    staleTime: 30_000,
+  });
+
+const defaultServicesFirstPageQuery = (category: string, sub: string, state: string, city: string) =>
+  queryOptions({
+    queryKey: ['default-search-services-first', category, sub, state, city],
+    queryFn: () =>
+      getServicesMarketplaceFn({
+        data: {
+          q: '',
+          category,
+          subcategory: sub,
+          state,
+          city,
+          page: 1,
+          limit: SEARCH_PAGE_SIZE,
+          seed: `default-svc-${category || 'all'}-${sub || 'all'}`,
+        },
+      }),
+    staleTime: 30_000,
+  });
+
 export const Route = createFileRoute('/search')({
   validateSearch: z.object({
     q: z.string().default('').catch(''),
-    tab: z.enum(['products', 'services', 'providers', 'showrooms', 'location']).default('products').catch('products'),
+    tab: z.enum(['products', 'services', 'providers', 'showrooms', 'location']).optional().catch(undefined),
     type: z.enum(['all', 'products', 'services']).optional().catch(undefined),
     category: z.string().default('').catch(''),
     sub: z.string().default('').catch(''),
@@ -105,7 +148,6 @@ export const Route = createFileRoute('/search')({
     middlewares: [
       stripSearchParams({
         q: '',
-        tab: 'products' as const,
         category: '',
         sub: '',
         state: '',
@@ -114,13 +156,30 @@ export const Route = createFileRoute('/search')({
     ],
   },
   loaderDeps: ({ search: { niche: _niche, scope: _scope, type: legacyType, tab, ...rest } }) => {
-    const effectiveTab: DiscoveryTab = tab || (legacyType === 'services' ? 'services' : 'products');
-    return { ...rest, tab: effectiveTab } as SearchFilters;
+    return { ...rest, tab: tab || (legacyType === 'services' ? 'services' : undefined) } as SearchFilters;
   },
   loader: async ({ context, deps }) => {
     const taxonomyPromise = context.queryClient.ensureQueryData(taxonomyQuery);
-    const [taxonomy] = await Promise.all([taxonomyPromise]);
-    return { taxonomy };
+    const hasQuery = Boolean(deps.q && deps.q.trim().length > 0);
+
+    const productsPromise = !hasQuery
+      ? context.queryClient.ensureQueryData(
+          defaultProductsFirstPageQuery(deps.category, deps.sub, deps.state, deps.city)
+        )
+      : Promise.resolve({ rows: [], total: 0, hasMore: false });
+
+    const servicesPromise = !hasQuery
+      ? context.queryClient.ensureQueryData(
+          defaultServicesFirstPageQuery(deps.category, deps.sub, deps.state, deps.city)
+        )
+      : Promise.resolve({ items: [], total: 0, hasMore: false });
+
+    const [taxonomy, firstProducts, firstServices] = await Promise.all([
+      taxonomyPromise,
+      productsPromise,
+      servicesPromise,
+    ]);
+    return { taxonomy, firstProducts, firstServices };
   },
   head: () =>
     pageHead(
@@ -143,8 +202,11 @@ function SearchPage() {
   const navigate = useNavigate();
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
-  // Map legacy type parameter if present
-  const currentTab: DiscoveryTab = search.tab || (search.type === 'services' ? 'services' : 'products');
+  // STATE DETERMINATION:
+  // State 1: Default Search Experience (No submitted keyword)
+  // State 2: Structured Search Results Experience (Keyword submitted)
+  const hasSubmittedQuery = Boolean(search.q && search.q.trim().length > 0);
+  const currentTab: DiscoveryTab = search.tab || 'products';
 
   const [draftQuery, setDraftQuery] = useState(search.q);
   const [desktopFilterOpen, setDesktopFilterOpen] = useState(false);
@@ -165,11 +227,87 @@ function SearchPage() {
   const subcategories = Array.isArray(tax.subcategories) ? tax.subcategories : [];
 
   // ============================================================================
-  // 1. PRODUCTS QUERY
+  // STATE 1: DEFAULT MIXED DISCOVERY FEED QUERIES (when no keyword submitted)
   // ============================================================================
+  const defaultProductsInfinite = useInfiniteQuery({
+    queryKey: ['default-search-products-infinite', search.category, search.sub, search.state, search.city],
+    enabled: !hasSubmittedQuery,
+    initialPageParam: 1,
+    initialData: () =>
+      !hasSubmittedQuery && loaderData?.firstProducts?.rows
+        ? {
+            pages: [loaderData.firstProducts],
+            pageParams: [1],
+          }
+        : undefined,
+    queryFn: ({ pageParam }) =>
+      searchListingsFn({
+        data: {
+          q: '',
+          category: search.category,
+          subcategory: search.sub,
+          state: search.state,
+          city: search.city,
+          kind: 'product',
+          page: Number(pageParam) || 1,
+          limit: SEARCH_PAGE_SIZE,
+          seed: `default-prod-${search.category || 'all'}-${search.sub || 'all'}`,
+        },
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if ((lastPage as any)?.hasMore) return allPages.length + 1;
+      const loadedCount = allPages.reduce((acc, p) => acc + (p?.rows?.length ?? 0), 0);
+      if ((lastPage?.rows?.length ?? 0) >= SEARCH_PAGE_SIZE && loadedCount < (lastPage?.total ?? 0)) {
+        return allPages.length + 1;
+      }
+      return undefined;
+    },
+    staleTime: 30_000,
+  });
+
+  const defaultServicesInfinite = useInfiniteQuery({
+    queryKey: ['default-search-services-infinite', search.category, search.sub, search.state, search.city],
+    enabled: !hasSubmittedQuery,
+    initialPageParam: 1,
+    initialData: () =>
+      !hasSubmittedQuery && loaderData?.firstServices?.items
+        ? {
+            pages: [loaderData.firstServices],
+            pageParams: [1],
+          }
+        : undefined,
+    queryFn: ({ pageParam }) =>
+      getServicesMarketplaceFn({
+        data: {
+          q: '',
+          category: search.category,
+          subcategory: search.sub,
+          state: search.state,
+          city: search.city,
+          page: Number(pageParam) || 1,
+          limit: SEARCH_PAGE_SIZE,
+          seed: `default-svc-${search.category || 'all'}-${search.sub || 'all'}`,
+        },
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if ((lastPage as any)?.hasMore) return allPages.length + 1;
+      const loadedCount = allPages.reduce((acc, p) => acc + (p?.items?.length ?? 0), 0);
+      if ((lastPage?.items?.length ?? 0) >= SEARCH_PAGE_SIZE && loadedCount < (lastPage?.total ?? 0)) {
+        return allPages.length + 1;
+      }
+      return undefined;
+    },
+    staleTime: 30_000,
+  });
+
+  // ============================================================================
+  // STATE 2: STRUCTURED SEARCH RESULTS QUERIES (when keyword submitted)
+  // ============================================================================
+
+  // 1. PRODUCTS (V2)
   const productsQuery = useInfiniteQuery({
     queryKey: ['v2-products', search.q, search.category, search.sub, search.state, search.city, search.min_price, search.max_price],
-    enabled: currentTab === 'products',
+    enabled: hasSubmittedQuery && currentTab === 'products',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchProductsV2Fn({
@@ -189,12 +327,10 @@ function SearchPage() {
     staleTime: 30_000,
   });
 
-  // ============================================================================
-  // 2. SERVICES QUERY
-  // ============================================================================
+  // 2. SERVICES (V2)
   const servicesQuery = useInfiniteQuery({
     queryKey: ['v2-services', search.q, search.category, search.sub, search.state, search.city],
-    enabled: currentTab === 'services',
+    enabled: hasSubmittedQuery && currentTab === 'services',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchServicesV2Fn({
@@ -212,12 +348,10 @@ function SearchPage() {
     staleTime: 30_000,
   });
 
-  // ============================================================================
-  // 3. SERVICE PROVIDERS QUERY
-  // ============================================================================
+  // 3. SERVICE PROVIDERS (V2)
   const providersQuery = useInfiniteQuery({
     queryKey: ['v2-providers', search.q, search.state, search.city],
-    enabled: currentTab === 'providers',
+    enabled: hasSubmittedQuery && currentTab === 'providers',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchProvidersV2Fn({
@@ -233,12 +367,10 @@ function SearchPage() {
     staleTime: 30_000,
   });
 
-  // ============================================================================
-  // 4. PRODUCT SHOWROOMS QUERY
-  // ============================================================================
+  // 4. PRODUCT SHOWROOMS (V2)
   const showroomsQuery = useInfiniteQuery({
     queryKey: ['v2-showrooms', search.q, search.state, search.city],
-    enabled: currentTab === 'showrooms',
+    enabled: hasSubmittedQuery && currentTab === 'showrooms',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchShowroomsV2Fn({
@@ -254,9 +386,7 @@ function SearchPage() {
     staleTime: 30_000,
   });
 
-  // ============================================================================
-  // 5. LOCATION FEED QUERY (Viewport responsive)
-  // ============================================================================
+  // 5. LOCATION VIEWPORT FEED (V2)
   const locationFeedQuery = useInfiniteQuery({
     queryKey: [
       'v2-location-feed',
@@ -267,7 +397,7 @@ function SearchPage() {
       mapBounds?.minLng,
       mapBounds?.maxLng,
     ],
-    enabled: currentTab === 'location',
+    enabled: hasSubmittedQuery && currentTab === 'location',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchLocationFeedV2Fn({
@@ -286,7 +416,36 @@ function SearchPage() {
     staleTime: 30_000,
   });
 
-  // Flattened lists
+  // ============================================================================
+  // FLATTENED DATA STREAMS
+  // ============================================================================
+
+  // State 1: Interleaved default mixed stream (3 products : 1 service)
+  type MixedResult =
+    | { kind: 'product'; data: any }
+    | { kind: 'service'; data: any };
+
+  const mixedStream = useMemo<MixedResult[]>(() => {
+    if (!hasSubmittedQuery) {
+      const pRows = defaultProductsInfinite.data?.pages.flatMap((p) => p?.rows ?? []) ?? [];
+      const sRows = defaultServicesInfinite.data?.pages.flatMap((p) => p?.items ?? []) ?? [];
+      const result: MixedResult[] = [];
+      let pIdx = 0;
+      let sIdx = 0;
+      while (pIdx < pRows.length || sIdx < sRows.length) {
+        for (let i = 0; i < 3 && pIdx < pRows.length; i++) {
+          result.push({ kind: 'product', data: pRows[pIdx++] });
+        }
+        if (sIdx < sRows.length) {
+          result.push({ kind: 'service', data: sRows[sIdx++] });
+        }
+      }
+      return result;
+    }
+    return [];
+  }, [hasSubmittedQuery, defaultProductsInfinite.data?.pages, defaultServicesInfinite.data?.pages]);
+
+  // State 2: Flattened entities
   const productItems = useMemo<ProductV2Item[]>(() => {
     return productsQuery.data?.pages.flatMap((p) => p?.items ?? []) ?? [];
   }, [productsQuery.data?.pages]);
@@ -307,21 +466,17 @@ function SearchPage() {
     return locationFeedQuery.data?.pages.flatMap((p) => p?.items ?? []) ?? [];
   }, [locationFeedQuery.data?.pages]);
 
-  // Interleaves products and services in a unified stream for 'All' mode / location feed
-  type MixedResult =
-    | { kind: 'product'; data: LocationFeedV2Item }
-    | { kind: 'service'; data: LocationFeedV2Item };
-
-  const mixedStream: MixedResult[] = useMemo(() => {
+  // Location Tab mixed stream
+  const locationMixedStream = useMemo<MixedResult[]>(() => {
     return locationItems.map((item) => ({
       kind: item.entity_type === 'product' ? ('product' as const) : ('service' as const),
       data: item,
     }));
   }, [locationItems]);
 
-  // Telemetry Logging: Records search event anonymously when search settles
+  // Telemetry: Logs searches when a submitted keyword search settles
   useEffect(() => {
-    if (!search.q || search.q.trim().length === 0) return;
+    if (!hasSubmittedQuery) return;
     const start = performance.now();
 
     const count =
@@ -350,11 +505,11 @@ function SearchPage() {
     }, 600);
 
     return () => clearTimeout(timer);
-  }, [search.q, currentTab, productItems.length, serviceItems.length, providerItems.length, showroomItems.length, locationItems.length, search.city]);
+  }, [hasSubmittedQuery, search.q, currentTab, productItems.length, serviceItems.length, providerItems.length, showroomItems.length, locationItems.length, search.city]);
 
-  // Active query pagination helpers
-  const activeQuery =
-    currentTab === 'products'
+  // Pagination helpers
+  const activeQuery = hasSubmittedQuery
+    ? currentTab === 'products'
       ? productsQuery
       : currentTab === 'services'
       ? servicesQuery
@@ -362,11 +517,20 @@ function SearchPage() {
       ? providersQuery
       : currentTab === 'showrooms'
       ? showroomsQuery
-      : locationFeedQuery;
+      : locationFeedQuery
+    : null;
 
-  const hasNextPage = Boolean(activeQuery.hasNextPage);
-  const isFetchingNextPage = activeQuery.isFetchingNextPage;
-  const isLoading = activeQuery.isLoading;
+  const hasNextPage = hasSubmittedQuery
+    ? Boolean(activeQuery?.hasNextPage)
+    : Boolean(defaultProductsInfinite.hasNextPage || defaultServicesInfinite.hasNextPage);
+
+  const isFetchingNextPage = hasSubmittedQuery
+    ? Boolean(activeQuery?.isFetchingNextPage)
+    : Boolean(defaultProductsInfinite.isFetchingNextPage || defaultServicesInfinite.isFetchingNextPage);
+
+  const isLoading = hasSubmittedQuery
+    ? Boolean(activeQuery?.isLoading)
+    : Boolean(defaultProductsInfinite.isLoading && defaultServicesInfinite.isLoading);
 
   // Infinite scroll observer
   useEffect(() => {
@@ -377,7 +541,12 @@ function SearchPage() {
       (entries) => {
         const first = entries[0];
         if (first?.isIntersecting && !isFetchingNextPage) {
-          void activeQuery.fetchNextPage();
+          if (hasSubmittedQuery && activeQuery) {
+            void activeQuery.fetchNextPage();
+          } else if (!hasSubmittedQuery) {
+            if (defaultProductsInfinite.hasNextPage) void defaultProductsInfinite.fetchNextPage();
+            if (defaultServicesInfinite.hasNextPage) void defaultServicesInfinite.fetchNextPage();
+          }
         }
       },
       { rootMargin: '500px 0px' }
@@ -385,26 +554,53 @@ function SearchPage() {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, activeQuery]);
+  }, [hasNextPage, isFetchingNextPage, hasSubmittedQuery, activeQuery, defaultProductsInfinite, defaultServicesInfinite]);
 
+  // Submitting Search: Always resets active tab to 'products' on fresh keyword submission
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanQ = draftQuery.trim();
+    if (!cleanQ) {
+      void navigate({
+        to: '/search',
+        search: () => ({ q: '', tab: undefined, category: '', sub: '', state: '', city: '' }),
+      });
+      return;
+    }
     void navigate({
       to: '/search',
       search: (prev) => ({
         ...prev,
-        q: draftQuery.trim(),
+        q: cleanQ,
+        tab: 'products', // Fresh keyword submission always resets active tab to Products
+        type: undefined,
       }),
     });
   };
 
+  // Clearing Search: Returns to default mixed discovery feed, removes tabs & stale map bounds
+  const handleClearSearch = () => {
+    setDraftQuery('');
+    setMapBounds(null);
+    void navigate({
+      to: '/search',
+      search: (prev) => ({
+        ...prev,
+        q: '',
+        tab: undefined,
+        type: undefined,
+      }),
+    });
+  };
+
+  // Tab Selection: Keeps submitted keyword and applicable filters
   const handleSelectTab = (tabId: DiscoveryTab) => {
     void navigate({
       to: '/search',
       search: (prev) => ({
         ...prev,
         tab: tabId,
-        type: undefined, // remove legacy type
+        type: undefined,
       }),
     });
   };
@@ -428,7 +624,7 @@ function SearchPage() {
       to: '/search',
       search: () => ({
         q: search.q,
-        tab: currentTab,
+        tab: hasSubmittedQuery ? currentTab : undefined,
         category: '',
         sub: '',
         state: '',
@@ -463,10 +659,7 @@ function SearchPage() {
           {draftQuery && (
             <button
               type="button"
-              onClick={() => {
-                setDraftQuery('');
-                void navigate({ to: '/search', search: (p) => ({ ...p, q: '' }) });
-              }}
+              onClick={handleClearSearch}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               aria-label="Clear search input"
             >
@@ -544,28 +737,30 @@ function SearchPage() {
         </div>
       </form>
 
-      {/* 5 Distinct Discovery Horizontal Tabs */}
-      <div className="mt-4 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-        {DISCOVERY_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = currentTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleSelectTab(tab.id)}
-              className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap transition-all ${
-                isActive
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              <Icon className="size-3.5 shrink-0" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* STATE 2 ONLY: 5 Distinct Discovery Horizontal Tabs (visible ONLY after keyword submitted) */}
+      {hasSubmittedQuery && (
+        <div className="mt-4 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+          {DISCOVERY_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = currentTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSelectTab(tab.id)}
+                className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap transition-all ${
+                  isActive
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                <Icon className="size-3.5 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Active Filter Chips */}
       {(search.category || search.sub || search.state || search.city) && (
@@ -627,338 +822,381 @@ function SearchPage() {
         </div>
       )}
 
-      {/* Discovery Content Area */}
-      <div className="mt-5 space-y-6">
-        {/* ==================================================================== */}
-        {/* TAB 1: PRODUCTS */}
-        {/* ==================================================================== */}
-        {currentTab === 'products' && (
-          <div>
-            {isLoading && productItems.length === 0 ? (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="aspect-square animate-pulse rounded-2xl bg-muted" />
-                ))}
-              </div>
-            ) : productItems.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                {productItems.map((p) => (
-                  <div key={p.id} className="relative flex flex-col">
-                    <ListingCard
-                      l={{
-                        id: p.id,
-                        slug: p.slug,
-                        title: p.title,
-                        amount: p.amount,
-                        currency_code: p.currency_code,
-                        price_unit: p.price_unit,
-                        is_starting_price: p.is_starting_price,
-                        city: p.city,
-                        state: p.state,
-                        primary_path: p.primary_path,
-                        seller_name: p.seller_name,
-                        seller_slug: p.seller_slug,
-                        seller_verified: p.seller_verified,
-                      }}
-                    />
-                    {p.distance_km != null && (
-                      <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
-                        <MapPin className="size-2.5 text-primary" />
-                        <span>{p.distance_km} km away</span>
-                        {p.location_precision === 'approximate_city' && (
-                          <span className="text-amber-600 font-medium">(approx. city)</span>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="py-16 text-center space-y-3">
-                <ShoppingBag className="mx-auto size-10 text-muted-foreground/40" />
-                <p className="text-base font-semibold text-foreground">
-                  {search.q ? `No products found for "${search.q}"` : 'No products found'}
-                </p>
-                <p className="mx-auto max-w-sm text-xs text-muted-foreground">
-                  Try adjusting your search terms, clearing filters, or exploring Service Providers.
-                </p>
-                {activeFiltersCount > 0 && (
-                  <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-2">
-                    Reset Filters
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* TAB 2: SERVICES */}
-        {/* ==================================================================== */}
-        {currentTab === 'services' && (
-          <div>
-            {isLoading && serviceItems.length === 0 ? (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="aspect-square animate-pulse rounded-2xl bg-muted" />
-                ))}
-              </div>
-            ) : serviceItems.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                {serviceItems.map((s) => (
-                  <div key={s.id} className="relative flex flex-col">
-                    <ServiceCard
-                      s={{
-                        id: s.id,
-                        slug: s.slug,
-                        title: s.title,
-                        description: s.description,
-                        amount: s.amount,
-                        currency_code: s.currency_code,
-                        price_unit: s.price_unit,
-                        is_starting_price: s.is_starting_price,
-                        city: s.city,
-                        state: s.state,
-                        primary_media_path: s.media_path,
-                        primary_media_kind: 'image',
-                        category_name: s.category_name,
-                        seller_name: s.seller_name,
-                        seller_slug: s.seller_slug,
-                        seller_verified: s.seller_verified,
-                      }}
-                    />
-                    {s.distance_km != null && (
-                      <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
-                        <MapPin className="size-2.5 text-primary" />
-                        <span>{s.distance_km} km away</span>
-                        {s.location_precision === 'approximate_city' && (
-                          <span className="text-amber-600 font-medium">(approx. city)</span>
-                        )}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="py-16 text-center space-y-3">
-                <Wrench className="mx-auto size-10 text-muted-foreground/40" />
-                <p className="text-base font-semibold text-foreground">
-                  {search.q ? `No services found for "${search.q}"` : 'No services found'}
-                </p>
-                <p className="mx-auto max-w-sm text-xs text-muted-foreground">
-                  Need a specialist or custom project? Try checking the Service Providers tab.
-                </p>
-                {activeFiltersCount > 0 && (
-                  <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-2">
-                    Reset Filters
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* TAB 3: SERVICE PROVIDERS */}
-        {/* ==================================================================== */}
-        {currentTab === 'providers' && (
-          <div>
-            {isLoading && providerItems.length === 0 ? (
-              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="h-44 animate-pulse rounded-2xl bg-muted" />
-                ))}
-              </div>
-            ) : providerItems.length > 0 ? (
-              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-                {providerItems.map((p) => (
-                  <ProviderCard key={p.seller_id} provider={p} />
-                ))}
-              </div>
-            ) : (
-              <div className="py-16 text-center space-y-3">
-                <Briefcase className="mx-auto size-10 text-muted-foreground/40" />
-                <p className="text-base font-semibold text-foreground">
-                  {search.q ? `No service providers found for "${search.q}"` : 'No service providers found'}
-                </p>
-                <p className="mx-auto max-w-sm text-xs text-muted-foreground">
-                  Try broadening your location filter or searching with general artisan keywords.
-                </p>
-                {activeFiltersCount > 0 && (
-                  <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-2">
-                    Reset Filters
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* TAB 4: PRODUCT SHOWROOMS */}
-        {/* ==================================================================== */}
-        {currentTab === 'showrooms' && (
-          <div>
-            {isLoading && showroomItems.length === 0 ? (
-              <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="h-52 animate-pulse rounded-2xl bg-muted" />
-                ))}
-              </div>
-            ) : showroomItems.length > 0 ? (
-              <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
-                {showroomItems.map((sh) => (
-                  <ShowroomCard key={sh.storefront_id} showroom={sh} />
-                ))}
-              </div>
-            ) : (
-              <div className="py-16 text-center space-y-3">
-                <Store className="mx-auto size-10 text-muted-foreground/40" />
-                <p className="text-base font-semibold text-foreground">
-                  {search.q ? `No product showrooms found for "${search.q}"` : 'No product showrooms found'}
-                </p>
-                <p className="mx-auto max-w-sm text-xs text-muted-foreground">
-                  Explore available products or clear your state/city filter.
-                </p>
-                {activeFiltersCount > 0 && (
-                  <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-2">
-                    Reset Filters
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* TAB 5: LOCATION (Interactive Map Hero + Nearby Mixed Feed) */}
-        {/* ==================================================================== */}
-        {currentTab === 'location' && (
-          <div className="space-y-6">
-            {/* Interactive Map Hero */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold flex items-center gap-1.5 text-foreground">
-                  <MapPin className="size-4 text-primary" />
-                  <span>Geographic Discovery Area</span>
-                </h2>
-                <span className="text-xs text-muted-foreground">
-                  {locationItems.length} result{locationItems.length === 1 ? '' : 's'} in visible map
-                </span>
-              </div>
-
-              <MarketplaceMap
-                items={locationItems}
-                selectedId={selectedMapId}
-                onSelectItem={(item) => setSelectedMapId(item.id)}
-                onViewportChange={setMapBounds}
-                className="h-[380px] sm:h-[460px] w-full shadow-sm"
-              />
+      {/* ==================================================================== */}
+      {/* STATE 1: DEFAULT SEARCH EXPERIENCE (NO KEYWORD SUBMITTED)            */}
+      {/* Renders the existing mixed product-and-service discovery feed        */}
+      {/* ==================================================================== */}
+      {!hasSubmittedQuery && (
+        <div className="mt-5 space-y-6">
+          {isLoading && mixedStream.length === 0 ? (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="aspect-square animate-pulse rounded-2xl bg-muted" />
+              ))}
             </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {mixedStream.map((item) =>
+                item.kind === 'product' ? (
+                  <ListingCard key={`p-${item.data.listing_id || item.data.id}`} l={item.data} />
+                ) : (
+                  <ServiceCard
+                    key={`s-${item.data.id}`}
+                    s={{
+                      id: item.data.id,
+                      slug: item.data.slug,
+                      title: item.data.title,
+                      description: item.data.description,
+                      amount: item.data.amount,
+                      currency_code: item.data.currency_code,
+                      price_unit: item.data.price_unit,
+                      is_starting_price: item.data.is_starting_price,
+                      city: item.data.city,
+                      state: item.data.state,
+                      primary_media_path: item.data.service_media?.[0]?.media?.storage_path ?? null,
+                      primary_media_kind: item.data.service_media?.[0]?.media?.kind ?? 'image',
+                      category_name: item.data.category?.name ?? null,
+                      seller_id: item.data.seller_id,
+                      seller_name: item.data.store?.display_name ?? null,
+                      seller_slug: item.data.store?.slug ?? null,
+                      seller_avatar_path: item.data.store?.avatar?.storage_path ?? null,
+                      seller_verified: item.data.seller?.is_verified ?? null,
+                      seller_whatsapp: item.data.seller?.whatsapp_e164 ?? null,
+                    }}
+                  />
+                )
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
-            {/* Viewport-responsive Feed Header */}
-            <div className="border-t pt-4">
-              <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-                <Layers className="size-4 text-primary" />
-                <span>Nearby Commercial Opportunities</span>
-              </h3>
-
-              {isLoading && locationItems.length === 0 ? (
+      {/* ==================================================================== */}
+      {/* STATE 2: SEARCH RESULTS EXPERIENCE (KEYWORD SUBMITTED)               */}
+      {/* ==================================================================== */}
+      {hasSubmittedQuery && (
+        <div className="mt-5 space-y-6">
+          {/* TAB 1: PRODUCTS */}
+          {currentTab === 'products' && (
+            <div>
+              {isLoading && productItems.length === 0 ? (
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                   {Array.from({ length: 8 }).map((_, i) => (
                     <div key={i} className="aspect-square animate-pulse rounded-2xl bg-muted" />
                   ))}
                 </div>
-              ) : locationItems.length > 0 ? (
+              ) : productItems.length > 0 ? (
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  {mixedStream.map((item) =>
-                    item.kind === 'product' ? (
-                      <div key={`loc-p-${item.data.id}`} className="relative flex flex-col">
-                        <ListingCard
-                          l={{
-                            id: item.data.id,
-                            slug: item.data.slug,
-                            title: item.data.title,
-                            amount: item.data.amount,
-                            currency_code: item.data.currency_code,
-                            price_unit: item.data.price_unit,
-                            is_starting_price: item.data.is_starting_price,
-                            city: item.data.city,
-                            state: item.data.state,
-                            primary_path: item.data.primary_media_path,
-                            seller_name: item.data.seller_name,
-                            seller_slug: item.data.seller_slug,
-                            seller_verified: item.data.seller_verified,
-                          }}
-                        />
-                        <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
+                  {productItems.map((p) => (
+                    <div key={p.id} className="relative flex flex-col">
+                      <ListingCard
+                        l={{
+                          id: p.id,
+                          slug: p.slug,
+                          title: p.title,
+                          amount: p.amount,
+                          currency_code: p.currency_code,
+                          price_unit: p.price_unit,
+                          is_starting_price: p.is_starting_price,
+                          city: p.city,
+                          state: p.state,
+                          primary_path: p.primary_path,
+                          seller_name: p.seller_name,
+                          seller_slug: p.seller_slug,
+                          seller_verified: p.seller_verified,
+                        }}
+                      />
+                      {p.distance_km != null && (
+                        <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
                           <MapPin className="size-2.5 text-primary" />
-                          <span>{item.data.city || 'Nigeria'}</span>
-                          {item.data.location_precision === 'approximate_city' ? (
+                          <span>{p.distance_km} km away</span>
+                          {p.location_precision === 'approximate_city' && (
                             <span className="text-amber-600 font-medium">(approx. city)</span>
-                          ) : (
-                            <span className="text-emerald-600 font-medium">(exact)</span>
                           )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div key={`loc-s-${item.data.id}`} className="relative flex flex-col">
-                        <ServiceCard
-                          s={{
-                            id: item.data.id,
-                            slug: item.data.slug,
-                            title: item.data.title,
-                            description: item.data.description,
-                            amount: item.data.amount,
-                            currency_code: item.data.currency_code,
-                            price_unit: item.data.price_unit,
-                            is_starting_price: item.data.is_starting_price,
-                            city: item.data.city,
-                            state: item.data.state,
-                            primary_media_path: item.data.primary_media_path,
-                            primary_media_kind: 'image',
-                            seller_name: item.data.seller_name,
-                            seller_slug: item.data.seller_slug,
-                            seller_verified: item.data.seller_verified,
-                          }}
-                        />
-                        <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
-                          <MapPin className="size-2.5 text-primary" />
-                          <span>{item.data.city || 'Nigeria'}</span>
-                          {item.data.location_precision === 'approximate_city' ? (
-                            <span className="text-amber-600 font-medium">(approx. city)</span>
-                          ) : (
-                            <span className="text-emerald-600 font-medium">(exact)</span>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  )}
+                        </span>
+                      )}
+                    </div>
+                  ))}
                 </div>
               ) : (
-                <div className="py-12 text-center space-y-2">
-                  <MapPin className="mx-auto size-8 text-muted-foreground/40" />
-                  <p className="text-sm font-semibold text-foreground">
-                    No commercial opportunities in this map area
+                <div className="py-16 text-center space-y-3">
+                  <ShoppingBag className="mx-auto size-10 text-muted-foreground/40" />
+                  <p className="text-base font-semibold text-foreground">
+                    No products found for "{search.q}"
                   </p>
-                  <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                    Pan or zoom out on the map above to discover products and services in neighboring cities.
+                  <p className="mx-auto max-w-sm text-xs text-muted-foreground">
+                    Try adjusting your search terms, clearing filters, or exploring Service Providers.
                   </p>
+                  {activeFiltersCount > 0 && (
+                    <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-2">
+                      Reset Filters
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Automatic Scroll Sentinel */}
-        <div ref={loadMoreSentinelRef} className="h-6 w-full" aria-hidden="true" />
-        {isFetchingNextPage && (
-          <div className="flex items-center justify-center gap-2 py-6 text-xs font-medium text-muted-foreground">
-            <Loader2 className="size-4 animate-spin text-primary" />
-            <span>Loading more results…</span>
-          </div>
-        )}
-      </div>
+          {/* TAB 2: SERVICES */}
+          {currentTab === 'services' && (
+            <div>
+              {isLoading && serviceItems.length === 0 ? (
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <div key={i} className="aspect-square animate-pulse rounded-2xl bg-muted" />
+                  ))}
+                </div>
+              ) : serviceItems.length > 0 ? (
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {serviceItems.map((s) => (
+                    <div key={s.id} className="relative flex flex-col">
+                      <ServiceCard
+                        s={{
+                          id: s.id,
+                          slug: s.slug,
+                          title: s.title,
+                          description: s.description,
+                          amount: s.amount,
+                          currency_code: s.currency_code,
+                          price_unit: s.price_unit,
+                          is_starting_price: s.is_starting_price,
+                          city: s.city,
+                          state: s.state,
+                          primary_media_path: s.media_path,
+                          primary_media_kind: 'image',
+                          category_name: s.category_name,
+                          seller_name: s.seller_name,
+                          seller_slug: s.seller_slug,
+                          seller_verified: s.seller_verified,
+                        }}
+                      />
+                      {s.distance_km != null && (
+                        <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
+                          <MapPin className="size-2.5 text-primary" />
+                          <span>{s.distance_km} km away</span>
+                          {s.location_precision === 'approximate_city' && (
+                            <span className="text-amber-600 font-medium">(approx. city)</span>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-16 text-center space-y-3">
+                  <Wrench className="mx-auto size-10 text-muted-foreground/40" />
+                  <p className="text-base font-semibold text-foreground">
+                    No services found for "{search.q}"
+                  </p>
+                  <p className="mx-auto max-w-sm text-xs text-muted-foreground">
+                    Need a specialist or custom project? Try checking the Service Providers tab.
+                  </p>
+                  {activeFiltersCount > 0 && (
+                    <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-2">
+                      Reset Filters
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: SERVICE PROVIDERS */}
+          {currentTab === 'providers' && (
+            <div>
+              {isLoading && providerItems.length === 0 ? (
+                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="h-44 animate-pulse rounded-2xl bg-muted" />
+                  ))}
+                </div>
+              ) : providerItems.length > 0 ? (
+                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+                  {providerItems.map((p) => (
+                    <ProviderCard key={p.seller_id} provider={p} />
+                  ))}
+                </div>
+              ) : (
+                <div className="py-16 text-center space-y-3">
+                  <Briefcase className="mx-auto size-10 text-muted-foreground/40" />
+                  <p className="text-base font-semibold text-foreground">
+                    No service providers found for "{search.q}"
+                  </p>
+                  <p className="mx-auto max-w-sm text-xs text-muted-foreground">
+                    Try broadening your location filter or searching with general artisan keywords.
+                  </p>
+                  {activeFiltersCount > 0 && (
+                    <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-2">
+                      Reset Filters
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: PRODUCT SHOWROOMS */}
+          {currentTab === 'showrooms' && (
+            <div>
+              {isLoading && showroomItems.length === 0 ? (
+                <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="h-52 animate-pulse rounded-2xl bg-muted" />
+                  ))}
+                </div>
+              ) : showroomItems.length > 0 ? (
+                <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
+                  {showroomItems.map((sh) => (
+                    <ShowroomCard key={sh.storefront_id} showroom={sh} />
+                  ))}
+                </div>
+              ) : (
+                <div className="py-16 text-center space-y-3">
+                  <Store className="mx-auto size-10 text-muted-foreground/40" />
+                  <p className="text-base font-semibold text-foreground">
+                    No product showrooms found for "{search.q}"
+                  </p>
+                  <p className="mx-auto max-w-sm text-xs text-muted-foreground">
+                    Explore available products or clear your state/city filter.
+                  </p>
+                  {activeFiltersCount > 0 && (
+                    <Button variant="outline" size="sm" onClick={handleResetFilters} className="mt-2">
+                      Reset Filters
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 5: LOCATION (Interactive Map Hero + Nearby Mixed Feed) */}
+          {currentTab === 'location' && (
+            <div className="space-y-6">
+              {/* Interactive Vector Map Hero */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold flex items-center gap-1.5 text-foreground">
+                    <MapPin className="size-4 text-primary" />
+                    <span>Geographic Discovery Area</span>
+                  </h2>
+                  <span className="text-xs text-muted-foreground">
+                    {locationItems.length} result{locationItems.length === 1 ? '' : 's'} in visible map
+                  </span>
+                </div>
+
+                <MarketplaceMap
+                  items={locationItems}
+                  selectedId={selectedMapId}
+                  onSelectItem={(item) => setSelectedMapId(item.id)}
+                  onViewportChange={setMapBounds}
+                  className="h-[380px] sm:h-[460px] w-full shadow-sm"
+                />
+              </div>
+
+              {/* Viewport-responsive Feed Header */}
+              <div className="border-t pt-4">
+                <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
+                  <Layers className="size-4 text-primary" />
+                  <span>Nearby Commercial Opportunities</span>
+                </h3>
+
+                {isLoading && locationItems.length === 0 ? (
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    {Array.from({ length: 8 }).map((_, i) => (
+                      <div key={i} className="aspect-square animate-pulse rounded-2xl bg-muted" />
+                    ))}
+                  </div>
+                ) : locationItems.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    {locationMixedStream.map((item) =>
+                      item.kind === 'product' ? (
+                        <div key={`loc-p-${item.data.id}`} className="relative flex flex-col">
+                          <ListingCard
+                            l={{
+                              id: item.data.id,
+                              slug: item.data.slug,
+                              title: item.data.title,
+                              amount: item.data.amount,
+                              currency_code: item.data.currency_code,
+                              price_unit: item.data.price_unit,
+                              is_starting_price: item.data.is_starting_price,
+                              city: item.data.city,
+                              state: item.data.state,
+                              primary_path: item.data.primary_media_path,
+                              seller_name: item.data.seller_name,
+                              seller_slug: item.data.seller_slug,
+                              seller_verified: item.data.seller_verified,
+                            }}
+                          />
+                          <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
+                            <MapPin className="size-2.5 text-primary" />
+                            <span>{item.data.city || 'Nigeria'}</span>
+                            {item.data.location_precision === 'approximate_city' ? (
+                              <span className="text-amber-600 font-medium">(approx. city)</span>
+                            ) : (
+                              <span className="text-emerald-600 font-medium">(exact)</span>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div key={`loc-s-${item.data.id}`} className="relative flex flex-col">
+                          <ServiceCard
+                            s={{
+                              id: item.data.id,
+                              slug: item.data.slug,
+                              title: item.data.title,
+                              description: item.data.description,
+                              amount: item.data.amount,
+                              currency_code: item.data.currency_code,
+                              price_unit: item.data.price_unit,
+                              is_starting_price: item.data.is_starting_price,
+                              city: item.data.city,
+                              state: item.data.state,
+                              primary_media_path: item.data.primary_media_path,
+                              primary_media_kind: 'image',
+                              seller_name: item.data.seller_name,
+                              seller_slug: item.data.seller_slug,
+                              seller_verified: item.data.seller_verified,
+                            }}
+                          />
+                          <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
+                            <MapPin className="size-2.5 text-primary" />
+                            <span>{item.data.city || 'Nigeria'}</span>
+                            {item.data.location_precision === 'approximate_city' ? (
+                              <span className="text-amber-600 font-medium">(approx. city)</span>
+                            ) : (
+                              <span className="text-emerald-600 font-medium">(exact)</span>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    )}
+                  </div>
+                ) : (
+                  <div className="py-12 text-center space-y-2">
+                    <MapPin className="mx-auto size-8 text-muted-foreground/40" />
+                    <p className="text-sm font-semibold text-foreground">
+                      No commercial opportunities in this map area
+                    </p>
+                    <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                      Pan or zoom out on the map above to discover products and services in neighboring cities.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Automatic Scroll Sentinel */}
+      <div ref={loadMoreSentinelRef} className="h-6 w-full" aria-hidden="true" />
+      {isFetchingNextPage && (
+        <div className="flex items-center justify-center gap-2 py-6 text-xs font-medium text-muted-foreground">
+          <Loader2 className="size-4 animate-spin text-primary" />
+          <span>Loading more results…</span>
+        </div>
+      )}
     </main>
   );
 }
