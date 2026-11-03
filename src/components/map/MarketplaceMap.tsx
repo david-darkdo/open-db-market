@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import type { LocationFeedV2Item } from "@/lib/search.functions";
-import { Locate, MapPin, AlertCircle, ShoppingBag, Wrench } from "lucide-react";
+import { Locate, MapPin, AlertCircle, ShoppingBag, Wrench, Layers } from "lucide-react";
 import { publicMediaUrl, formatNaira } from "@/lib/format";
-import { ACTIVE_MAP_PROVIDER } from "@/lib/map-provider";
+import {
+  ACTIVE_MAP_PROVIDER,
+  OPENFREEMAP_LIBERTY,
+  ESRI_SATELLITE_HYBRID,
+} from "@/lib/map-provider";
 
 // Import MapLibre GL styles
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -42,6 +46,7 @@ export function MarketplaceMap({
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isClient, setIsClient] = useState(false);
+  const [activeStyle, setActiveStyle] = useState<"standard" | "satellite">("standard");
   const [geoLocating, setGeoLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
 
@@ -50,11 +55,12 @@ export function MarketplaceMap({
     setIsClient(true);
   }, []);
 
-  // Initialize MapLibre GL map with OpenFreeMap Positron vector style
+  // Initialize MapLibre GL map
   useEffect(() => {
     if (!isClient || !containerRef.current || mapRef.current) return;
 
     let isMounted = true;
+    let resizeObserver: ResizeObserver | null = null;
 
     async function initMap() {
       const maplibregl = await import("maplibre-gl");
@@ -63,27 +69,45 @@ export function MarketplaceMap({
 
       const map = new maplibregl.Map({
         container: containerRef.current,
-        style: ACTIVE_MAP_PROVIDER.styleUrl,
+        style: activeStyle === "satellite" ? (ESRI_SATELLITE_HYBRID.styleUrl as any) : (OPENFREEMAP_LIBERTY.styleUrl as any),
         center: initialCenter,
         zoom: initialZoom,
         minZoom: ACTIVE_MAP_PROVIDER.minZoom,
         maxZoom: ACTIVE_MAP_PROVIDER.maxZoom,
-        attributionControl: false, // Custom attribution added below for clean layout
+        attributionControl: false,
       });
 
-      // Add standard zoom & rotation controls to bottom-right
+      // Add navigation controls
       map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
 
-      // Add required attribution control
+      // Add combined compliant attribution
       map.addControl(
         new maplibregl.AttributionControl({
-          compact: false,
-          customAttribution: ACTIVE_MAP_PROVIDER.attribution,
+          compact: true,
+          customAttribution: [
+            OPENFREEMAP_LIBERTY.attribution,
+            ESRI_SATELLITE_HYBRID.attribution,
+          ],
         }),
         "bottom-right"
       );
 
+      // Gracefully log any tile/style resource warnings without crashing UI
+      map.on("error", (e) => {
+        console.warn("MapLibre tile/style event:", e?.error?.message || e);
+      });
+
       mapRef.current = map;
+
+      // Handle container layout changes & tab switching so map canvas never renders blank
+      if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+        resizeObserver = new ResizeObserver(() => {
+          if (mapRef.current) {
+            mapRef.current.resize();
+          }
+        });
+        resizeObserver.observe(containerRef.current);
+      }
 
       // Viewport change handler with 400ms debounce
       const emitViewport = () => {
@@ -111,6 +135,7 @@ export function MarketplaceMap({
       map.on("zoomend", emitViewport);
 
       map.on("load", () => {
+        map.resize();
         emitViewport();
       });
     }
@@ -119,6 +144,7 @@ export function MarketplaceMap({
 
     return () => {
       isMounted = false;
+      if (resizeObserver) resizeObserver.disconnect();
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       if (markersRef.current.length > 0) {
         markersRef.current.forEach((m) => m.remove());
@@ -134,6 +160,15 @@ export function MarketplaceMap({
       }
     };
   }, [isClient, initialCenter, initialZoom, onViewportChange]);
+
+  // Handle switching between Standard Vector and Satellite Photography modes
+  const handleToggleStyle = useCallback((style: "standard" | "satellite") => {
+    setActiveStyle(style);
+    if (mapRef.current) {
+      const target = style === "satellite" ? (ESRI_SATELLITE_HYBRID.styleUrl as any) : (OPENFREEMAP_LIBERTY.styleUrl as any);
+      mapRef.current.setStyle(target);
+    }
+  }, []);
 
   // Update Markers when items or selectedId changes
   useEffect(() => {
@@ -163,96 +198,82 @@ export function MarketplaceMap({
         const isApproximate = item.location_precision === "approximate_city";
 
         const pinColor = isProduct ? "#0d9488" : "#6366f1"; // teal-600 vs indigo-500
-        const strokeColor = isSelected ? "#000000" : "#ffffff";
-        const pinSize = isSelected ? 38 : 30;
+        const ringClass = isSelected
+          ? "ring-4 ring-primary shadow-xl scale-125 z-30"
+          : isApproximate
+          ? "border-2 border-dashed border-amber-400 opacity-90"
+          : "border-2 border-white shadow-md";
 
-        // Custom responsive DOM marker element
+        // Create DOM element for custom marker
         const el = document.createElement("div");
-        el.className = "custom-marketplace-marker";
-        el.style.width = `${pinSize}px`;
-        el.style.height = `${pinSize}px`;
-        el.style.cursor = "pointer";
+        el.className = `marketplace-marker cursor-pointer transition-transform duration-200 ${ringClass}`;
+        el.style.width = isSelected ? "34px" : "28px";
+        el.style.height = isSelected ? "34px" : "28px";
+        el.style.borderRadius = "9999px";
+        el.style.backgroundColor = pinColor;
+        el.style.display = "flex";
+        el.style.alignItems = "center";
+        el.style.justifyContent = "center";
+        el.style.color = "#ffffff";
+        el.title = `${item.title} — ${item.city || "Nigeria"}${isApproximate ? " (Approx. City Area)" : ""}`;
 
-        el.innerHTML = `
-          <div class="relative flex items-center justify-center transition-transform duration-200 hover:scale-110" style="width: ${pinSize}px; height: ${pinSize}px;">
-            <div style="background-color: ${pinColor}; border: 2px solid ${strokeColor}; width: 100%; height: 100%; border-radius: 9999px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1); display: flex; align-items: center; justify-content: center; color: white;">
-              ${
-                isProduct
-                  ? `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>`
-                  : `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`
-              }
+        // SVG icon inside pin
+        el.innerHTML = isProduct
+          ? `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>`
+          : `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;
+
+        // Popup construction
+        const popupContent = document.createElement("div");
+        popupContent.className = "p-1 max-w-[220px] text-xs font-sans";
+
+        const priceText = item.amount != null
+          ? `${item.is_starting_price ? "From " : ""}${formatNaira(item.amount)}`
+          : "Contact Seller";
+
+        const thumbUrl = item.primary_media_path
+          ? publicMediaUrl(item.primary_media_path, "thumb")
+          : null;
+
+        popupContent.innerHTML = `
+          <div class="flex flex-col gap-1.5">
+            ${
+              thumbUrl
+                ? `<div class="aspect-video w-full rounded-md overflow-hidden bg-muted">
+                    <img src="${thumbUrl}" alt="${item.title}" class="w-full h-full object-cover" />
+                  </div>`
+                : ""
+            }
+            <div class="font-bold text-foreground text-xs line-clamp-1">${item.title}</div>
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="font-semibold text-primary">${priceText}</span>
+              <span class="text-muted-foreground capitalize">${item.entity_type}</span>
             </div>
-            ${
-              isApproximate
-                ? `<span style="position: absolute; bottom: -2px; right: -2px; width: 10px; height: 10px; border-radius: 9999px; background-color: #f59e0b; border: 1.5px solid white;" title="Approximate City Area"></span>`
-                : ""
-            }
-          </div>
-        `;
-
-        // Popup HTML with image, title, seller, and precision status
-        const mediaUrl = publicMediaUrl(item.primary_media_path, "thumb");
-        const priceDisplay = item.amount ? formatNaira(Number(item.amount)) : "";
-        const href = item.entity_type === "product" ? `/product/${item.slug}` : `/service/${item.slug}`;
-
-        const popupContent = `
-          <div style="font-family: inherit; font-size: 12px; width: 220px; padding: 4px; text-align: left;">
-            ${
-              mediaUrl
-                ? `<div style="height: 100px; width: 100%; overflow: hidden; border-radius: 8px; background-color: #f3f4f6; margin-bottom: 8px;">
-                     <img src="${mediaUrl}" alt="${item.title}" style="height: 100%; width: 100%; object-fit: cover;" />
-                   </div>`
-                : ""
-            }
-            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
-              <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 6px; border-radius: 4px; ${
-                isProduct ? "background-color: #f0fdfa; color: #0f766e;" : "background-color: #eef2ff; color: #4338ca;"
-              }">
-                ${item.entity_type}
-              </span>
+            <div class="flex items-center gap-1 text-[10px] text-muted-foreground">
+              <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>
+              <span>${item.city || "Nigeria"}</span>
               ${
                 isApproximate
-                  ? `<span style="font-size: 10px; font-weight: 600; color: #b45309; background-color: #fffbeb; padding: 2px 6px; border-radius: 4px; border: 1px solid #fde68a;">
-                       Approx. City
-                     </span>`
-                  : `<span style="font-size: 10px; font-weight: 600; color: #047857; background-color: #ecfdf5; padding: 2px 6px; border-radius: 4px;">
-                       Exact Location
-                     </span>`
+                  ? `<span class="text-amber-600 font-medium">(approx. city)</span>`
+                  : `<span class="text-emerald-600 font-medium">(exact)</span>`
               }
-            </div>
-            <a href="${href}" style="font-weight: 600; font-size: 12px; line-height: 1.3; color: #111827; text-decoration: none; display: block; margin-bottom: 4px;">
-              ${item.title}
-            </a>
-            ${
-              priceDisplay
-                ? `<p style="font-weight: 700; font-size: 13px; color: #0f766e; margin: 0 0 4px 0;">
-                     ${priceDisplay} ${item.price_unit ? `<span style="font-size: 10px; font-weight: 400; color: #6b7280;">/${item.price_unit}</span>` : ""}
-                   </p>`
-                : ""
-            }
-            <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #6b7280; border-top: 1px solid #f3f4f6; padding-top: 4px; margin-top: 4px;">
-              <span style="font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px;">${item.seller_name || "Zitro Verified"}</span>
-              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.city || "Nigeria"}</span>
             </div>
           </div>
         `;
 
         const popup = new maplibregl.Popup({
-          offset: [0, -pinSize / 2],
-          closeButton: true,
-          maxWidth: "260px",
-          className: "custom-marketplace-popup",
-        }).setHTML(popupContent);
+          offset: 25,
+          closeButton: false,
+          className: "zitro-marker-popup",
+        }).setDOMContent(popupContent);
 
-        el.addEventListener("click", () => {
-          if (onSelectItem) onSelectItem(item);
-        });
-
-        // MapLibre uses [lng, lat]
         const marker = new maplibregl.Marker({ element: el })
           .setLngLat([item.lng!, item.lat!])
           .setPopup(popup)
           .addTo(mapRef.current);
+
+        el.addEventListener("click", () => {
+          if (onSelectItem) onSelectItem(item);
+        });
 
         markersRef.current.push(marker);
       });
@@ -265,7 +286,7 @@ export function MarketplaceMap({
     };
   }, [items, selectedId, onSelectItem]);
 
-  // Recenter to User's Geolocation
+  // Recenter to User's GPS Location
   const handleRecenterToUser = useCallback(() => {
     if (!navigator.geolocation) {
       setGeoError("Geolocation is not supported by your browser");
@@ -322,15 +343,42 @@ export function MarketplaceMap({
       {/* Map Canvas Container */}
       <div ref={containerRef} className="h-full w-full z-0" />
 
-      {/* Control Overlay Buttons */}
-      <div className="absolute left-3 top-3 z-10 flex flex-col gap-2">
+      {/* Control Overlay: Style Toggle + Geolocation */}
+      <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2">
+        {/* Style Toggle: Standard Map vs Satellite Photography */}
+        <div className="inline-flex rounded-full border bg-background/95 p-0.5 shadow-sm backdrop-blur">
+          <button
+            type="button"
+            onClick={() => handleToggleStyle("standard")}
+            className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+              activeStyle === "standard"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Map
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleStyle("satellite")}
+            className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+              activeStyle === "satellite"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            Satellite
+          </button>
+        </div>
+
+        {/* User Geolocation Button */}
         <button
           type="button"
           onClick={handleRecenterToUser}
           disabled={geoLocating}
           title="Recenter to my location"
           aria-label="Recenter to my location"
-          className="flex items-center gap-1.5 rounded-full border bg-background/95 px-3 py-1.5 text-xs font-semibold shadow-sm backdrop-blur transition hover:bg-background active:scale-95 disabled:opacity-50"
+          className="flex items-center gap-1.5 rounded-full border bg-background/95 px-3 py-1 text-xs font-semibold shadow-sm backdrop-blur transition hover:bg-background active:scale-95 disabled:opacity-50"
         >
           <Locate className={`size-3.5 text-primary ${geoLocating ? "animate-spin" : ""}`} />
           <span>{geoLocating ? "Locating…" : "My Location"}</span>

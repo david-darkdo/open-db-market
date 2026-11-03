@@ -122,20 +122,24 @@ describe('Zitro Market — Phase 2B Global Search Intelligence & Location Discov
     });
   });
 
-  describe('4. Zero-Cost Vector Map & OpenFreeMap Provider Guarantee', () => {
-    it('uses OpenFreeMap Positron vector tiles with zero API keys or monthly costs', () => {
-      expect(ACTIVE_MAP_PROVIDER.id).toBe('openfreemap-positron');
-      expect(ACTIVE_MAP_PROVIDER.styleUrl).toBe('https://tiles.openfreemap.org/styles/positron');
+  describe('4. Zero-Cost Vector & Satellite Hybrid Map Provider Guarantee', () => {
+    it('uses OpenFreeMap full-color vector tiles and Esri hybrid satellite with zero API keys or monthly costs', () => {
+      expect(ACTIVE_MAP_PROVIDER.id).toBe('openfreemap-liberty');
+      expect(ACTIVE_MAP_PROVIDER.styleUrl).toBe('https://tiles.openfreemap.org/styles/liberty');
       expect(ACTIVE_MAP_PROVIDER.attribution).toContain('OpenStreetMap');
       expect(ACTIVE_MAP_PROVIDER.attribution).toContain('OpenFreeMap');
       expect(ACTIVE_MAP_PROVIDER.attribution).toContain('OpenMapTiles');
+
+      // Positron backwards-compatibility preserved
+      expect(OPENFREEMAP_POSITRON.id).toBe('openfreemap-positron');
 
       const mapComponentPath = path.resolve('src/components/map/MarketplaceMap.tsx');
       const mapComponentCode = fs.readFileSync(mapComponentPath, 'utf8');
 
       // Uses MapLibre GL vector engine
       expect(mapComponentCode).toContain('maplibre-gl');
-      expect(mapComponentCode).toContain('ACTIVE_MAP_PROVIDER.styleUrl');
+      expect(mapComponentCode).toContain('ACTIVE_MAP_PROVIDER');
+      expect(mapComponentCode).toContain('ESRI_SATELLITE_HYBRID');
 
       // Zero proprietary API tokens required
       expect(mapComponentCode).not.toContain('MAPBOX_ACCESS_TOKEN');
