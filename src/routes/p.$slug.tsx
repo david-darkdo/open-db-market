@@ -7,6 +7,7 @@ import { getListingFn } from '@/lib/public.functions';
 import { toggleSavedFn } from '@/lib/cart.functions';
 import { useCartMembership } from '@/lib/cart';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
+import { buildProductJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
 import { priceLabel, whatsappLink } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
@@ -26,12 +27,40 @@ export const Route = createFileRoute('/p/$slug')({
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Product unavailable');
     const primary = loaderData.media.find((m) => m.role === 'primary');
+    const l = loaderData.listing;
+    const cat = l.category as { name: string; slug: string } | null;
+    const sub = l.subcategory as { name: string; slug: string } | null;
+    const brandSpec = loaderData.specs?.find((s: any) => s.label?.toLowerCase() === 'brand')?.value;
+
+    const productJsonLd = buildProductJsonLd({
+      id: l.id,
+      slug: params.slug,
+      title: l.title,
+      description: l.description,
+      images: loaderData.media.map((m: any) => m.path),
+      amount: l.amount,
+      currencyCode: l.currency_code,
+      categoryName: cat?.name,
+      subcategoryName: sub?.name,
+      sellerName: loaderData.store?.display_name,
+      sellerSlug: loaderData.store?.slug,
+      brand: brandSpec || undefined,
+    });
+
+    const breadcrumbs = buildBreadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      ...(cat ? [{ name: cat.name, path: `/c/${cat.slug}` }] : []),
+      ...(cat && sub ? [{ name: sub.name, path: `/c/${cat.slug}/${sub.slug}` }] : []),
+      { name: l.title, path: `/p/${params.slug}` },
+    ]);
+
     return buildSeoHead({
-      title: loaderData.listing.title,
-      description: loaderData.listing.description,
+      title: l.title,
+      description: l.description,
       path: `/p/${params.slug}`,
       image: publicMediaUrl(primary?.path, 'detail'),
       type: 'product',
+      jsonLd: [productJsonLd, ...(breadcrumbs ? [breadcrumbs] : [])],
     });
   },
   errorComponent: () => <p role="alert" className="p-10">Product could not load.</p>,

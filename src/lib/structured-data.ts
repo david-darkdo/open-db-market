@@ -146,6 +146,7 @@ export function buildProductJsonLd(input: ProductJsonLdInput): Record<string, un
       url,
       priceCurrency: currency,
       price: rawAmount.toFixed(2).replace(/\.00$/, ''),
+      availability: 'https://schema.org/InStock',
     };
 
     if (input.sellerName) {
@@ -268,13 +269,22 @@ export function buildServiceJsonLd(input: ServiceJsonLdInput): Record<string, un
   }
 
   if (input.providerName) {
-    schema['provider'] = {
-      '@type': 'Organization',
+    const hasAddress = Boolean(input.city || input.state || input.countryCode);
+    const provider: Record<string, unknown> = {
+      '@type': hasAddress ? 'LocalBusiness' : 'Organization',
       name: cleanText(input.providerName, 120),
       ...(input.providerSlug
         ? { url: `${SITE_ORIGIN}${canonicalPath(`/s/${input.providerSlug}`)}` }
         : {}),
     };
+    if (hasAddress) {
+      const address: Record<string, unknown> = { '@type': 'PostalAddress' };
+      if (input.city) address['addressLocality'] = cleanText(input.city, 80);
+      if (input.state) address['addressRegion'] = cleanText(input.state, 80);
+      if (input.countryCode) address['addressCountry'] = cleanText(input.countryCode, 10);
+      provider['address'] = address;
+    }
+    schema['provider'] = provider;
   }
 
   const areaParts = [

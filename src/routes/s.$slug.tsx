@@ -4,6 +4,7 @@ import { BadgeCheck, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } fr
 import { useState } from 'react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
+import { buildShowroomJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { Button } from '@/components/ui/button';
@@ -26,12 +27,33 @@ export const Route = createFileRoute('/s/$slug')({
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Showroom unavailable');
     const isService = loaderData.seller?.mode === 'service';
+    const store = loaderData.store;
+
+    const showroomJsonLd = buildShowroomJsonLd({
+      slug: params.slug,
+      name: store.display_name,
+      description: store.bio,
+      tagline: store.tagline,
+      avatarPath: store.avatar?.storage_path,
+      coverPath: store.cover?.storage_path,
+      city: store.city,
+      state: store.state,
+      countryCode: store.country_code || 'NG',
+    });
+
+    const breadcrumbs = buildBreadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: isService ? 'Service Providers' : 'Showrooms', path: isService ? '/services' : '/search' },
+      { name: store.display_name, path: `/s/${params.slug}` },
+    ]);
+
     return buildSeoHead({
-      title: loaderData.store.display_name,
-      description: loaderData.store.bio || (isService ? 'Explore this professional service profile on Zitro Market.' : 'Explore this seller showroom on Zitro Market.'),
+      title: store.display_name,
+      description: store.bio || (isService ? 'Explore this professional service profile on Zitro Market.' : 'Explore this seller showroom on Zitro Market.'),
       path: `/s/${params.slug}`,
-      image: publicMediaUrl(loaderData.store.cover?.storage_path ?? loaderData.store.avatar?.storage_path, 'detail'),
+      image: publicMediaUrl(store.cover?.storage_path ?? store.avatar?.storage_path, 'detail'),
       type: 'profile',
+      jsonLd: [showroomJsonLd, ...(breadcrumbs ? [breadcrumbs] : [])],
     });
   },
   pendingComponent: ShowroomSkeleton,

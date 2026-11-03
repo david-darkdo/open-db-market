@@ -275,7 +275,7 @@ describe('3. Schema.org JSON-LD structured data builders', () => {
     expect((withPrice['offers'] as any)?.['@type']).toBe('Offer');
     expect((withPrice['offers'] as any)?.price).toBe('9500');
     expect((withPrice['offers'] as any)?.priceCurrency).toBe('NGN');
-    expect((withPrice['offers'] as any)?.availability).toBeUndefined();
+    expect((withPrice['offers'] as any)?.availability).toBe('https://schema.org/InStock');
     expect(withPrice['aggregateRating']).toBeUndefined();
 
     const withoutPrice = buildProductJsonLd({
@@ -316,6 +316,8 @@ describe('3. Schema.org JSON-LD structured data builders', () => {
     });
     expect(svc['@type']).toBe('Service');
     expect((svc['provider'] as any)?.name).toBe('Master Tilers NG');
+    expect((svc['provider'] as any)?.['@type']).toBe('LocalBusiness');
+    expect((svc['provider'] as any)?.address?.addressLocality).toBe('Lagos');
     expect((svc['offers'] as any)?.price).toBe('25000');
 
     const col = buildCollectionPageJsonLd({

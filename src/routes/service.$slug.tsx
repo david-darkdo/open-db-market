@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { getServiceFn } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
+import { buildServiceJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { ListingMediaGallery, type MediaGalleryItem } from '@/components/ListingMediaGallery';
@@ -24,12 +25,41 @@ export const Route = createFileRoute('/service/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(serviceQuery(params.slug)),
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Service unavailable');
+    const s = loaderData.service;
+    const store = loaderData.store;
+    const cat = s.category as { name: string; slug: string } | null;
+    const sub = s.subcategory as { name: string; slug: string } | null;
     const img = (loaderData.media ?? []).find((m: any) => (m.kind ?? 'image') === 'image') as any;
+
+    const serviceJsonLd = buildServiceJsonLd({
+      slug: params.slug,
+      title: s.title,
+      description: s.description,
+      images: (loaderData.media ?? []).map((m: any) => m.storage_path),
+      startingPrice: s.amount,
+      currencyCode: s.currency_code,
+      categoryName: cat?.name,
+      subcategoryName: sub?.name,
+      providerName: store?.display_name,
+      providerSlug: store?.slug,
+      city: s.city || store?.city,
+      state: s.state || store?.state,
+      countryCode: s.country_code || 'NG',
+    });
+
+    const breadcrumbs = buildBreadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: 'Services', path: '/services' },
+      ...(cat ? [{ name: cat.name, path: `/services?category=${cat.slug}` }] : []),
+      { name: s.title, path: `/service/${params.slug}` },
+    ]);
+
     return buildSeoHead({
-      title: loaderData.service.title,
-      description: loaderData.service.description,
+      title: s.title,
+      description: s.description,
       path: `/service/${params.slug}`,
       image: publicMediaUrl(img?.storage_path, 'detail'),
+      jsonLd: [serviceJsonLd, ...(breadcrumbs ? [breadcrumbs] : [])],
     });
   },
   errorComponent: () => (
