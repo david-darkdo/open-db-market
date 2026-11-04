@@ -1,4 +1,6 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
+import { useEffect } from 'react';
+import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, MapPin, MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -109,6 +111,16 @@ function ServiceDetailPage() {
     ? publicMediaUrl(store.avatar.storage_path, 'thumb')
     : null;
 
+  useEffect(() => {
+    if (s?.id) {
+      trackPageView({
+        entityType: 'service',
+        entityId: s.id,
+        sellerId: s.seller_id,
+      });
+    }
+  }, [s?.id, s?.seller_id]);
+
   const waUrl = s.seller?.whatsapp_e164
     ? whatsappLink(
         s.seller.whatsapp_e164,
@@ -203,7 +215,7 @@ function ServiceDetailPage() {
           {/* Contact Provider Action */}
           {waUrl && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">
-              <a target="_blank" rel="noopener noreferrer" href={waUrl}>
+              <a target="_blank" rel="noopener noreferrer" href={waUrl} onClick={() => { trackWhatsAppInquiry({ entityType: 'service', entityId: s.id, sellerId: s.seller_id, sourceComponent: 'service_detail' }); }}>
                 <MessageCircle className="size-4 mr-2" /> Message on WhatsApp
               </a>
             </Button>

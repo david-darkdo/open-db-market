@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { useCartItems, useCartMutations } from '@/lib/cart';
 import type { CartItemRow } from '@/lib/cart.functions';
 import { formatMoney, priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
+import { trackWhatsAppInquiry } from '@/lib/telemetry';
 import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/cart')({

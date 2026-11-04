@@ -53,6 +53,7 @@ import {
   type LocationFeedV2Item,
 } from '@/lib/search.functions';
 import { pageHead } from '@/lib/seo';
+import { trackSearchResultClick } from '@/lib/telemetry';
 
 const NG_STATES = [
   'Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno',
@@ -211,6 +212,7 @@ function SearchPage() {
   const [draftQuery, setDraftQuery] = useState(search.q);
   const [desktopFilterOpen, setDesktopFilterOpen] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [lastSearchEventId, setLastSearchEventId] = useState<string | null>(null);
 
   // Viewport bounds for map-led location discovery
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
@@ -501,6 +503,10 @@ function SearchPage() {
           userCity: search.city || undefined,
           durationMs: Math.round(performance.now() - start),
         },
+      }).then((res) => {
+        if (res?.ok && res.id) {
+          setLastSearchEventId(res.id);
+        }
       });
     }, 600);
 
@@ -836,9 +842,13 @@ function SearchPage() {
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              {mixedStream.map((item) =>
+              {mixedStream.map((item, idx) =>
                 item.kind === 'product' ? (
-                  <ListingCard key={`p-${item.data.listing_id || item.data.id}`} l={item.data} />
+                  <ListingCard 
+                    key={`p-${item.data.listing_id || item.data.id}`} 
+                    l={item.data} 
+                    onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: (item.data.id || item.data.listing_id)!, entityType: 'product', rankPosition: idx + 1, sourceComponent: 'search_mixed' })} 
+                  />
                 ) : (
                   <ServiceCard
                     key={`s-${item.data.id}`}
@@ -863,6 +873,7 @@ function SearchPage() {
                       seller_verified: item.data.seller?.is_verified ?? null,
                       seller_whatsapp: item.data.seller?.whatsapp_e164 ?? null,
                     }}
+                    onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: item.data.id, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_mixed' })}
                   />
                 )
               )}
@@ -887,7 +898,7 @@ function SearchPage() {
                 </div>
               ) : productItems.length > 0 ? (
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  {productItems.map((p) => (
+                  {productItems.map((p, idx) => (
                     <div key={p.id} className="relative flex flex-col">
                       <ListingCard
                         l={{
@@ -905,6 +916,7 @@ function SearchPage() {
                           seller_slug: p.seller_slug,
                           seller_verified: p.seller_verified,
                         }}
+                        onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: p.id, entityType: 'product', rankPosition: idx + 1, sourceComponent: 'search_products_tab' })}
                       />
                       {p.distance_km != null && (
                         <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
@@ -948,7 +960,7 @@ function SearchPage() {
                 </div>
               ) : serviceItems.length > 0 ? (
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  {serviceItems.map((s) => (
+                  {serviceItems.map((s, idx) => (
                     <div key={s.id} className="relative flex flex-col">
                       <ServiceCard
                         s={{
@@ -969,6 +981,7 @@ function SearchPage() {
                           seller_slug: s.seller_slug,
                           seller_verified: s.seller_verified,
                         }}
+                        onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: s.id, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_services_tab' })}
                       />
                       {s.distance_km != null && (
                         <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
@@ -1012,8 +1025,8 @@ function SearchPage() {
                 </div>
               ) : providerItems.length > 0 ? (
                 <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-                  {providerItems.map((p) => (
-                    <ProviderCard key={p.seller_id} provider={p} />
+                  {providerItems.map((p, idx) => (
+                    <ProviderCard key={p.seller_id} provider={p} onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: p.seller_id, entityType: 'showroom', rankPosition: idx + 1, sourceComponent: 'search_providers_tab' })} />
                   ))}
                 </div>
               ) : (
@@ -1046,8 +1059,8 @@ function SearchPage() {
                 </div>
               ) : showroomItems.length > 0 ? (
                 <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3">
-                  {showroomItems.map((sh) => (
-                    <ShowroomCard key={sh.storefront_id} showroom={sh} />
+                  {showroomItems.map((sh, idx) => (
+                    <ShowroomCard key={sh.storefront_id} showroom={sh} onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: sh.storefront_id, entityType: 'showroom', rankPosition: idx + 1, sourceComponent: 'search_showrooms_tab' })} />
                   ))}
                 </div>
               ) : (
@@ -1108,7 +1121,7 @@ function SearchPage() {
                   </div>
                 ) : locationItems.length > 0 ? (
                   <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                    {locationMixedStream.map((item) =>
+                    {locationMixedStream.map((item, idx) =>
                       item.kind === 'product' ? (
                         <div key={`loc-p-${item.data.id}`} className="relative flex flex-col">
                           <ListingCard
@@ -1127,6 +1140,7 @@ function SearchPage() {
                               seller_slug: item.data.seller_slug,
                               seller_verified: item.data.seller_verified,
                             }}
+                            onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: item.data.id, entityType: item.kind === 'product' ? 'product' : 'service', rankPosition: idx + 1, sourceComponent: 'search_location_feed' })}
                           />
                           <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
                             <MapPin className="size-2.5 text-primary" />

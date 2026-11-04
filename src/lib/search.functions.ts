@@ -414,25 +414,29 @@ export const logSearchEventFn = createServerFn({ method: "POST" })
       const intent = (data.detectedIntent || "broad").slice(0, 50);
       const section = (data.sectionTab || "products").slice(0, 50);
 
-      const { error } = await (sb as any).from("search_events").insert({
-        query_raw: raw,
-        query_normalized: normalized,
-        detected_intent: intent,
-        section_tab: section,
-        results_count: Math.max(0, data.resultsCount ?? 0),
-        selected_id: data.selectedId || null,
-        selected_type: data.selectedType || null,
-        user_city: data.userCity || null,
-        user_country: data.userCountry || null,
-        duration_ms: Math.max(0, data.durationMs || 0),
-      } as any);
+      const { data: inserted, error } = await (sb as any)
+        .from("search_events")
+        .insert({
+          query_raw: raw,
+          query_normalized: normalized,
+          detected_intent: intent,
+          section_tab: section,
+          results_count: Math.max(0, data.resultsCount ?? 0),
+          selected_id: data.selectedId || null,
+          selected_type: data.selectedType || null,
+          user_city: data.userCity || null,
+          user_country: data.userCountry || null,
+          duration_ms: Math.max(0, data.durationMs || 0),
+        } as any)
+        .select("id")
+        .single();
 
       if (error) {
         console.error("logSearchEvent error:", error);
         return { ok: false, error: error.message };
       }
 
-      return { ok: true };
+      return { ok: true, id: inserted?.id };
     } catch (err: any) {
       console.error("logSearchEventFn exception:", err);
       return { ok: false, error: err?.message };

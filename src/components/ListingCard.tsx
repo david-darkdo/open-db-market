@@ -28,7 +28,7 @@ export type CardListing = {
 };
 
 /** Product card: product area links to the product; the seller row links to the seller's showroom. */
-export const ListingCard = memo(function ListingCard({ l, href }: { l: CardListing; href?: { to: string; params?: Record<string, string> } }) {
+export const ListingCard = memo(function ListingCard({ l, href, onSelect }: { l: CardListing; href?: { to: string; params?: Record<string, string> }; onSelect?: () => void }) {
   const listingId = (l.id ?? l.listing_id) || undefined;
   const { inCart, pending, addOrIncrement } = useCartMembership(listingId);
   const img = l.image_url ?? publicMediaUrl(l.primary_path, "card");
@@ -85,8 +85,8 @@ export const ListingCard = memo(function ListingCard({ l, href }: { l: CardListi
   return (
     <article className="group overflow-hidden rounded-lg border bg-card shadow-card transition hover:-translate-y-0.5">
       {href
-        ? <Link to={href.to as never} params={href.params as never} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>
-        : <Link to="/p/$slug" params={{ slug: l.slug }} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>}
+        ? <Link to={href.to as never} params={href.params as never} onClick={() => onSelect?.()} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>
+        : <Link to="/p/$slug" params={{ slug: l.slug }} onClick={() => onSelect?.()} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>}
       <div className="px-3 pb-3 pt-1.5 text-[11px] text-muted-foreground">
         {seller && l.seller_slug ? <Link to="/s/$slug" params={{ slug: l.seller_slug }} className="block hover:text-foreground">{seller}</Link> : seller}
       </div>

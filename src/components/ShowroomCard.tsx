@@ -6,8 +6,10 @@ import type { ShowroomV2Item } from "@/lib/search.functions";
 
 export const ShowroomCard = memo(function ShowroomCard({
   showroom,
+  onSelect,
 }: {
   showroom: ShowroomV2Item;
+  onSelect?: () => void;
 }) {
   const avatar = publicMediaUrl(showroom.avatar_path, "thumb");
   const cover = publicMediaUrl(showroom.cover_path, "card");
@@ -55,6 +57,7 @@ export const ShowroomCard = memo(function ShowroomCard({
                 <Link
                   to="/s/$slug"
                   params={{ slug: showroom.slug }}
+                  onClick={() => onSelect?.()}
                   className="truncate font-semibold text-sm text-foreground hover:text-primary transition"
                 >
                   {showroom.display_name}

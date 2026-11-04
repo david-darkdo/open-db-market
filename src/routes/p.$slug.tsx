@@ -1,7 +1,8 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { queryOptions, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, Heart, MapPin, ShoppingCart } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { toast } from 'sonner';
 import { getListingFn } from '@/lib/public.functions';
 import { toggleSavedFn } from '@/lib/cart.functions';
@@ -75,6 +76,16 @@ function Product() {
   const { data: seller } = useMySeller(user?.id);
   const l = data.listing;
   const primary = data.media.find(m => m.role === 'primary');
+
+  useEffect(() => {
+    if (l?.id) {
+      trackPageView({
+        entityType: 'product',
+        entityId: l.id,
+        sellerId: l.seller_id,
+      });
+    }
+  }, [l?.id, l?.seller_id]);
   return (
     <main className="mx-auto max-w-6xl px-4 pb-24 pt-6">
       <div className="grid gap-8 md:grid-cols-2">
@@ -138,7 +149,7 @@ function Product() {
           <ProductActions listingId={l.id} slug={slug} />
           {data.seller && data.store && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">
-              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(data.seller.whatsapp_e164, data.store.display_name, [{ title: l.title, quantity: 1, url: typeof window === 'undefined' ? `/p/${slug}` : window.location.href, price: priceLabel(l) }])}>
+              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(data.seller.whatsapp_e164, data.store.display_name, [{ title: l.title, quantity: 1, url: typeof window === 'undefined' ? `/p/${slug}` : window.location.href, price: priceLabel(l) }])} onClick={() => { trackWhatsAppInquiry({ entityType: 'product', entityId: l.id, sellerId: l.seller_id, sourceComponent: 'product_detail' }); }}>
                 Enquire on WhatsApp
               </a>
             </Button>

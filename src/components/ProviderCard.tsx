@@ -6,8 +6,10 @@ import type { ProviderV2Item } from "@/lib/search.functions";
 
 export const ProviderCard = memo(function ProviderCard({
   provider,
+  onSelect,
 }: {
   provider: ProviderV2Item;
+  onSelect?: () => void;
 }) {
   const avatar = publicMediaUrl(provider.avatar_path, "thumb");
   const isApproximate = provider.location_precision === "approximate_city";
@@ -35,6 +37,7 @@ export const ProviderCard = memo(function ProviderCard({
               <Link
                 to="/s/$slug"
                 params={{ slug: provider.slug }}
+                onClick={() => onSelect?.()}
                 className="truncate font-semibold text-sm text-foreground hover:text-primary transition"
               >
                 {provider.display_name}

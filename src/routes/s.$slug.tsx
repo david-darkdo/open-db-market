@@ -1,4 +1,6 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
+import { useEffect } from 'react';
+import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
 import { useState } from 'react';
@@ -152,7 +154,7 @@ function Showroom() {
             </>
           ) : (
             <Button asChild variant="whatsapp">
-              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])}>
+              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={() => { trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile' }); }}>
                 <MessageCircle className="size-4" />Message on WhatsApp
               </a>
             </Button>

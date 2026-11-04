@@ -3,6 +3,7 @@ import { BadgeCheck, Briefcase, MapPin } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
 import { priceLabel, publicMediaUrl, whatsappLink } from "@/lib/format";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
+import { trackWhatsAppInquiry } from "@/lib/telemetry";
 
 export type CardService = {
   id: string;
@@ -34,7 +35,7 @@ export type CardService = {
  * Body click navigates to /service/$slug.
  * Provider row navigates to /s/$slug.
  */
-export const ServiceCard = memo(function ServiceCard({ s }: { s: CardService }) {
+export const ServiceCard = memo(function ServiceCard({ s, onSelect, onWhatsAppClick }: { s: CardService; onSelect?: () => void; onWhatsAppClick?: (e: React.MouseEvent) => void }) {
   const isVideo = s.primary_media_kind === "video";
   const mediaUrl = publicMediaUrl(s.primary_media_path, isVideo ? undefined : "card");
   const avatar = publicMediaUrl(s.seller_avatar_path, "thumb");
