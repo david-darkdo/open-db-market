@@ -71,6 +71,17 @@ export function buildBreadcrumbJsonLd(items: BreadcrumbItem[]): Record<string, u
   };
 }
 
+/**
+ * Resolves a storage path, site-relative media path, or absolute URL to a fully qualified URL.
+ */
+function resolveStructuredDataMediaUrl(img: string | null | undefined): string | null {
+  if (!img) return null;
+  if (/^https?:\/\//i.test(img)) return img;
+  if (img.startsWith('/media/')) return absoluteUrl(img);
+  const mediaPath = publicMediaUrl(img) || img;
+  return absoluteUrl(mediaPath);
+}
+
 export interface ProductJsonLdInput {
   id?: string | null | undefined;
   slug: string;
@@ -90,11 +101,13 @@ export interface ProductJsonLdInput {
 /**
  * Product Schema.org JSON-LD with Offer only when real price and currency exist.
  * Never fabricates ratings, reviews, stock counts, GTIN/MPN, or shipping details.
+ * Genuine product brand only (never automatically maps seller to brand).
+ * Fully qualifies all image URLs with SITE_ORIGIN.
  */
 export function buildProductJsonLd(input: ProductJsonLdInput): Record<string, unknown> {
   const url = `${SITE_ORIGIN}${canonicalPath(`/p/${input.slug}`)}`;
   const images = (input.images ?? [])
-    .map((img) => (img ? publicMediaUrl(img) || absoluteUrl(img) : null))
+    .map(resolveStructuredDataMediaUrl)
     .filter((u): u is string => Boolean(u));
 
   const rawAmount =
@@ -132,11 +145,12 @@ export function buildProductJsonLd(input: ProductJsonLdInput): Record<string, un
     schema['category'] = categoryLabel;
   }
 
-  const brandName = cleanText(input.brand || input.sellerName, 100);
-  if (brandName) {
+  // Genuine product brand only: never fall back to sellerName.
+  const genuineBrand = cleanText(input.brand, 100);
+  if (genuineBrand) {
     schema['brand'] = {
       '@type': 'Brand',
-      name: brandName,
+      name: genuineBrand,
     };
   }
 
@@ -179,14 +193,15 @@ export interface ShowroomJsonLdInput {
 
 /**
  * Showroom Schema.org JSON-LD (LocalBusiness when location exists, Organization otherwise).
+ * Fully qualifies all image URLs with SITE_ORIGIN.
  * Never exposes private seller fields (email, phone, whatsapp, user_id).
  */
 export function buildShowroomJsonLd(input: ShowroomJsonLdInput): Record<string, unknown> {
   const url = `${SITE_ORIGIN}${canonicalPath(`/s/${input.slug}`)}`;
   const hasLocation = Boolean(input.city || input.state || input.countryCode);
 
-  const logoUrl = input.avatarPath ? publicMediaUrl(input.avatarPath) || absoluteUrl(input.avatarPath) : null;
-  const coverUrl = input.coverPath ? publicMediaUrl(input.coverPath) || absoluteUrl(input.coverPath) : null;
+  const logoUrl = resolveStructuredDataMediaUrl(input.avatarPath);
+  const coverUrl = resolveStructuredDataMediaUrl(input.coverPath);
   const images = [logoUrl, coverUrl].filter((u): u is string => Boolean(u));
 
   const schema: Record<string, unknown> = {
@@ -240,11 +255,12 @@ export interface ServiceJsonLdInput {
 
 /**
  * Service Schema.org JSON-LD with real provider, areaServed, and starting price Offer.
+ * Fully qualifies all image URLs with SITE_ORIGIN.
  */
 export function buildServiceJsonLd(input: ServiceJsonLdInput): Record<string, unknown> {
   const url = `${SITE_ORIGIN}${canonicalPath(`/service/${input.slug}`)}`;
   const images = (input.images ?? [])
-    .map((img) => (img ? publicMediaUrl(img) || absoluteUrl(img) : null))
+    .map(resolveStructuredDataMediaUrl)
     .filter((u): u is string => Boolean(u));
 
   const schema: Record<string, unknown> = {

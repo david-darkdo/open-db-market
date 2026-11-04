@@ -287,6 +287,73 @@ describe('3. Schema.org JSON-LD structured data builders', () => {
     expect(withoutPrice['offers']).toBeUndefined();
   });
 
+  it('emits Brand only when genuine brand exists and never falls back to seller name', () => {
+    // 1. With genuine brand
+    const withBrand = buildProductJsonLd({
+      id: 'prod-with-brand',
+      slug: 'bosch-drill',
+      title: 'Bosch Professional Cordless Drill',
+      amount: 85000,
+      currencyCode: 'NGN',
+      sellerName: 'Hardware Superstore Abuja',
+      sellerSlug: 'hardware-superstore',
+      brand: 'Bosch',
+    });
+    expect(withBrand['brand']).toEqual({
+      '@type': 'Brand',
+      name: 'Bosch',
+    });
+    expect((withBrand['offers'] as any)?.seller?.name).toBe('Hardware Superstore Abuja');
+
+    // 2. Without genuine brand (brand undefined) — brand must NOT be seller name
+    const withoutBrand = buildProductJsonLd({
+      id: 'prod-unbranded',
+      slug: 'security-door-steel',
+      title: 'Turkish Armoured Security Door',
+      amount: 450000,
+      currencyCode: 'NGN',
+      sellerName: 'De Enreach Concept',
+      sellerSlug: 'de-enreach-concept',
+      brand: undefined,
+    });
+    expect(withoutBrand['brand']).toBeUndefined();
+    // Seller is still properly credited in Offer.seller
+    expect((withoutBrand['offers'] as any)?.seller?.name).toBe('De Enreach Concept');
+  });
+
+  it('fully qualifies image URLs with SITE_ORIGIN in Product, Showroom, and Service JSON-LD', () => {
+    // Product images
+    const prod = buildProductJsonLd({
+      slug: 'test-product',
+      title: 'Test Product',
+      images: ['listings/door1.jpg', '/media/door2.jpg'],
+    });
+    const prodImages = prod['image'] as string[];
+    expect(prodImages[0]).toBe('https://zitromarket.com/media/listings/door1.jpg');
+    expect(prodImages[1]).toBe('https://zitromarket.com/media/door2.jpg');
+
+    // Showroom logo and cover
+    const showroom = buildShowroomJsonLd({
+      slug: 'my-store',
+      name: 'My Store',
+      avatarPath: 'avatars/store.png',
+      coverPath: '/media/covers/store.jpg',
+    });
+    expect(showroom['logo']).toBe('https://zitromarket.com/media/avatars/store.png');
+    const showroomImages = showroom['image'] as string[];
+    expect(showroomImages[0]).toBe('https://zitromarket.com/media/avatars/store.png');
+    expect(showroomImages[1]).toBe('https://zitromarket.com/media/covers/store.jpg');
+
+    // Service images
+    const svc = buildServiceJsonLd({
+      slug: 'plumbing-service',
+      title: 'Plumbing Repairs',
+      images: ['services/plumb.jpg'],
+    });
+    const svcImages = svc['image'] as string[];
+    expect(svcImages[0]).toBe('https://zitromarket.com/media/services/plumb.jpg');
+  });
+
   it('builds Showroom JSON-LD and never leaks private seller fields', () => {
     const showroom = buildShowroomJsonLd({
       slug: 'oniks365',
