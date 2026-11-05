@@ -606,6 +606,12 @@ export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInv
       changefreq: 'daily',
       priority: '0.9',
     },
+    {
+      loc: `${SITE_ORIGIN}/support`,
+      lastmod: latestMarketplaceMod,
+      changefreq: 'weekly',
+      priority: '0.8',
+    },
   ];
 
   return {

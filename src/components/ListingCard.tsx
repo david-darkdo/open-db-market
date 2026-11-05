@@ -4,10 +4,12 @@ import { memo } from "react";
 import { useCartMembership } from "@/lib/cart";
 import { priceLabel, publicMediaUrl } from "@/lib/format";
 import { PlanIcon } from "@/components/PlanIcon";
+import { trackCardClick } from "@/lib/telemetry";
 
 export type CardListing = {
   id?: string | null;
   listing_id?: string | null;
+  seller_id?: string | null;
   slug: string;
   title: string;
   amount: number | string | null;
@@ -28,11 +30,37 @@ export type CardListing = {
 };
 
 /** Product card: product area links to the product; the seller row links to the seller's showroom. */
-export const ListingCard = memo(function ListingCard({ l, href, onSelect }: { l: CardListing; href?: { to: string; params?: Record<string, string> }; onSelect?: () => void }) {
+export const ListingCard = memo(function ListingCard({
+  l,
+  href,
+  onSelect,
+  sourceSurface,
+}: {
+  l: CardListing;
+  href?: { to: string; params?: Record<string, string> };
+  onSelect?: () => void;
+  sourceSurface?: string;
+}) {
   const listingId = (l.id ?? l.listing_id) || undefined;
   const { inCart, pending, addOrIncrement } = useCartMembership(listingId);
   const img = l.image_url ?? publicMediaUrl(l.primary_path, "card");
   const avatar = publicMediaUrl(l.seller_avatar_path, "thumb");
+
+  const handleSelect = () => {
+    if (onSelect) {
+      onSelect();
+      return;
+    }
+    if (listingId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(listingId)) {
+      trackCardClick({
+        entityType: "product",
+        entityId: listingId,
+        sellerId: l.seller_id ?? undefined,
+        sourceComponent: sourceSurface ?? "product_card",
+      });
+    }
+  };
+
   const body = (
     <>
       <div className="relative aspect-square overflow-hidden bg-muted">
@@ -85,8 +113,8 @@ export const ListingCard = memo(function ListingCard({ l, href, onSelect }: { l:
   return (
     <article className="group overflow-hidden rounded-lg border bg-card shadow-card transition hover:-translate-y-0.5">
       {href
-        ? <Link to={href.to as never} params={href.params as never} onClick={() => onSelect?.()} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>
-        : <Link to="/p/$slug" params={{ slug: l.slug }} onClick={() => onSelect?.()} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>}
+        ? <Link to={href.to as never} params={href.params as never} onClick={handleSelect} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>
+        : <Link to="/p/$slug" params={{ slug: l.slug }} onClick={handleSelect} className="block focus-visible:outline-2 focus-visible:outline-ring">{body}</Link>}
       <div className="px-3 pb-3 pt-1.5 text-[11px] text-muted-foreground">
         {seller && l.seller_slug ? <Link to="/s/$slug" params={{ slug: l.seller_slug }} className="block hover:text-foreground">{seller}</Link> : seller}
       </div>

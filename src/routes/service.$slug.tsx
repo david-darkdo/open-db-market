@@ -2,9 +2,9 @@ import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
-import { BadgeCheck, MapPin, MessageCircle } from 'lucide-react';
+import { BadgeCheck, Calendar, MapPin, MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
+import { businessTenureLabel, priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { getServiceFn } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildServiceJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
@@ -88,14 +88,15 @@ export const Route = createFileRoute('/service/$slug')({
 function ServiceDetailPage() {
   const { slug } = Route.useParams();
   const { data } = useSuspenseQuery(serviceQuery(slug));
-  const { user } = useAuth();
-  const { data: mySeller } = useMySeller(user?.id);
+  const { user, loading: authLoading } = useAuth();
+  const { data: mySeller, isLoading: sellerLoading } = useMySeller(user?.id);
 
   const s = data.service;
   const store = data.store;
   const media = data.media;
   const attrs = data.attributes ?? [];
   const isOwner = mySeller?.id === s.seller_id;
+  const tenureLabel = businessTenureLabel((store as { created_at?: string | null } | null)?.created_at);
 
   const galleryItems: MediaGalleryItem[] = (media ?? []).map((m: any, idx: number) => ({
     id: m.id || String(idx),
@@ -112,6 +113,8 @@ function ServiceDetailPage() {
     : null;
 
   useEffect(() => {
+    if (authLoading || (user && sellerLoading)) return;
+    if (isOwner) return;
     if (s?.id) {
       trackPageView({
         entityType: 'service',
@@ -119,7 +122,7 @@ function ServiceDetailPage() {
         sellerId: s.seller_id,
       });
     }
-  }, [s?.id, s?.seller_id]);
+  }, [authLoading, sellerLoading, isOwner, user, s?.id, s?.seller_id]);
 
   const waUrl = s.seller?.whatsapp_e164
     ? whatsappLink(
@@ -167,28 +170,36 @@ function ServiceDetailPage() {
 
           {/* Provider Storefront Badge */}
           {store && (
-            <Link
-              to="/s/$slug"
-              params={{ slug: store.slug }}
-              aria-label={`Visit ${store.display_name}'s showroom`}
-              className="flex min-w-0 items-center gap-2 text-sm font-bold hover:text-primary transition"
-            >
-              <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border bg-secondary text-xs font-bold text-primary">
-                {avatarUrl ? (
-                  <img
-                    src={avatarUrl}
-                    alt={`${store.display_name} profile picture`}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  store.display_name.slice(0, 2).toUpperCase()
+            <div className="space-y-1.5">
+              <Link
+                to="/s/$slug"
+                params={{ slug: store.slug }}
+                aria-label={`Visit ${store.display_name}'s showroom`}
+                className="flex min-w-0 items-center gap-2 text-sm font-bold hover:text-primary transition"
+              >
+                <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border bg-secondary text-xs font-bold text-primary">
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={`${store.display_name} profile picture`}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    store.display_name.slice(0, 2).toUpperCase()
+                  )}
+                </span>
+                <span className="truncate">{store.display_name}</span>
+                {s.seller?.is_verified && (
+                  <BadgeCheck className="size-4 shrink-0 text-primary" aria-label="Verified provider" />
                 )}
-              </span>
-              <span className="truncate">{store.display_name}</span>
-              {s.seller?.is_verified && (
-                <BadgeCheck className="size-4 shrink-0 text-primary" aria-label="Verified provider" />
+              </Link>
+              {tenureLabel && (
+                <p className="flex items-center gap-1 pl-11 text-xs text-muted-foreground">
+                  <Calendar className="size-3" />
+                  <span>{tenureLabel}</span>
+                </p>
               )}
-            </Link>
+            </div>
           )}
 
           {/* Service Capabilities & Specifications List */}

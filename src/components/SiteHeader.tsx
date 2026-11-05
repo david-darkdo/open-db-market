@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, Copy, CreditCard, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
+import { Bell, Check, Copy, CreditCard, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useIsAdmin } from '@/lib/admin';
@@ -120,6 +120,10 @@ export function SiteHeader() {
 
             <Link to="/settings" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
               <Settings className="size-5 text-primary" />Settings
+            </Link>
+
+            <Link to="/support" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+              <HeadphonesIcon className="size-5 text-primary" />Customer Support
             </Link>
 
             {isAdmin && (

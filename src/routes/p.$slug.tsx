@@ -1,6 +1,6 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { queryOptions, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { BadgeCheck, Heart, MapPin, ShoppingCart } from 'lucide-react';
+import { BadgeCheck, Calendar, Heart, MapPin, ShoppingCart } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { toast } from 'sonner';
@@ -9,14 +9,13 @@ import { toggleSavedFn } from '@/lib/cart.functions';
 import { useCartMembership } from '@/lib/cart';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildProductJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
-import { priceLabel, whatsappLink } from '@/lib/format';
+import { businessTenureLabel, priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductLike } from '@/components/ProductLike';
 import { useMySeller } from '@/lib/seller';
 import { useAuth } from '@/lib/auth';
-import { publicMediaUrl } from '@/lib/format';
 
 const productQuery = (slug: string) => queryOptions({
   queryKey: ['public-product', slug],
@@ -72,12 +71,16 @@ export const Route = createFileRoute('/p/$slug')({
 function Product() {
   const { slug } = Route.useParams();
   const { data } = useSuspenseQuery(productQuery(slug));
-  const { user } = useAuth();
-  const { data: seller } = useMySeller(user?.id);
+  const { user, loading: authLoading } = useAuth();
+  const { data: seller, isLoading: sellerLoading } = useMySeller(user?.id);
   const l = data.listing;
   const primary = data.media.find(m => m.role === 'primary');
+  const isOwner = seller?.id === l.seller_id;
+  const tenureLabel = businessTenureLabel((data.store as { created_at?: string | null } | null)?.created_at);
 
   useEffect(() => {
+    if (authLoading || (user && sellerLoading)) return;
+    if (isOwner) return;
     if (l?.id) {
       trackPageView({
         entityType: 'product',
@@ -85,7 +88,8 @@ function Product() {
         sellerId: l.seller_id,
       });
     }
-  }, [l?.id, l?.seller_id]);
+  }, [authLoading, sellerLoading, isOwner, user, l?.id, l?.seller_id]);
+
   return (
     <main className="mx-auto max-w-6xl px-4 pb-24 pt-6">
       <div className="grid gap-8 md:grid-cols-2">
@@ -117,26 +121,34 @@ function Product() {
           {(l.city || l.state) && <p className="flex items-center gap-1 text-sm text-muted-foreground"><MapPin className="size-4" />{[l.city, l.state].filter(Boolean).join(', ')}</p>}
           <p className="my-6 whitespace-pre-wrap text-sm leading-relaxed">{l.description}</p>
           {data.store && (
-            <Link
-              to="/s/$slug"
-              params={{ slug: data.store.slug }}
-              aria-label={`Visit ${data.store.display_name}'s showroom`}
-              className="flex min-w-0 items-center gap-2 text-sm font-bold hover:text-primary"
-            >
-              <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border bg-secondary text-xs font-bold text-primary">
-                {publicMediaUrl((data.store as typeof data.store & { avatar?: { storage_path: string } | null }).avatar?.storage_path, 'thumb') ? (
-                  <img
-                    src={publicMediaUrl((data.store as typeof data.store & { avatar?: { storage_path: string } | null }).avatar?.storage_path, 'thumb')!}
-                    alt={`${data.store.display_name} profile picture`}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  data.store.display_name.slice(0, 2).toUpperCase()
-                )}
-              </span>
-              <span className="truncate">{data.store.display_name}</span>
-              {data.seller?.is_verified && <BadgeCheck className="size-4 shrink-0 text-primary" aria-label="Verified seller" />}
-            </Link>
+            <div className="space-y-1.5">
+              <Link
+                to="/s/$slug"
+                params={{ slug: data.store.slug }}
+                aria-label={`Visit ${data.store.display_name}'s showroom`}
+                className="flex min-w-0 items-center gap-2 text-sm font-bold hover:text-primary"
+              >
+                <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full border bg-secondary text-xs font-bold text-primary">
+                  {publicMediaUrl((data.store as typeof data.store & { avatar?: { storage_path: string } | null }).avatar?.storage_path, 'thumb') ? (
+                    <img
+                      src={publicMediaUrl((data.store as typeof data.store & { avatar?: { storage_path: string } | null }).avatar?.storage_path, 'thumb')!}
+                      alt={`${data.store.display_name} profile picture`}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    data.store.display_name.slice(0, 2).toUpperCase()
+                  )}
+                </span>
+                <span className="truncate">{data.store.display_name}</span>
+                {data.seller?.is_verified && <BadgeCheck className="size-4 shrink-0 text-primary" aria-label="Verified seller" />}
+              </Link>
+              {tenureLabel && (
+                <p className="flex items-center gap-1 pl-11 text-xs text-muted-foreground">
+                  <Calendar className="size-3" />
+                  <span>{tenureLabel}</span>
+                </p>
+              )}
+            </div>
           )}
           {data.specs.length > 0 && (
             <dl className="my-6 divide-y divide-border rounded-xl border bg-card px-4">
@@ -145,7 +157,7 @@ function Product() {
               ))}
             </dl>
           )}
-          <ProductLike listingId={l.id} isOwner={seller?.id === l.seller_id} />
+          <ProductLike listingId={l.id} isOwner={isOwner} />
           <ProductActions listingId={l.id} slug={slug} />
           {data.seller && data.store && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">
@@ -159,13 +171,13 @@ function Product() {
       {data.related.length > 0 && (
         <section className="mt-12">
           <h2 className="mb-5 font-display text-xl font-bold">More from this seller's {((data.listing as any).catalogue_family?.name) ?? data.listing.family?.name ?? 'collection'}</h2>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{data.related.map(l => <ListingCard key={l.id} l={l} />)}</div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{data.related.map(l => <ListingCard key={l.id} l={l} sourceSurface="product_related" />)}</div>
         </section>
       )}
       {data.recommended.length > 0 && (
         <section className="mt-12" aria-label="Recommended products">
           <h2 className="mb-5 font-display text-xl font-bold">Recommended for you</h2>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{data.recommended.map(l => <ListingCard key={l.id} l={l} />)}</div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{data.recommended.map(l => <ListingCard key={l.id} l={l} sourceSurface="product_recommended" />)}</div>
         </section>
       )}
     </main>

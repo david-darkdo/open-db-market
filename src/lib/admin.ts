@@ -18,18 +18,61 @@ export function useIsAdmin(userId: string | undefined) {
   });
 }
 
+export const ADMIN_NAV_SECTIONS = [
+  {
+    section: 'Overview',
+    items: [{ to: '/admin', label: 'Overview' }],
+  },
+  {
+    section: 'Marketplace',
+    items: [
+      { to: '/admin/product-listings', label: 'Product Listings' },
+      { to: '/admin/service-listings', label: 'Service Listings' },
+      { to: '/admin/product-architecture', label: 'Product Architecture' },
+      { to: '/admin/service-architecture', label: 'Service Architecture' },
+    ],
+  },
+  {
+    section: 'Growth & Discovery',
+    items: [
+      { to: '/admin/seo', label: 'Search & SEO Intelligence' },
+      { to: '/admin/analytics', label: 'Analytics & Engagement' },
+    ],
+  },
+  {
+    section: 'Operations',
+    items: [
+      { to: '/admin/users', label: 'Users & Sellers' },
+      { to: '/admin/verification', label: 'Verification' },
+      { to: '/admin/support', label: 'Customer Support' },
+      { to: '/admin/plans', label: 'Subscription Plans' },
+      { to: '/admin/payments', label: 'Payment Submissions' },
+      { to: '/admin/bank-accounts', label: 'Receiving Accounts' },
+    ],
+  },
+  {
+    section: 'Platform Management',
+    items: [
+      { to: '/admin/audit', label: 'Activity & Audit' },
+      { to: '/admin/settings', label: 'System Settings' },
+    ],
+  },
+] as const;
+
 export const ADMIN_NAV = [
   { to: '/admin', label: 'Overview' },
-  { to: '/admin/product-architecture', label: 'Product Architecture' },
-  { to: '/admin/service-architecture', label: 'Service Architecture' },
   { to: '/admin/product-listings', label: 'Product Listings' },
   { to: '/admin/service-listings', label: 'Service Listings' },
+  { to: '/admin/product-architecture', label: 'Product Architecture' },
+  { to: '/admin/service-architecture', label: 'Service Architecture' },
+  { to: '/admin/seo', label: 'Search & SEO Intelligence' },
+  { to: '/admin/analytics', label: 'Analytics & Engagement' },
+  { to: '/admin/users', label: 'Users & Sellers' },
+  { to: '/admin/verification', label: 'Verification' },
+  { to: '/admin/support', label: 'Customer Support' },
   { to: '/admin/plans', label: 'Subscription Plans' },
   { to: '/admin/payments', label: 'Payment Submissions' },
   { to: '/admin/bank-accounts', label: 'Receiving Accounts' },
-  { to: '/admin/users', label: 'Users & Sellers' },
-  { to: '/admin/verification', label: 'Verification' },
-  { to: '/admin/analytics', label: 'Analytics' },
   { to: '/admin/audit', label: 'Activity & Audit' },
   { to: '/admin/settings', label: 'System Settings' },
 ] as const;
@@ -77,4 +120,5 @@ export const FEATURE_FLAGS = [
 ] as const;
 
 export const PAGE_SIZE = 20;
-export const fmtDate = (d: string | null | undefined) => (d ? new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+export const fmtDate = (d: string | null | undefined) =>
+  d ? new Date(d).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';

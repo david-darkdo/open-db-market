@@ -37,6 +37,8 @@ export function getSessionId(): string {
   }
 }
 
+export const getTelemetrySessionId = getSessionId;
+
 /**
  * Safe determination of referring context without leaking full private URLs.
  */
@@ -117,7 +119,7 @@ function markViewRecorded(entityType: string, entityId: string): void {
  * Never throws, never interrupts navigation or buyer flow.
  */
 export function trackMarketplaceEvent(input: {
-  eventType: "view" | "search_click" | "whatsapp_inquiry" | "telephone_inquiry";
+  eventType: "view" | "search_click" | "card_click" | "whatsapp_inquiry" | "telephone_inquiry";
   entityType: "product" | "service" | "showroom" | "cart";
   entityId?: string | null;
   sellerId?: string | null;
@@ -189,20 +191,60 @@ export function trackPageView(input: {
 export function trackSearchResultClick(input: {
   searchEventId?: string | null;
   entityId: string;
+  sellerId?: string | null;
   entityType: "product" | "service" | "showroom";
   rankPosition: number;
   sourceComponent?: string | null;
 }): void {
   if (!input.entityId) return;
 
+  const debounceKey = `click:${input.entityType}:${input.entityId}`;
+  const now = Date.now();
+  const lastTime = lastClickTimestamps.get(debounceKey);
+  if (lastTime && now - lastTime < CLICK_DEBOUNCE_MS) {
+    return;
+  }
+  lastClickTimestamps.set(debounceKey, now);
+
   trackMarketplaceEvent({
     eventType: "search_click",
     entityType: input.entityType,
     entityId: input.entityId,
+    sellerId: input.sellerId,
     searchEventId: input.searchEventId,
     rankPosition: Math.max(1, input.rankPosition),
     sourceComponent: input.sourceComponent || "search_result_card",
     referrerSource: "search",
+  });
+}
+
+/**
+ * Track product, service, or showroom card selection across non-search discovery surfaces
+ * (feed, category listings, showroom grids, related/recommended carousels).
+ */
+export function trackCardClick(input: {
+  entityType: "product" | "service" | "showroom";
+  entityId?: string | null;
+  sellerId?: string | null;
+  sourceComponent?: string | null;
+}): void {
+  if (!input.entityId) return;
+
+  const debounceKey = `click:${input.entityType}:${input.entityId}`;
+  const now = Date.now();
+  const lastTime = lastClickTimestamps.get(debounceKey);
+  if (lastTime && now - lastTime < CLICK_DEBOUNCE_MS) {
+    return;
+  }
+  lastClickTimestamps.set(debounceKey, now);
+
+  trackMarketplaceEvent({
+    eventType: "card_click",
+    entityType: input.entityType,
+    entityId: input.entityId,
+    sellerId: input.sellerId,
+    sourceComponent: input.sourceComponent || getReferrerSource(),
+    referrerSource: getReferrerSource(),
   });
 }
 

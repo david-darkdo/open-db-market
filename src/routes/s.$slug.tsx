@@ -1,9 +1,8 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { BadgeCheck, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
-import { useState } from 'react';
+import { BadgeCheck, Calendar, CheckCircle2, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildShowroomJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
@@ -11,11 +10,11 @@ import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { Button } from '@/components/ui/button';
 import { ShowroomProfileEditor } from '@/components/ShowroomProfileEditor';
-import { OwnerProductMenu } from '@/components/OwnerProductMenu';
-import { ShowroomFollow } from '@/components/ShowroomFollow';
+import { OwnerProductMenu, type OwnerProductMetrics } from '@/components/OwnerProductMenu';
+import { ShowroomVisitorsControl, useSellerAnalytics } from '@/components/ShowroomVisitorsControl';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
-import { formatMoney, publicMediaUrl, whatsappLink } from '@/lib/format';
+import { businessTenureLabel, isBusinessProfileComplete, publicMediaUrl, whatsappLink } from '@/lib/format';
 
 const showroomQuery = (slug: string) => queryOptions({
   queryKey: ['showroom', slug],
@@ -87,8 +86,8 @@ function ShowroomSkeleton() {
 function Showroom() {
   const { slug } = Route.useParams();
   const { data } = useSuspenseQuery(showroomQuery(slug));
-  const { user } = useAuth();
-  const { data: mySeller } = useMySeller(user?.id);
+  const { user, loading: authLoading } = useAuth();
+  const { data: mySeller, isLoading: sellerLoading } = useMySeller(user?.id);
   const isOwner = !!mySeller && mySeller.id === data.seller.id;
   const [editing, setEditing] = useState(false);
   const store = data.store;
@@ -98,6 +97,24 @@ function Showroom() {
   const avatar = publicMediaUrl(store.avatar?.storage_path, 'thumb');
   const location = [store.city, store.state].filter(Boolean).join(', ');
   const subscriptionActive = data.subscriptionActive !== false;
+
+  const tenureLabel = businessTenureLabel((store as { created_at?: string | null }).created_at);
+  const profileComplete = isBusinessProfileComplete(store, seller);
+
+  const { data: ownerAnalytics } = useSellerAnalytics(seller.id, 'current_month', isOwner);
+
+  // Track showroom visits for non-owners only
+  useEffect(() => {
+    if (authLoading || (user && sellerLoading)) return;
+    if (isOwner) return;
+    if (seller?.id) {
+      trackPageView({
+        entityType: 'showroom',
+        entityId: seller.id,
+        sellerId: seller.id,
+      });
+    }
+  }, [authLoading, sellerLoading, isOwner, user, seller?.id]);
 
   return (
     <main className={`mx-auto max-w-4xl pb-24 ${subscriptionActive ? '' : 'grayscale-[0.35]'}`}>
@@ -132,6 +149,28 @@ function Showroom() {
           )}
         </div>
 
+        {/* Factual Buyer Trust & Business Credibility Signals */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+          {seller.is_verified && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
+              <BadgeCheck className="size-3.5" />
+              <span>Verified Business</span>
+            </span>
+          )}
+          {tenureLabel && (
+            <span className="inline-flex items-center gap-1 rounded-full border bg-secondary/70 px-2.5 py-0.5 font-medium text-muted-foreground">
+              <Calendar className="size-3" />
+              <span>{tenureLabel}</span>
+            </span>
+          )}
+          {profileComplete && (
+            <span className="inline-flex items-center gap-1 rounded-full border bg-secondary/70 px-2.5 py-0.5 font-medium text-muted-foreground">
+              <CheckCircle2 className="size-3 text-emerald-600" />
+              <span>Business profile complete</span>
+            </span>
+          )}
+        </div>
+
         {!subscriptionActive && (
           <section role="status" className="my-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
             <p className="font-semibold text-amber-600">{seller.mode === 'service' ? 'Profile inactive' : 'Showroom inactive'}</p>
@@ -163,7 +202,8 @@ function Showroom() {
 
         {isOwner && editing && <ShowroomProfileEditor sellerId={seller.id} slug={slug} onDone={() => setEditing(false)} />}
 
-        <ShowroomFollow sellerId={seller.id} isOwner={isOwner} count={data.followerCount} />
+        {/* Owner-only Showroom Visitors Control (replaces retired public follower button) */}
+        <ShowroomVisitorsControl sellerId={seller.id} isOwner={isOwner} />
         <hr className="my-6 border-border" />
 
         {/* Showroom grid */}
@@ -174,6 +214,7 @@ function Showroom() {
                 {data.services.map((s: any) => (
                   <ServiceCard
                     key={s.id}
+                    sourceSurface="showroom"
                     s={{
                       id: s.id,
                       slug: s.slug,
@@ -203,11 +244,26 @@ function Showroom() {
             )}
           </section>
         )}
-        {seller.mode === 'product' && subscriptionActive && <ShowroomProducts sellerId={seller.id} facets={data.facets} families={data.families ?? []} total={data.productCount} initialListings={data.initialListings} isOwner={isOwner} card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }} label={`${store.display_name} products`} />}
+        {seller.mode === 'product' && subscriptionActive && (
+          <ShowroomProducts
+            sellerId={seller.id}
+            facets={data.facets}
+            families={data.families ?? []}
+            total={data.productCount}
+            initialListings={data.initialListings}
+            isOwner={isOwner}
+            productMetricsById={ownerAnalytics?.product_metrics_by_id}
+            periodLabel={ownerAnalytics?.period_label}
+            card={{ seller_id: seller.id, seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }}
+            label={`${store.display_name} products`}
+          />
+        )}
         {seller.mode === 'product' && !subscriptionActive && isOwner && (
           <ExpiredOwnerProducts
             sellerId={seller.id}
-            card={{ seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }}
+            productMetricsById={ownerAnalytics?.product_metrics_by_id}
+            periodLabel={ownerAnalytics?.period_label}
+            card={{ seller_id: seller.id, seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }}
           />
         )}
       </div>
@@ -219,7 +275,29 @@ function Showroom() {
 type Facet = { category_id: string; category_name: string; category_slug: string; subcategory_id: string | null; subcategory_name: string | null; listings: number };
 type ShowroomFamily = { id: string; name: string; slug: string; category_id: string; listings: number };
 type InitialShowroomItem = Awaited<ReturnType<typeof getShowroomListingsFn>>[number];
-function ShowroomProducts({ sellerId, facets, families = [], total, initialListings, isOwner, card, label }: { sellerId: string; facets: Facet[]; families?: ShowroomFamily[]; total: number; initialListings?: InitialShowroomItem[]; isOwner: boolean; card: { seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean }; label: string }) {
+function ShowroomProducts({
+  sellerId,
+  facets,
+  families = [],
+  total,
+  initialListings,
+  isOwner,
+  productMetricsById,
+  periodLabel,
+  card,
+  label,
+}: {
+  sellerId: string;
+  facets: Facet[];
+  families?: ShowroomFamily[];
+  total: number;
+  initialListings?: InitialShowroomItem[];
+  isOwner: boolean;
+  productMetricsById?: Record<string, OwnerProductMetrics>;
+  periodLabel?: string;
+  card: { seller_id: string; seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean };
+  label: string;
+}) {
   const [cat, setCat] = useState(''); const [sub, setSub] = useState(''); const [fam, setFam] = useState('');
   const cats = [...new Map(facets.map(f => [f.category_id, { id: f.category_id, name: f.category_name, n: 0 }])).values()];
   for (const f of facets) { const c = cats.find(x => x.id === f.category_id); if (c) c.n += Number(f.listings); }
@@ -250,7 +328,19 @@ function ShowroomProducts({ sellerId, facets, families = [], total, initialListi
       {relevantFamilies.map(f => <button type="button" key={f.id} className={`shrink-0 rounded-full border px-2.5 py-0.5 ${fam === f.id ? 'border-primary bg-primary/10 text-primary font-semibold' : 'text-muted-foreground hover:text-foreground'}`} aria-pressed={fam === f.id} onClick={() => setFam(f.id)}>{f.name} · {f.listings}</button>)}
     </nav>}
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-      {items.map(l => <div key={l.id} className="relative"><ListingCard l={{ ...l, ...card }} />{isOwner && <OwnerProductMenu id={l.id} slug={l.slug} />}</div>)}
+      {items.map(l => (
+        <div key={l.id} className="relative">
+          <ListingCard l={{ ...l, ...card }} sourceSurface="showroom" />
+          {isOwner && (
+            <OwnerProductMenu
+              id={l.id}
+              slug={l.slug}
+              metrics={productMetricsById?.[l.id]}
+              periodLabel={periodLabel}
+            />
+          )}
+        </div>
+      ))}
     </div>
     {q.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}
     {!q.isLoading && !items.length && <p className="py-12 text-center text-sm text-muted-foreground">No published products{cat ? ' in this selection' : ' yet'}.</p>}
@@ -259,9 +349,16 @@ function ShowroomProducts({ sellerId, facets, families = [], total, initialListi
 }
 
 
-function ExpiredOwnerProducts({ sellerId, card }: {
+function ExpiredOwnerProducts({
+  sellerId,
+  productMetricsById,
+  periodLabel,
+  card,
+}: {
   sellerId: string;
-  card: { seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean };
+  productMetricsById?: Record<string, OwnerProductMetrics>;
+  periodLabel?: string;
+  card: { seller_id: string; seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean };
 }) {
   const { data = [], isLoading, error } = useQuery({
     queryKey: ['expired-owner-showroom-preview', sellerId],
@@ -282,8 +379,13 @@ function ExpiredOwnerProducts({ sellerId, card }: {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           {data.map((l: any) => (
             <div key={l.id} className="relative opacity-45 grayscale">
-              <ListingCard l={{ ...l, ...card }} />
-              <OwnerProductMenu id={l.id} slug={l.slug} />
+              <ListingCard l={{ ...l, ...card }} sourceSurface="showroom_inactive" />
+              <OwnerProductMenu
+                id={l.id}
+                slug={l.slug}
+                metrics={productMetricsById?.[l.id]}
+                periodLabel={periodLabel}
+              />
               {l.is_draft && <span className="absolute bottom-2 left-2 rounded bg-background/90 px-2 py-1 text-[10px] font-bold">DRAFT</span>}
             </div>
           ))}

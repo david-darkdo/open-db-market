@@ -977,6 +977,7 @@ function SearchPage() {
                           primary_media_path: s.media_path,
                           primary_media_kind: 'image',
                           category_name: s.category_name,
+                          seller_id: (s as any).seller_id,
                           seller_name: s.seller_name,
                           seller_slug: s.seller_slug,
                           seller_verified: s.seller_verified,
@@ -1172,6 +1173,7 @@ function SearchPage() {
                               seller_slug: item.data.seller_slug,
                               seller_verified: item.data.seller_verified,
                             }}
+                            onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: item.data.id, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_location_feed' })}
                           />
                           <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
                             <MapPin className="size-2.5 text-primary" />

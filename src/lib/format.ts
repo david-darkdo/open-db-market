@@ -64,3 +64,47 @@ export function normalizeInternationalPhone(input: string): string | null {
   const phone = input.replace(/[\s().-]/g, "");
   return /^\+[1-9]\d{7,14}$/.test(phone) ? phone : null;
 }
+
+/**
+ * Honest business tenure label derived strictly from database timestamps.
+ * Never claims "1 year+" unless at least 365 days have elapsed.
+ */
+export function businessTenureLabel(createdAt?: string | null): string | null {
+  if (!createdAt) return null;
+  const parsed = new Date(createdAt);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const diffDays = (Date.now() - parsed.getTime()) / (1000 * 60 * 60 * 24);
+  const years = Math.floor(diffDays / 365);
+  if (years >= 2) {
+    return `${years} years+ on Zitro Market`;
+  }
+  if (years === 1) {
+    return "1 year+ on Zitro Market";
+  }
+  return `On Zitro Market since ${parsed.getUTCFullYear()}`;
+}
+
+/**
+ * Checks whether a seller/provider storefront has completed all essential business profile fields
+ * (display name, bio/description, city/state location, profile avatar, and WhatsApp contact).
+ */
+export function isBusinessProfileComplete(
+  store?: {
+    display_name?: string | null;
+    bio?: string | null;
+    city?: string | null;
+    state?: string | null;
+    avatar?: { storage_path?: string | null } | null;
+  } | null,
+  seller?: {
+    whatsapp_e164?: string | null;
+  } | null
+): boolean {
+  if (!store) return false;
+  const hasName = Boolean(store.display_name && store.display_name.trim().length >= 2);
+  const hasBio = Boolean(store.bio && store.bio.trim().length >= 10);
+  const hasLocation = Boolean((store.city && store.city.trim()) || (store.state && store.state.trim()));
+  const hasAvatar = Boolean(store.avatar?.storage_path);
+  const hasContact = Boolean(seller?.whatsapp_e164 && seller.whatsapp_e164.trim());
+  return hasName && hasBio && hasLocation && hasAvatar && hasContact;
+}

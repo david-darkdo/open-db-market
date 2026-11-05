@@ -18,6 +18,10 @@ export function parseDbError(err: unknown, attrLabels: Record<string, string> = 
       return { message: "Add a price before publishing.", fields: { price: "Price is required to publish" } };
     case "PLAN_LIMIT":
       return { message: `Plan limit reached — ${detail}. Unpublish a listing or upgrade.`, fields: {} };
+    case "PLAN_MODE_MISMATCH":
+      return { message: detail || "Selected subscription plan does not match this account's mode (product vs service).", fields: { plan: "Incompatible plan mode" } };
+    case "REASON_REQUIRED":
+      return { message: "A reason is required for this administrative action.", fields: { reason: "Reason is required" } };
     case "CATEGORY_OUTSIDE_NICHE":
       return { message: "That category is outside your locked niche.", fields: { category: "Not in your niche" } };
     case "SUBCATEGORY_MISMATCH":

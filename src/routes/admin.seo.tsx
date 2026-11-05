@@ -7,23 +7,31 @@ import {
   ExternalLink,
   FileCode2,
   Globe,
+  Info,
   Play,
   RefreshCw,
   RotateCcw,
+  Search,
   SearchCheck,
   Send,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { fmtDate } from '@/lib/admin';
+import { getCommandCenterTelemetryFn } from '@/lib/analytics.functions';
 import {
   dispatchAdminIndexNowFn,
   getAdminSeoOverviewFn,
   processAdminOutboxQueueFn,
   retryFailedOutboxEventsFn,
 } from '@/lib/seo-admin.functions';
+import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/admin/seo')({
+  head: () =>
+    pageHead('Search & SEO Intelligence', 'Sitemap partitions, IndexNow outbox, internal search intelligence, and webmaster status.', {
+      noindex: true,
+    }),
   component: AdminSearchDiscoveryPage,
 });
 
@@ -33,6 +41,12 @@ function AdminSearchDiscoveryPage() {
   const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['admin-seo-overview'],
     queryFn: () => getAdminSeoOverviewFn(),
+    staleTime: 30_000,
+  });
+
+  const { data: telemetry } = useQuery({
+    queryKey: ['admin-command-center-telemetry', 30],
+    queryFn: () => getCommandCenterTelemetryFn({ data: { days: 30 } }),
     staleTime: 30_000,
   });
 
@@ -87,7 +101,7 @@ function AdminSearchDiscoveryPage() {
   if (isLoading) {
     return (
       <div className="py-12 text-sm text-muted-foreground">
-        Loading Search Discovery Command Centre…
+        Loading Search &amp; SEO Intelligence…
       </div>
     );
   }
@@ -95,12 +109,14 @@ function AdminSearchDiscoveryPage() {
   if (error || !data) {
     return (
       <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">
-        Could not load Search Discovery metrics. Ensure your account has administrator permissions.
+        Could not load Search &amp; SEO Intelligence metrics. Ensure your account has administrator permissions.
       </div>
     );
   }
 
   const { counts, diagnostics, sitemapPartitions, outbox } = data;
+  const srch = telemetry?.search;
+  const ev = telemetry?.events;
 
   return (
     <div className="space-y-8 pb-16">
@@ -110,11 +126,11 @@ function AdminSearchDiscoveryPage() {
           <div className="flex items-center gap-2">
             <SearchCheck className="size-5 text-primary" />
             <h2 className="font-display text-xl font-extrabold text-foreground">
-              Search Discovery Command Centre
+              Search &amp; SEO Intelligence
             </h2>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Live indexable inventory, database-driven XML sitemaps, structured data coverage, and IndexNow notification health for{' '}
+            Live indexable inventory, database-driven XML sitemaps, internal search telemetry, and IndexNow notification health for{' '}
             <span className="font-semibold text-foreground">{data.siteOrigin}</span>.
           </p>
         </div>
@@ -180,7 +196,7 @@ function AdminSearchDiscoveryPage() {
             </p>
           </div>
           <div className="rounded-xl border bg-card p-4">
-            <p className="text-[11px] font-semibold uppercase text-muted-foreground">Categories & Subs</p>
+            <p className="text-[11px] font-semibold uppercase text-muted-foreground">Categories &amp; Subs</p>
             <p className="mt-1 font-display text-2xl font-extrabold text-foreground">
               {counts.categoriesAndSubcategories}
             </p>
@@ -193,7 +209,121 @@ function AdminSearchDiscoveryPage() {
             <p className="mt-1 font-display text-2xl font-extrabold text-foreground">
               {counts.staticPages}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">/ & /services</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">/, /services, /support</p>
+          </div>
+        </div>
+      </section>
+
+      {/* Internal Search Intelligence (30 Days) */}
+      <section aria-label="Internal Search Intelligence" className="rounded-2xl border bg-card p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-foreground flex items-center gap-2">
+              <Search className="size-4 text-primary" /> Internal Marketplace Search Intelligence (30 Days)
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Real buyer search queries, zero-result gaps, search latency, and search-to-click engagement.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="rounded-xl border bg-background p-3.5">
+            <p className="text-[10px] font-semibold uppercase text-muted-foreground">Total Searches</p>
+            <p className="mt-1 font-display text-xl font-extrabold">{srch?.total_searches ?? 0}</p>
+          </div>
+          <div className="rounded-xl border bg-background p-3.5">
+            <p className="text-[10px] font-semibold uppercase text-muted-foreground">Unique Queries</p>
+            <p className="mt-1 font-display text-xl font-extrabold">{srch?.unique_queries ?? 0}</p>
+          </div>
+          <div className="rounded-xl border bg-background p-3.5">
+            <p className="text-[10px] font-semibold uppercase text-muted-foreground">Zero-Result Rate</p>
+            <p className="mt-1 font-display text-xl font-extrabold text-amber-600">
+              {srch?.zero_result_rate_pct ?? 0}%
+            </p>
+          </div>
+          <div className="rounded-xl border bg-background p-3.5">
+            <p className="text-[10px] font-semibold uppercase text-muted-foreground">Search Result Clicks</p>
+            <p className="mt-1 font-display text-xl font-extrabold text-primary">
+              {ev?.search_clicks ?? 0}
+            </p>
+          </div>
+          <div className="rounded-xl border bg-background p-3.5">
+            <p className="text-[10px] font-semibold uppercase text-muted-foreground">Avg Latency</p>
+            <p className="mt-1 font-display text-xl font-extrabold">{srch?.avg_duration_ms ?? 0} ms</p>
+          </div>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-xl border bg-background p-4">
+            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Top Search Queries
+            </h4>
+            {telemetry?.top_queries && telemetry.top_queries.length > 0 ? (
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b text-muted-foreground">
+                    <th className="pb-1.5">Query</th>
+                    <th className="pb-1.5 text-right">Count</th>
+                    <th className="pb-1.5 text-right">Avg Results</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {telemetry.top_queries.slice(0, 10).map((q) => (
+                    <tr key={q.query_normalized}>
+                      <td className="py-1.5 font-semibold">{q.query_raw}</td>
+                      <td className="py-1.5 text-right font-mono">{q.query_count}</td>
+                      <td className="py-1.5 text-right font-mono text-muted-foreground">{q.avg_results}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="py-4 text-center text-xs text-muted-foreground">No search queries recorded yet.</p>
+            )}
+          </div>
+
+          <div className="rounded-xl border bg-background p-4">
+            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Zero-Result Queries (Supply Gaps)
+            </h4>
+            {telemetry?.zero_result_queries && telemetry.zero_result_queries.length > 0 ? (
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b text-muted-foreground">
+                    <th className="pb-1.5">Query</th>
+                    <th className="pb-1.5 text-right">Count</th>
+                    <th className="pb-1.5 text-right">Last Seen</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {telemetry.zero_result_queries.slice(0, 10).map((q) => (
+                    <tr key={q.query_normalized}>
+                      <td className="py-1.5 font-semibold text-amber-700">{q.query_raw}</td>
+                      <td className="py-1.5 text-right font-mono">{q.query_count}</td>
+                      <td className="py-1.5 text-right text-muted-foreground">{fmtDate(q.last_seen)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="py-4 text-center text-xs text-muted-foreground">No zero-result queries recorded.</p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* External Search Engine Console Integration Status */}
+      <section aria-label="External Webmaster API Status" className="rounded-2xl border bg-card p-5">
+        <div className="flex items-start gap-3">
+          <Info className="mt-0.5 size-5 shrink-0 text-primary" />
+          <div className="space-y-1 text-xs">
+            <h3 className="font-display text-sm font-bold text-foreground">
+              External Search Engine Webmaster Consoles (GSC &amp; Bing Webmaster Tools)
+            </h3>
+            <p className="text-muted-foreground">
+              Property verification and XML sitemap submission (`https://zitromarket.com/sitemap.xml`) are active in both Google Search Console and Bing Webmaster Tools. Automated OAuth API pull into this dashboard is currently <strong>Not Connected</strong>; external impression, click, and indexing coverage reports are inspected directly in Google Search Console and Bing Webmaster Tools.
+            </p>
           </div>
         </div>
       </section>
@@ -203,7 +333,7 @@ function AdminSearchDiscoveryPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
           <div>
             <h3 className="font-display text-base font-bold text-foreground flex items-center gap-2">
-              <FileCode2 className="size-4 text-primary" /> Sitemap Index & Partition Feeds
+              <FileCode2 className="size-4 text-primary" /> Sitemap Index &amp; Partition Feeds
             </h3>
             <p className="text-xs text-muted-foreground">
               Database-driven XML feeds using canonical origin {data.siteOrigin} (sharded at 10,000 URLs per file).
@@ -265,11 +395,11 @@ function AdminSearchDiscoveryPage() {
         </div>
       </section>
 
-      {/* SEO Content & Eligibility Health Checks */}
+      {/* SEO Content & Eligibility Health Checks + IndexNow Queue */}
       <div className="grid gap-6 md:grid-cols-2">
         <section aria-label="Content SEO health checks" className="rounded-2xl border bg-card p-5">
           <h3 className="font-display text-base font-bold text-foreground">
-            Content & Eligibility Hygiene
+            Content &amp; Eligibility Hygiene
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Automated guards protecting Zitro Market against thin, duplicate, or expired pages.
@@ -372,12 +502,6 @@ function AdminSearchDiscoveryPage() {
             </div>
           </div>
 
-          {!outbox.migrationApplied && (
-            <div className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
-              Discovery outbox table is awaiting migration deployment (0033_search_discovery_engine.sql).
-            </div>
-          )}
-
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
@@ -409,14 +533,17 @@ function AdminSearchDiscoveryPage() {
             <p className="font-bold text-foreground">Automated Dispatch Architecture</p>
             <p className="text-muted-foreground flex items-center gap-1.5">
               <Clock className="size-3.5 text-primary shrink-0" />
-              <strong>Scheduled Cron</strong>: Runs every 10 minutes via <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px]">{data.cronEndpointUrl}</code>.
+              <strong>Scheduled Cron</strong>: Runs every 10 minutes via{' '}
+              <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px]">
+                {data.cronEndpointUrl}
+              </code>
+              .
             </p>
             <p className="text-muted-foreground">
               <strong>IndexNow Key Location</strong>:{' '}
               <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px]">
                 {data.indexNowKeyLocation}
-              </code>{' '}
-              (set <code className="font-mono">INDEXNOW_KEY</code> in server environment variables).
+              </code>
             </p>
           </div>
         </section>
@@ -467,10 +594,10 @@ function AdminSearchDiscoveryPage() {
                           item.status === 'submitted'
                             ? 'bg-emerald-500/10 text-emerald-600'
                             : item.status === 'failed'
-                              ? 'bg-amber-500/10 text-amber-600'
-                              : item.status === 'dead_letter'
-                                ? 'bg-destructive/10 text-destructive'
-                                : 'bg-primary/10 text-primary'
+                            ? 'bg-amber-500/10 text-amber-600'
+                            : item.status === 'dead_letter'
+                            ? 'bg-destructive/10 text-destructive'
+                            : 'bg-primary/10 text-primary'
                         }`}
                       >
                         {item.status}

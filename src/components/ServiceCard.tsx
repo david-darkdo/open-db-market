@@ -3,7 +3,7 @@ import { BadgeCheck, Briefcase, MapPin } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
 import { priceLabel, publicMediaUrl, whatsappLink } from "@/lib/format";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
-import { trackWhatsAppInquiry } from "@/lib/telemetry";
+import { trackCardClick, trackWhatsAppInquiry } from "@/lib/telemetry";
 
 export type CardService = {
   id: string;
@@ -35,7 +35,17 @@ export type CardService = {
  * Body click navigates to /service/$slug.
  * Provider row navigates to /s/$slug.
  */
-export const ServiceCard = memo(function ServiceCard({ s, onSelect, onWhatsAppClick }: { s: CardService; onSelect?: () => void; onWhatsAppClick?: (e: React.MouseEvent) => void }) {
+export const ServiceCard = memo(function ServiceCard({
+  s,
+  onSelect,
+  onWhatsAppClick,
+  sourceSurface,
+}: {
+  s: CardService;
+  onSelect?: () => void;
+  onWhatsAppClick?: (e: React.MouseEvent) => void;
+  sourceSurface?: string;
+}) {
   const isVideo = s.primary_media_kind === "video";
   const mediaUrl = publicMediaUrl(s.primary_media_path, isVideo ? undefined : "card");
   const avatar = publicMediaUrl(s.seller_avatar_path, "thumb");
@@ -132,6 +142,15 @@ export const ServiceCard = memo(function ServiceCard({ s, onSelect, onWhatsAppCl
               title="Contact on WhatsApp"
               onClick={(e) => {
                 e.stopPropagation();
+                onWhatsAppClick?.(e);
+                if (s.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.id)) {
+                  trackWhatsAppInquiry({
+                    entityType: "service",
+                    entityId: s.id,
+                    sellerId: s.seller_id,
+                    sourceComponent: "service_card",
+                  });
+                }
               }}
               className="grid size-7 shrink-0 place-items-center rounded-full bg-[#25D366] text-white shadow-xs transition-all hover:bg-[#20ba59] focus-visible:outline-2 focus-visible:outline-ring"
             >
@@ -170,6 +189,20 @@ export const ServiceCard = memo(function ServiceCard({ s, onSelect, onWhatsAppCl
       <Link
         to="/service/$slug"
         params={{ slug: s.slug }}
+        onClick={() => {
+          if (onSelect) {
+            onSelect();
+            return;
+          }
+          if (s.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.id)) {
+            trackCardClick({
+              entityType: "service",
+              entityId: s.id,
+              sellerId: s.seller_id,
+              sourceComponent: sourceSurface ?? "service_card",
+            });
+          }
+        }}
         className="block focus-visible:outline-2 focus-visible:outline-ring"
       >
         {body}

@@ -6,7 +6,7 @@ async function db() {
 }
 
 export interface RecordMarketplaceEventInput {
-  eventType: "view" | "search_click" | "whatsapp_inquiry" | "telephone_inquiry";
+  eventType: "view" | "search_click" | "card_click" | "whatsapp_inquiry" | "telephone_inquiry";
   entityType: "product" | "service" | "showroom" | "cart";
   entityId?: string | null;
   sellerId?: string | null;

@@ -23,6 +23,7 @@ import { Route as ServicesRouteImport } from './routes/services'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SubscriptionRouteImport } from './routes/subscription'
+import { Route as SupportRouteImport } from './routes/support'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAnalyticsRouteImport } from './routes/admin.analytics'
 import { Route as AdminAuditRouteImport } from './routes/admin.audit'
@@ -35,6 +36,7 @@ import { Route as AdminSeoRouteImport } from './routes/admin.seo'
 import { Route as AdminServiceArchitectureRouteImport } from './routes/admin.service-architecture'
 import { Route as AdminServiceListingsRouteImport } from './routes/admin.service-listings'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
+import { Route as AdminSupportRouteImport } from './routes/admin.support'
 import { Route as AdminUsersRouteImport } from './routes/admin.users'
 import { Route as AdminVerificationRouteImport } from './routes/admin.verification'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
@@ -117,6 +119,11 @@ const SubscriptionRoute = SubscriptionRouteImport.update({
   path: '/subscription',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SupportRoute = SupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -177,6 +184,11 @@ const AdminServiceListingsRoute = AdminServiceListingsRouteImport.update({
 const AdminSettingsRoute = AdminSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSupportRoute = AdminSupportRouteImport.update({
+  id: '/support',
+  path: '/support',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminUsersRoute = AdminUsersRouteImport.update({
@@ -254,6 +266,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscription': typeof SubscriptionRoute
+  '/support': typeof SupportRoute
   '/admin/analytics': typeof AdminAnalyticsRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
@@ -265,6 +278,7 @@ export interface FileRoutesByFullPath {
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
   '/admin/service-listings': typeof AdminServiceListingsRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/admin/support': typeof AdminSupportRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -292,6 +306,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscription': typeof SubscriptionRoute
+  '/support': typeof SupportRoute
   '/admin/analytics': typeof AdminAnalyticsRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
@@ -303,6 +318,7 @@ export interface FileRoutesByTo {
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
   '/admin/service-listings': typeof AdminServiceListingsRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/admin/support': typeof AdminSupportRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -333,6 +349,7 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscription': typeof SubscriptionRoute
+  '/support': typeof SupportRoute
   '/admin/analytics': typeof AdminAnalyticsRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
@@ -344,6 +361,7 @@ export interface FileRoutesById {
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
   '/admin/service-listings': typeof AdminServiceListingsRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/admin/support': typeof AdminSupportRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -374,6 +392,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sitemap.xml'
     | '/subscription'
+    | '/support'
     | '/admin/analytics'
     | '/admin/audit'
     | '/admin/bank-accounts'
@@ -385,6 +404,7 @@ export interface FileRouteTypes {
     | '/admin/service-architecture'
     | '/admin/service-listings'
     | '/admin/settings'
+    | '/admin/support'
     | '/admin/users'
     | '/admin/verification'
     | '/auth/callback'
@@ -412,6 +432,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sitemap.xml'
     | '/subscription'
+    | '/support'
     | '/admin/analytics'
     | '/admin/audit'
     | '/admin/bank-accounts'
@@ -423,6 +444,7 @@ export interface FileRouteTypes {
     | '/admin/service-architecture'
     | '/admin/service-listings'
     | '/admin/settings'
+    | '/admin/support'
     | '/admin/users'
     | '/admin/verification'
     | '/auth/callback'
@@ -452,6 +474,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sitemap.xml'
     | '/subscription'
+    | '/support'
     | '/admin/analytics'
     | '/admin/audit'
     | '/admin/bank-accounts'
@@ -463,6 +486,7 @@ export interface FileRouteTypes {
     | '/admin/service-architecture'
     | '/admin/service-listings'
     | '/admin/settings'
+    | '/admin/support'
     | '/admin/users'
     | '/admin/verification'
     | '/auth/callback'
@@ -493,6 +517,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SubscriptionRoute: typeof SubscriptionRoute
+  SupportRoute: typeof SupportRoute
   MediaSplatRoute: typeof MediaSplatRoute
   PSlugRoute: typeof PSlugRoute
   SSlugRoute: typeof SSlugRoute
@@ -603,6 +628,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SubscriptionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/support': {
+      id: '/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof SupportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/': {
       id: '/admin/'
       path: '/'
@@ -685,6 +717,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/admin/settings'
       preLoaderRoute: typeof AdminSettingsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/support': {
+      id: '/admin/support'
+      path: '/support'
+      fullPath: '/admin/support'
+      preLoaderRoute: typeof AdminSupportRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/users': {
@@ -797,6 +836,7 @@ interface AdminRouteChildren {
   AdminServiceArchitectureRoute: typeof AdminServiceArchitectureRoute
   AdminServiceListingsRoute: typeof AdminServiceListingsRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
+  AdminSupportRoute: typeof AdminSupportRoute
   AdminUsersRoute: typeof AdminUsersRoute
   AdminVerificationRoute: typeof AdminVerificationRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -814,6 +854,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminServiceArchitectureRoute: AdminServiceArchitectureRoute,
   AdminServiceListingsRoute: AdminServiceListingsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
+  AdminSupportRoute: AdminSupportRoute,
   AdminUsersRoute: AdminUsersRoute,
   AdminVerificationRoute: AdminVerificationRoute,
   AdminIndexRoute: AdminIndexRoute,
@@ -846,6 +887,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   SubscriptionRoute: SubscriptionRoute,
+  SupportRoute: SupportRoute,
   MediaSplatRoute: MediaSplatRoute,
   PSlugRoute: PSlugRoute,
   SSlugRoute: SSlugRoute,

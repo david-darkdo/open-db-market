@@ -187,6 +187,21 @@ function CartBody() {
                   <a
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => {
+                      if (seller.seller_id) {
+                        trackWhatsAppInquiry({
+                          entityType: 'cart',
+                          entityId: available[0]?.listing_id ?? undefined,
+                          sellerId: seller.seller_id,
+                          sourceComponent: 'cart_checkout',
+                          metadata: {
+                            item_count: available.length,
+                            subtotal,
+                            currency_code: currency,
+                          },
+                        });
+                      }
+                    }}
                     href={whatsappLink(seller.whatsapp_e164, seller.seller_name, available.map(i => ({
                       title: i.title,
                       quantity: i.quantity,

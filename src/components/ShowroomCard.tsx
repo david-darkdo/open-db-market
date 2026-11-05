@@ -111,6 +111,7 @@ export const ShowroomCard = memo(function ShowroomCard({
         <Link
           to="/s/$slug"
           params={{ slug: showroom.slug }}
+          onClick={() => onSelect?.()}
           className="rounded-full border border-primary/30 bg-primary/5 px-3 py-1 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground"
         >
           Visit Showroom

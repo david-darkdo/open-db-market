@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applicableAttributes, attributeError, attributeValueColumns } from '@/lib/catalogue';
-import { ADMIN_NAV, ENTITLEMENT_KEYS, FEATURE_FLAGS } from '@/lib/admin';
+import { ADMIN_NAV, ADMIN_NAV_SECTIONS, ENTITLEMENT_KEYS, FEATURE_FLAGS } from '@/lib/admin';
 import type { CommandCenterTelemetryPayload, SellerAnalyticsPayload } from '@/lib/analytics.functions';
 
 const base = { id: 'a', category_id: 'c', subcategory_id: null, family_id: null, is_active: true, is_required: false, options: ['Matt', 'Gloss'], min_value: 1, max_value: 10 };
@@ -31,10 +31,13 @@ describe('dynamic attributes', () => {
 });
 
 describe('command center & analytics foundation', () => {
-  it('has all required sections including payment and receiving accounts management', () => {
-    expect(ADMIN_NAV.length).toBeGreaterThanOrEqual(11);
+  it('has all required sections including SEO intelligence and customer support management', () => {
+    expect(ADMIN_NAV_SECTIONS.length).toBe(5);
+    expect(ADMIN_NAV.length).toBeGreaterThanOrEqual(15);
     const paths = ADMIN_NAV.map(n => n.to);
     expect(paths).toContain('/admin');
+    expect(paths).toContain('/admin/seo');
+    expect(paths).toContain('/admin/support');
     expect(paths).toContain('/admin/plans');
     expect(paths).toContain('/admin/payments');
     expect(paths).toContain('/admin/bank-accounts');
@@ -58,10 +61,13 @@ describe('command center & analytics foundation', () => {
       overview: {
         total_listings: 116,
         published_listings: 102,
+        draft_listings: 14,
         total_services: 1,
         published_services: 1,
+        draft_services: 0,
         total_storefronts: 20,
         active_sellers: 20,
+        verified_sellers: 0,
         catalogue_families: 824,
       },
       search: {
@@ -82,15 +88,17 @@ describe('command center & analytics foundation', () => {
         service_views: 0,
         showroom_views: 0,
         search_clicks: 0,
+        card_clicks: 3,
         whatsapp_inquiries: 0,
         cart_inquiries: 0,
-        total_events: 8,
+        total_events: 11,
       },
       seo_outbox: { submitted: 4 },
     };
 
     expect(mockPayload.overview.published_listings).toBe(102);
     expect(mockPayload.search.total_searches).toBe(128);
+    expect(mockPayload.events.card_clicks).toBe(3);
     expect(mockPayload.top_queries[0].query_raw).toBe('Door');
     expect(mockPayload.zero_result_queries[0].query_count).toBe(40);
   });
@@ -102,41 +110,58 @@ describe('command center & analytics foundation', () => {
       store_slug: 'de-enreach-concept',
       mode: 'product',
       status: 'active',
+      is_verified: false,
+      store_created_at: '2026-10-01T00:00:00Z',
+      period_mode: 'current_month',
+      period_label: 'November 2026',
+      period_start: '2026-11-01T00:00:00Z',
+      period_end: '2026-12-01T00:00:00Z',
       time_window_days: 30,
       metrics: {
         product_views: 24,
+        product_card_clicks: 11,
         product_search_clicks: 6,
         product_whatsapp_inquiries: 3,
         service_views: 0,
+        service_card_clicks: 0,
         service_search_clicks: 0,
         service_whatsapp_inquiries: 0,
         showroom_views: 5,
+        showroom_unique_sessions: 4,
         showroom_whatsapp_inquiries: 1,
         cart_inquiries: 2,
         total_views: 29,
+        total_card_clicks: 11,
         total_search_clicks: 6,
         total_whatsapp_inquiries: 4,
-        total_engagement_events: 39,
+        total_engagement_events: 50,
+      },
+      product_metrics_by_id: {
+        'prod-1': { views: 18, card_clicks: 9, search_clicks: 5, whatsapp_inquiries: 2 },
       },
       top_products: [
         {
           id: 'prod-1',
           title: 'Israeli Armored Security Door',
           slug: 'israeli-armored-security-door',
+          status: 'published',
           views: 18,
+          card_clicks: 9,
           search_clicks: 5,
           whatsapp_inquiries: 2,
         },
       ],
       top_services: [],
       daily_trend: [
-        { day: '2026-11-01', views: 5, search_clicks: 1, inquiries: 0 },
-        { day: '2026-11-02', views: 12, search_clicks: 3, inquiries: 2 },
+        { day: '2026-11-01', views: 5, showroom_visits: 2, card_clicks: 3, search_clicks: 1, inquiries: 0 },
+        { day: '2026-11-02', views: 12, showroom_visits: 3, card_clicks: 8, search_clicks: 3, inquiries: 2 },
       ],
     };
 
     expect(mockSellerPayload.seller_id).toBe('a2c4941d-49f2-4649-89f8-c200153be84f');
     expect(mockSellerPayload.metrics.total_whatsapp_inquiries).toBe(4);
+    expect(mockSellerPayload.metrics.product_card_clicks).toBe(11);
+    expect(mockSellerPayload.metrics.showroom_unique_sessions).toBe(4);
     expect(mockSellerPayload.top_products[0].slug).toBe('israeli-armored-security-door');
     expect(mockSellerPayload.daily_trend).toHaveLength(2);
   });
