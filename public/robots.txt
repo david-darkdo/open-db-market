@@ -10,6 +10,5 @@ Disallow: /saved
 Disallow: /settings
 Disallow: /subscription
 Disallow: /create
-Disallow: /media/
 
 Sitemap: https://zitromarket.com/sitemap.xml

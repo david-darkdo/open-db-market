@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { BarChart3, Info, RefreshCw } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { AdminHeader, Stat, adminSelect } from '@/components/AdminUI';
+import { Button } from '@/components/ui/button';
 import { getCommandCenterTelemetryFn } from '@/lib/analytics.functions';
 import { fmtDate } from '@/lib/admin';
 import { pageHead } from '@/lib/seo';
@@ -15,24 +17,114 @@ export const Route = createFileRoute('/admin/analytics')({
   component: Analytics,
 });
 
-function Bars({ rows, field }: { rows: any[]; field: string }) {
-  const max = Math.max(1, ...rows.map((r) => r[field]));
+function LabeledDailyChart({
+  title,
+  unitLabel,
+  rows,
+  field,
+  secondaryField,
+  secondaryLabel,
+}: {
+  title: string;
+  unitLabel: string;
+  rows: any[];
+  field: string;
+  secondaryField?: string;
+  secondaryLabel?: string;
+}) {
+  if (!rows || rows.length === 0) {
+    return (
+      <div className="rounded-xl border bg-card p-4">
+        <h3 className="text-sm font-bold">{title}</h3>
+        <p className="py-10 text-center text-xs text-muted-foreground">
+          No daily time-series data recorded for this window yet.
+        </p>
+      </div>
+    );
+  }
+
+  const total = rows.reduce((sum, r) => sum + (Number(r[field]) || 0), 0);
+  const peak = Math.max(0, ...rows.map((r) => Number(r[field]) || 0));
+  const maxScale = Math.max(1, peak);
+  const firstDay = rows[0]?.day ?? '';
+  const lastDay = rows[rows.length - 1]?.day ?? '';
+  const midDay = rows[Math.floor(rows.length / 2)]?.day ?? '';
+
   return (
-    <div className="flex h-32 items-end gap-1" role="img" aria-label={`${field} per day`}>
-      {rows.map((r) => (
+    <section className="rounded-xl border bg-card p-4 space-y-3 shadow-2xs">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="font-display text-sm font-bold text-foreground">{title}</h3>
+          <p className="text-[11px] text-muted-foreground">
+            Total: <strong className="text-foreground">{total}</strong> {unitLabel} · Daily Peak:{' '}
+            <strong className="text-foreground">{peak}</strong> {unitLabel}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block size-2.5 rounded-xs bg-primary" />
+            <span>{unitLabel}</span>
+          </span>
+          {secondaryField && secondaryLabel && (
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block size-2.5 rounded-xs bg-amber-500" />
+              <span>{secondaryLabel}</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Bar Area with Y-axis reference */}
+      <div className="relative pt-2">
         <div
-          key={r.day}
-          title={`${r.day}: ${r[field]}`}
-          className="flex-1 rounded-t bg-primary"
-          style={{ height: `${Math.max(2, (r[field] / max) * 100)}%` }}
-        />
-      ))}
-    </div>
+          className="flex h-36 items-end gap-1 border-b border-l px-1 pb-1"
+          role="img"
+          aria-label={`${title} (${firstDay} to ${lastDay})`}
+        >
+          {rows.map((r) => {
+            const val = Number(r[field]) || 0;
+            const secVal = secondaryField ? Number(r[secondaryField]) || 0 : 0;
+            const pct = val > 0 ? Math.max(6, (val / maxScale) * 100) : 2;
+            const secPct = secVal > 0 ? Math.max(4, (secVal / maxScale) * 100) : 0;
+            return (
+              <div
+                key={r.day}
+                title={`${r.day}: ${val} ${unitLabel}${secondaryField ? ` (${secVal} ${secondaryLabel})` : ''}`}
+                className="group relative flex h-full flex-1 items-end justify-center gap-0.5"
+              >
+                <div
+                  className={`w-full rounded-t transition-opacity group-hover:opacity-85 ${
+                    val > 0 ? 'bg-primary' : 'bg-muted'
+                  }`}
+                  style={{ height: `${pct}%` }}
+                />
+                {secondaryField && secVal > 0 && (
+                  <div
+                    className="w-1.5 rounded-t bg-amber-500"
+                    style={{ height: `${secPct}%` }}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* X-axis Date Labels */}
+        <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+          <span>{firstDay}</span>
+          {midDay && midDay !== firstDay && midDay !== lastDay && <span>{midDay}</span>}
+          <span>{lastDay}</span>
+        </div>
+      </div>
+    </section>
   );
 }
 
 function Analytics() {
+  const qc = useQueryClient();
   const [days, setDays] = useState(30);
+  const [refreshing, setRefreshing] = useState(false);
+
   const { data: o } = useQuery({
     queryKey: ['admin-overview', days],
     queryFn: async () => {
@@ -48,7 +140,17 @@ function Analytics() {
     staleTime: 30_000,
   });
 
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['admin-overview', days] }),
+      qc.invalidateQueries({ queryKey: ['admin-command-center-telemetry', days] }),
+    ]);
+    setRefreshing(false);
+  };
+
   const daily = (o?.daily ?? []) as any[];
+  const searchTrend = (t?.daily_search_trend ?? []) as any[];
   const byCat = (o?.by_category ?? []) as any[];
   const total = byCat.reduce((s, c) => s + c.count, 0) || 1;
   const l = o?.listings ?? {};
@@ -61,25 +163,40 @@ function Analytics() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <AdminHeader
           title="Marketplace Analytics & Buyer Engagement"
-          description="Live database-aggregated supply, search demand, card selections, page views, and WhatsApp conversion telemetry."
+          description="Database-aggregated supply velocity, search demand, card selections, detail page views, and WhatsApp conversion telemetry."
         />
-        <select
-          aria-label="Period"
-          className={adminSelect}
-          value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
-        >
-          <option value={7}>Last 7 days</option>
-          <option value={14}>Last 14 days</option>
-          <option value={30}>Last 30 days</option>
-          <option value={90}>Last 90 days</option>
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Period"
+            className={adminSelect + ' h-9 text-xs font-semibold'}
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+          >
+            <option value={7}>Last 7 days</option>
+            <option value={14}>Last 14 days</option>
+            <option value={30}>Last 30 days</option>
+            <option value={90}>Last 90 days</option>
+          </select>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleRefresh()}
+            disabled={refreshing}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </Button>
+        </div>
       </div>
 
       {/* Buyer Engagement & Conversion Funnel */}
       <section aria-label="Engagement and Conversion Telemetry">
-        <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-          Buyer Discovery &amp; Conversion Funnel (Last {days} Days)
+        <h2 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          <BarChart3 className="size-4 text-primary" />
+          <span>Buyer Discovery &amp; Conversion Funnel (Last {days} Days)</span>
         </h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat label="Internal searches" value={srch?.total_searches} />
@@ -111,6 +228,30 @@ function Analytics() {
           />
         </div>
       </section>
+
+      {/* Labeled Daily Time-Series Charts */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <LabeledDailyChart
+          title="Daily Search Queries"
+          unitLabel="searches"
+          rows={searchTrend}
+          field="searches"
+          secondaryField="zero_results"
+          secondaryLabel="zero-result"
+        />
+        <LabeledDailyChart
+          title="Daily New Account Registrations"
+          unitLabel="registrations"
+          rows={daily}
+          field="registrations"
+        />
+        <LabeledDailyChart
+          title="Daily Listing Publications"
+          unitLabel="publications"
+          rows={daily}
+          field="publications"
+        />
+      </div>
 
       {/* Top Queries & Zero-Result Queries */}
       <div className="grid gap-4 md:grid-cols-2">
@@ -177,39 +318,46 @@ function Analytics() {
         </section>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <section className="rounded-xl border bg-card p-4">
-          <h2 className="mb-3 text-sm font-bold">
-            New registrations · {daily.reduce((a, r) => a + r.registrations, 0)}
-          </h2>
-          <Bars rows={daily} field="registrations" />
-        </section>
-        <section className="rounded-xl border bg-card p-4">
-          <h2 className="mb-3 text-sm font-bold">
-            Publications · {daily.reduce((a, r) => a + r.publications, 0)}
-          </h2>
-          <Bars rows={daily} field="publications" />
-        </section>
-      </div>
-
+      {/* Category Distribution */}
       <section className="rounded-xl border bg-card p-4">
-        <h2 className="mb-3 text-sm font-bold">Published distribution by category</h2>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-bold">Published Inventory Distribution by Category</h2>
+          <span className="text-xs text-muted-foreground">
+            Total published items across categories: <strong>{byCat.reduce((s, c) => s + c.count, 0)}</strong>
+          </span>
+        </div>
         <ul className="space-y-2 text-sm">
           {byCat.map((c) => (
             <li key={c.name + c.mode}>
-              <div className="flex justify-between">
-                <span>
-                  {c.name} <span className="text-xs text-muted-foreground">({c.mode})</span>
+              <div className="flex justify-between text-xs">
+                <span className="font-medium">
+                  {c.name} <span className="text-muted-foreground">({c.mode})</span>
                 </span>
-                <span>{c.count}</span>
+                <span className="font-mono font-semibold">
+                  {c.count} ({Math.round((c.count / total) * 100)}%)
+                </span>
               </div>
-              <div className="h-2 rounded bg-secondary">
+              <div className="mt-1 h-2 rounded bg-secondary">
                 <div className="h-2 rounded bg-primary" style={{ width: `${(c.count / total) * 100}%` }} />
               </div>
             </li>
           ))}
         </ul>
         {!byCat.length && <p className="text-sm text-muted-foreground">No published listings yet.</p>}
+      </section>
+
+      {/* Metric Reference Card */}
+      <section className="rounded-xl border bg-muted/20 p-4 text-xs space-y-1.5 text-muted-foreground">
+        <div className="flex items-center gap-1.5 font-bold text-foreground">
+          <Info className="size-4 text-primary" />
+          <span>Analytics Telemetry Reference</span>
+        </div>
+        <p>
+          <strong>Card Clicks vs Detail Views:</strong> Card clicks measure buyer selections on listing cards across feed, search, category, and showroom grids (`card_click` + `search_click`). Detail views measure full product (`/p/$slug`) or service (`/service/$slug`) page loads by non-owners (`view`).
+        </p>
+        <p>
+          <strong>WhatsApp Conversions:</strong> Direct WhatsApp inquiries count clicks on item or showroom WhatsApp buttons; Cart WhatsApp checkouts count seller-grouped order checkouts initiated from `/cart`.
+        </p>
       </section>
     </main>
   );

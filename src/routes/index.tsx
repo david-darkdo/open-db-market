@@ -96,8 +96,8 @@ export const Route = createFileRoute('/')({
     const s = match.search;
     const filtered = s.mode === 'service' || !!s.category || !!s.sub;
     return buildSeoHead({
-      title: 'Zitro Market — Materials. Makers. Possibilities.',
-      description: 'Discover products and services from independent sellers worldwide on Zitro Market, a global marketplace.',
+      title: 'Zitro Market | Discover Products, Services & Businesses Worldwide',
+      description: 'Discover products, services and trusted businesses on Zitro Market. Explore independent sellers, specialist providers and showrooms across Nigeria, Africa and worldwide.',
       // Only the unfiltered feed is canonical; filtered views stay out of the index
       // until dedicated crawlable category pages exist.
       path: '/',
@@ -274,6 +274,12 @@ function Home() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-12">
+      {/* Brand Positioning Statement */}
+      <div className="pt-3 pb-1 text-center">
+        <p className="text-xs sm:text-sm font-medium text-muted-foreground max-w-2xl mx-auto tracking-tight">
+          A world of products, services and possibilities — discover businesses, explore showrooms and connect with independent sellers on Zitro Market.
+        </p>
+      </div>
       {/* Moving Category Navigation Sections */}
       <div className="pt-2 space-y-1">
         {/* Product categories marquee: Right-to-Left (rtl) */}

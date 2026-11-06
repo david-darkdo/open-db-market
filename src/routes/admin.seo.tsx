@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -14,9 +15,15 @@ import {
   Search,
   SearchCheck,
   Send,
+  TrendingUp,
+  BarChart3,
+  ShieldCheck,
+  SearchCode,
+  Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { fmtDate } from '@/lib/admin';
 import { getCommandCenterTelemetryFn } from '@/lib/analytics.functions';
 import {
@@ -24,6 +31,9 @@ import {
   getAdminSeoOverviewFn,
   processAdminOutboxQueueFn,
   retryFailedOutboxEventsFn,
+  getAdminMbsSeoOverviewFn,
+  inspectAdminUrlFn,
+  submitAdminSitemapGscFn,
 } from '@/lib/seo-admin.functions';
 import { pageHead } from '@/lib/seo';
 
@@ -48,6 +58,45 @@ function AdminSearchDiscoveryPage() {
     queryKey: ['admin-command-center-telemetry', 30],
     queryFn: () => getCommandCenterTelemetryFn({ data: { days: 30 } }),
     staleTime: 30_000,
+  });
+
+  const { data: mbsData, isLoading: mbsLoading, refetch: refetchMbs, isFetching: mbsFetching } = useQuery({
+    queryKey: ['admin-mbs-seo-overview'],
+    queryFn: () => getAdminMbsSeoOverviewFn({ data: {} }),
+    staleTime: 60_000,
+  });
+
+  const [inspectUrlInput, setInspectUrlInput] = useState('https://zitromarket.com/');
+  const [inspectResult, setInspectResult] = useState<any>(null);
+
+  const inspectMutation = useMutation({
+    mutationFn: (url: string) => inspectAdminUrlFn({ data: { url } }),
+    onSuccess: (res) => {
+      if (res.ok) {
+        setInspectResult(res.inspection);
+        toast.success(`Inspection completed for ${res.inspection?.url}`);
+      } else {
+        toast.error(res.error ?? 'Inspection returned an error.');
+      }
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'URL inspection failed.');
+    },
+  });
+
+  const submitGscSitemapMutation = useMutation({
+    mutationFn: () => submitAdminSitemapGscFn({ data: {} }),
+    onSuccess: (res) => {
+      if (res.ok) {
+        toast.success(res.message ?? 'Sitemap submitted to Google Search Console.');
+        void qc.invalidateQueries({ queryKey: ['admin-mbs-seo-overview'] });
+      } else {
+        toast.error(res.error ?? 'Failed to submit sitemap.');
+      }
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'GSC submission failed.');
+    },
   });
 
   const dispatchMutation = useMutation({
@@ -130,7 +179,7 @@ function AdminSearchDiscoveryPage() {
             </h2>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Live indexable inventory, database-driven XML sitemaps, internal search telemetry, and IndexNow notification health for{' '}
+            Live indexable inventory, database-driven XML sitemaps, internal search telemetry, Google Search Console integration, and IndexNow health for{' '}
             <span className="font-semibold text-foreground">{data.siteOrigin}</span>.
           </p>
         </div>
@@ -138,10 +187,13 @@ function AdminSearchDiscoveryPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void refetch()}
-            disabled={isFetching}
+            onClick={() => {
+              void refetch();
+              void refetchMbs();
+            }}
+            disabled={isFetching || mbsFetching}
           >
-            <RefreshCw className={`mr-1.5 size-3.5 ${isFetching ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`mr-1.5 size-3.5 ${(isFetching || mbsFetching) ? 'animate-spin' : ''}`} />
             Refresh Diagnostics
           </Button>
           <Button
@@ -212,6 +264,198 @@ function AdminSearchDiscoveryPage() {
             <p className="mt-0.5 text-[11px] text-muted-foreground">/, /services, /support</p>
           </div>
         </div>
+      </section>
+
+      {/* External Google Search Console Integration (Powered by MBS SEO API) */}
+      <section aria-label="Google Search Console Integration" className="rounded-2xl border bg-card p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-foreground flex items-center gap-2">
+              <Globe className="size-4 text-primary" /> Google Search Console Performance &amp; Indexing
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Live Google Search Console domain reporting via MBS Central SEO Intelligence API.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {mbsData?.connected ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-600">
+                <CheckCircle2 className="size-3.5" /> GSC Connected ({mbsData.propertyIdentifier})
+              </span>
+            ) : mbsData?.configured ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-600">
+                <Clock className="size-3.5" /> GSC Connecting…
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                <Info className="size-3.5" /> MBS API Awaiting Credentials
+              </span>
+            )}
+          </div>
+        </div>
+
+        {mbsLoading ? (
+          <div className="flex items-center gap-2 py-6 text-xs text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-primary" />
+            <span>Fetching live Google Search Console metrics…</span>
+          </div>
+        ) : mbsData?.summary ? (
+          <div className="space-y-4">
+            {/* GSC Key Metrics Cards */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border bg-background p-3.5">
+                <p className="text-[10px] font-semibold uppercase text-muted-foreground">Google Clicks</p>
+                <p className="mt-1 font-display text-xl font-extrabold text-primary">
+                  {mbsData.summary.totalClicks}
+                </p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">Last 30 Days (Organic)</p>
+              </div>
+              <div className="rounded-xl border bg-background p-3.5">
+                <p className="text-[10px] font-semibold uppercase text-muted-foreground">Google Impressions</p>
+                <p className="mt-1 font-display text-xl font-extrabold text-foreground">
+                  {mbsData.summary.totalImpressions}
+                </p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">Last 30 Days</p>
+              </div>
+              <div className="rounded-xl border bg-background p-3.5">
+                <p className="text-[10px] font-semibold uppercase text-muted-foreground">Average CTR</p>
+                <p className="mt-1 font-display text-xl font-extrabold text-emerald-600">
+                  {Math.round(mbsData.summary.averageCtr * 100)}%
+                </p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">Click-through Rate</p>
+              </div>
+              <div className="rounded-xl border bg-background p-3.5">
+                <p className="text-[10px] font-semibold uppercase text-muted-foreground">Average Position</p>
+                <p className="mt-1 font-display text-xl font-extrabold text-foreground">
+                  {mbsData.summary.averagePosition.toFixed(1)}
+                </p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">Google Rank</p>
+              </div>
+            </div>
+
+            {/* GSC Sitemaps Status */}
+            {mbsData.sitemaps && mbsData.sitemaps.length > 0 && (
+              <div className="rounded-xl border bg-background p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <ShieldCheck className="size-3.5 text-emerald-600" /> Google Search Console Sitemap Processing
+                  </h4>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={() => submitGscSitemapMutation.mutate()}
+                    disabled={submitGscSitemapMutation.isPending}
+                  >
+                    <Send className="mr-1 size-3" />
+                    {submitGscSitemapMutation.isPending ? 'Submitting…' : 'Resubmit to Google'}
+                  </Button>
+                </div>
+                {mbsData.sitemaps.map((sm) => (
+                  <div key={sm.path} className="flex flex-wrap items-center justify-between gap-2 text-xs border-t pt-2">
+                    <span className="font-mono font-medium">{sm.path}</span>
+                    <div className="flex items-center gap-4 text-muted-foreground">
+                      <span>Submitted URLs: <strong className="text-foreground">{sm.submittedUrls}</strong></span>
+                      <span>Indexed: <strong className="text-foreground">{sm.indexedUrls}</strong></span>
+                      <span>Last Crawled: <strong className="text-foreground">{sm.lastDownloaded ? fmtDate(sm.lastDownloaded) : 'Processing'}</strong></span>
+                      <span>Errors: <strong className={sm.errorsCount > 0 ? 'text-destructive' : 'text-emerald-600'}>{sm.errorsCount}</strong></span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Interactive URL Inspection Form */}
+            <div className="rounded-xl border bg-background p-4 space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <SearchCode className="size-3.5 text-primary" /> Live Google Index URL Inspection
+              </h4>
+              <p className="text-xs text-muted-foreground">
+                Query Google Search Console directly to verify live crawl state, canonical URL, and index verdict for any page.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  value={inspectUrlInput}
+                  onChange={(e) => setInspectUrlInput(e.target.value)}
+                  placeholder="https://zitromarket.com/..."
+                  className="h-8 max-w-md text-xs font-mono"
+                />
+                <Button
+                  size="sm"
+                  className="h-8 text-xs"
+                  onClick={() => inspectMutation.mutate(inspectUrlInput.trim())}
+                  disabled={inspectMutation.isPending || !inspectUrlInput.trim()}
+                >
+                  {inspectMutation.isPending ? (
+                    <>
+                      <Loader2 className="mr-1 size-3.5 animate-spin" />
+                      Inspecting…
+                    </>
+                  ) : (
+                    <>
+                      <Search className="mr-1 size-3.5" />
+                      Inspect URL
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {inspectResult && (
+                <div className="rounded-lg border bg-card p-3 text-xs space-y-2 mt-2">
+                  <div className="flex items-center justify-between border-b pb-1.5">
+                    <span className="font-bold text-foreground font-mono">{inspectResult.url}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        inspectResult.verdict === 'PASS'
+                          ? 'bg-emerald-500/10 text-emerald-600'
+                          : 'bg-amber-500/10 text-amber-600'
+                      }`}
+                    >
+                      {inspectResult.verdict}: {inspectResult.coverageState}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-muted-foreground sm:grid-cols-4">
+                    <div>
+                      <p className="text-[10px] uppercase font-semibold">Robots.txt</p>
+                      <p className="text-foreground font-medium">{inspectResult.robotsTxtState}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase font-semibold">Indexing Allowed</p>
+                      <p className="text-foreground font-medium">{inspectResult.indexingState}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase font-semibold">Last Crawl Time</p>
+                      <p className="text-foreground font-medium">{inspectResult.lastCrawlTime ? fmtDate(inspectResult.lastCrawlTime) : 'Never crawled'}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase font-semibold">Crawled As</p>
+                      <p className="text-foreground font-medium">{inspectResult.crawledAs || '—'}</p>
+                    </div>
+                  </div>
+                  {inspectResult.googleCanonical && (
+                    <div className="border-t pt-1.5 text-muted-foreground">
+                      <span>Google Canonical: <strong className="font-mono text-foreground">{inspectResult.googleCanonical}</strong></span>
+                    </div>
+                  )}
+                  {inspectResult.referringUrls && inspectResult.referringUrls.length > 0 && (
+                    <div className="border-t pt-1.5 text-muted-foreground">
+                      <p className="text-[10px] uppercase font-semibold">Referring URLs:</p>
+                      <ul className="list-disc pl-4 font-mono text-[11px] text-foreground">
+                        {inspectResult.referringUrls.map((u: string) => (
+                          <li key={u}>{u}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl border bg-muted/20 p-4 text-xs text-muted-foreground">
+            Google Search Console metrics will appear here once connected through MBS.
+          </div>
+        )}
       </section>
 
       {/* Internal Search Intelligence (30 Days) */}
@@ -309,21 +553,6 @@ function AdminSearchDiscoveryPage() {
             ) : (
               <p className="py-4 text-center text-xs text-muted-foreground">No zero-result queries recorded.</p>
             )}
-          </div>
-        </div>
-      </section>
-
-      {/* External Search Engine Console Integration Status */}
-      <section aria-label="External Webmaster API Status" className="rounded-2xl border bg-card p-5">
-        <div className="flex items-start gap-3">
-          <Info className="mt-0.5 size-5 shrink-0 text-primary" />
-          <div className="space-y-1 text-xs">
-            <h3 className="font-display text-sm font-bold text-foreground">
-              External Search Engine Webmaster Consoles (GSC &amp; Bing Webmaster Tools)
-            </h3>
-            <p className="text-muted-foreground">
-              Property verification and XML sitemap submission (`https://zitromarket.com/sitemap.xml`) are active in both Google Search Console and Bing Webmaster Tools. Automated OAuth API pull into this dashboard is currently <strong>Not Connected</strong>; external impression, click, and indexing coverage reports are inspected directly in Google Search Console and Bing Webmaster Tools.
-            </p>
           </div>
         </div>
       </section>

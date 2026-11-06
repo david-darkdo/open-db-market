@@ -17,7 +17,7 @@ export function buildWebSiteJsonLd(): Record<string, unknown> {
     name: SITE_NAME,
     url: `${SITE_ORIGIN}/`,
     description:
-      'Discover verified products, service providers, and merchant showrooms across building materials, home & living, electronics, fashion, and professional services on Zitro Market.',
+      'Discover products, services and trusted businesses on Zitro Market. Explore independent sellers, specialist providers and showrooms across Nigeria, Africa and worldwide.',
     potentialAction: {
       '@type': 'SearchAction',
       target: {

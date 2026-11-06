@@ -3,7 +3,9 @@ import { Link } from '@tanstack/react-router';
 import {
   BarChart3,
   Calendar,
+  CreditCard,
   Eye,
+  Info,
   Lock,
   MessageCircle,
   MousePointerClick,
@@ -29,6 +31,8 @@ export function SellerAnalyticsDashboard({
   const { data, isLoading, error } = useSellerAnalytics(sellerId, period, true);
 
   const m = data?.metrics;
+  const prev = data?.previous_month_summary;
+  const sub = data?.subscription;
   const isProductMode = mode !== 'service';
 
   return (
@@ -40,12 +44,32 @@ export function SellerAnalyticsDashboard({
             <BarChart3 className="size-5 text-primary" />
             <h2 className="font-display text-xl font-extrabold">Business Performance</h2>
           </div>
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Calendar className="size-3.5 text-primary" />
-            <span>
-              Reporting Period: <strong className="text-foreground">{data?.period_label ?? 'Current Month'}</strong>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <Calendar className="size-3.5 text-primary" />
+              <span>
+                Reporting Period: <strong className="text-foreground">{data?.period_label ?? 'Current Month'}</strong>
+              </span>
             </span>
-          </p>
+            {data?.period_start && data?.period_end && (
+              <span>
+                ({data.period_start} to {data.period_end})
+              </span>
+            )}
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                period === 'current_month'
+                  ? 'bg-primary/10 text-primary'
+                  : 'bg-secondary text-muted-foreground'
+              }`}
+            >
+              {period === 'current_month'
+                ? 'Month-to-date (In progress)'
+                : period === 'previous_month'
+                  ? 'Completed Full Calendar Month'
+                  : 'Rolling 30-Day Window'}
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-muted/40 p-1">
@@ -58,7 +82,7 @@ export function SellerAnalyticsDashboard({
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            Current Month
+            Current Month (MTD)
           </button>
           <button
             type="button"
@@ -105,7 +129,7 @@ export function SellerAnalyticsDashboard({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border bg-card p-4 shadow-2xs">
               <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                <span>Showroom Visits</span>
+                <span>Showroom Visitors</span>
                 <Users className="size-4 text-primary" />
               </div>
               <p className="mt-2 font-display text-3xl font-extrabold">{m.showroom_views}</p>
@@ -116,7 +140,7 @@ export function SellerAnalyticsDashboard({
 
             <div className="rounded-xl border bg-card p-4 shadow-2xs">
               <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                <span>{isProductMode ? 'Product Card Clicks' : 'Service Card Clicks'}</span>
+                <span>{isProductMode ? 'Product Clicks' : 'Service Clicks'}</span>
                 <MousePointerClick className="size-4 text-primary" />
               </div>
               <p className="mt-2 font-display text-3xl font-extrabold">
@@ -129,7 +153,7 @@ export function SellerAnalyticsDashboard({
 
             <div className="rounded-xl border bg-card p-4 shadow-2xs">
               <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                <span>{isProductMode ? 'Product Detail Views' : 'Service Detail Views'}</span>
+                <span>{isProductMode ? 'Product Views' : 'Service Views'}</span>
                 <Eye className="size-4 text-primary" />
               </div>
               <p className="mt-2 font-display text-3xl font-extrabold">
@@ -142,17 +166,63 @@ export function SellerAnalyticsDashboard({
 
             <div className="rounded-xl border bg-card p-4 shadow-2xs">
               <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                <span>WhatsApp &amp; Cart Inquiries</span>
+                <span>{isProductMode ? 'Product & Showroom Inquiries' : 'Service & Profile Inquiries'}</span>
                 <MessageCircle className="size-4 text-emerald-600" />
               </div>
               <p className="mt-2 font-display text-3xl font-extrabold text-emerald-600">
-                {m.total_whatsapp_inquiries + m.cart_inquiries}
+                {m.total_whatsapp_inquiries}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {m.product_whatsapp_inquiries + m.service_whatsapp_inquiries} item · {m.showroom_whatsapp_inquiries} showroom · {m.cart_inquiries} cart
               </p>
             </div>
           </div>
+
+          {/* Transparent Period Comparison: Month-to-Date vs Full Previous Calendar Month */}
+          {prev && (
+            <div className="rounded-xl border bg-card p-4 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Monthly Comparison Context
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {period === 'current_month'
+                      ? `Comparing current month-to-date (${data.period_label}, in progress) against the full previous calendar month (${prev.period_label}).`
+                      : `Completed calendar month (${prev.period_label}) baseline summary.`}
+                  </p>
+                </div>
+                <span className="rounded-full border bg-secondary/60 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  {prev.period_label}: {prev.period_start} – {prev.period_end} (Full month)
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-3 border-t pt-3 text-xs sm:grid-cols-4">
+                <div>
+                  <span className="text-muted-foreground">Prev. Month Visitors:</span>{' '}
+                  <strong className="font-display text-sm">{prev.showroom_views}</strong>{' '}
+                  <span className="text-[11px] text-muted-foreground">({prev.showroom_unique_sessions} sessions)</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Prev. Month Clicks:</span>{' '}
+                  <strong className="font-display text-sm">
+                    {isProductMode ? prev.product_card_clicks : prev.service_card_clicks}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Prev. Month Views:</span>{' '}
+                  <strong className="font-display text-sm">
+                    {isProductMode ? prev.product_views : prev.service_views}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Prev. Month Inquiries:</span>{' '}
+                  <strong className="font-display text-sm text-emerald-600">
+                    {prev.total_whatsapp_inquiries}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Detailed Channel Breakdown */}
           <div className="grid gap-4 md:grid-cols-3">
@@ -190,6 +260,68 @@ export function SellerAnalyticsDashboard({
             </div>
           </div>
 
+          {/* Subscription Plan & Entitlements vs Actual Marketplace Performance */}
+          <div className="rounded-xl border bg-card p-5 shadow-2xs">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <CreditCard className="size-4 text-primary" />
+                  <h3 className="font-display text-base font-bold">
+                    Subscription Plan &amp; Entitlements vs Marketplace Performance
+                  </h3>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Your subscription plan determines your publication capacity and active showroom visibility. Actual views, clicks, and WhatsApp inquiries reflect organic buyer interest in your catalogue.
+                </p>
+              </div>
+              <Button asChild variant="outline" size="sm">
+                <Link to="/subscription">Manage Subscription</Link>
+              </Button>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border bg-muted/25 p-3 text-xs">
+                <span className="font-semibold text-muted-foreground">Active Subscription Plan</span>
+                <p className="mt-1 font-display text-base font-extrabold text-foreground">
+                  {sub ? sub.plan_name : 'No active subscription'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {sub
+                    ? `Active until ${new Date(sub.expires_at).toLocaleDateString()}`
+                    : 'Activate a plan to publish listings in public feeds and search.'}
+                </p>
+              </div>
+
+              <div className="rounded-lg border bg-muted/25 p-3 text-xs">
+                <span className="font-semibold text-muted-foreground">Plan Publication Entitlements</span>
+                <p className="mt-1 font-display text-base font-extrabold text-foreground">
+                  {sub?.entitlements
+                    ? isProductMode
+                      ? `${sub.entitlements.max_published_listings ?? '—'} Published Products`
+                      : `${sub.entitlements.max_published_services ?? '—'} Published Services`
+                    : '—'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {sub?.entitlements
+                    ? isProductMode
+                      ? `Up to ${sub.entitlements.max_photos_per_listing ?? 8} photos per product`
+                      : `Up to ${sub.entitlements.max_media_per_service ?? 8} media items per service`
+                    : 'Enforced automatically by database triggers'}
+                </p>
+              </div>
+
+              <div className="rounded-lg border bg-muted/25 p-3 text-xs">
+                <span className="font-semibold text-muted-foreground">Observed Engagement ({data.period_label})</span>
+                <p className="mt-1 font-display text-base font-extrabold text-foreground">
+                  {m.total_views} views · {m.total_card_clicks} clicks · {m.total_whatsapp_inquiries} inquiries
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Driven by accurate titles, clear photos, competitive pricing, and location relevance.
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* Top Products / Services Performance Table */}
           {isProductMode ? (
             <div className="rounded-xl border bg-card p-5 shadow-2xs">
@@ -197,7 +329,7 @@ export function SellerAnalyticsDashboard({
                 <div>
                   <h3 className="font-display text-base font-bold">Product Performance Breakdown</h3>
                   <p className="text-xs text-muted-foreground">
-                    Card clicks (feed/search/category/showroom selections) and detail page views are tracked separately.
+                    Product clicks (feed/search/category/showroom selections) and product detail views are tracked separately.
                   </p>
                 </div>
                 {storeSlug && (
@@ -216,10 +348,10 @@ export function SellerAnalyticsDashboard({
                       <tr className="border-b text-xs uppercase tracking-wider text-muted-foreground">
                         <th className="pb-2.5 pr-4">Product</th>
                         <th className="pb-2.5 px-2">Status</th>
-                        <th className="pb-2.5 px-2 text-right">Card Clicks</th>
-                        <th className="pb-2.5 px-2 text-right">Detail Views</th>
+                        <th className="pb-2.5 px-2 text-right">Product Clicks</th>
+                        <th className="pb-2.5 px-2 text-right">Product Views</th>
                         <th className="pb-2.5 px-2 text-right">Search Clicks</th>
-                        <th className="pb-2.5 pl-2 text-right">WhatsApp Inquiries</th>
+                        <th className="pb-2.5 pl-2 text-right">Product Inquiries</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
@@ -258,7 +390,7 @@ export function SellerAnalyticsDashboard({
                 <div>
                   <h3 className="font-display text-base font-bold">Service Performance Breakdown</h3>
                   <p className="text-xs text-muted-foreground">
-                    Card clicks, service detail views, and WhatsApp inquiries across your portfolio.
+                    Service clicks, service detail views, and WhatsApp inquiries across your portfolio.
                   </p>
                 </div>
                 {storeSlug && (
@@ -277,10 +409,10 @@ export function SellerAnalyticsDashboard({
                       <tr className="border-b text-xs uppercase tracking-wider text-muted-foreground">
                         <th className="pb-2.5 pr-4">Service</th>
                         <th className="pb-2.5 px-2">Status</th>
-                        <th className="pb-2.5 px-2 text-right">Card Clicks</th>
-                        <th className="pb-2.5 px-2 text-right">Detail Views</th>
+                        <th className="pb-2.5 px-2 text-right">Service Clicks</th>
+                        <th className="pb-2.5 px-2 text-right">Service Views</th>
                         <th className="pb-2.5 px-2 text-right">Search Clicks</th>
-                        <th className="pb-2.5 pl-2 text-right">WhatsApp Inquiries</th>
+                        <th className="pb-2.5 pl-2 text-right">Service Inquiries</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
@@ -351,6 +483,28 @@ export function SellerAnalyticsDashboard({
               </div>
             </div>
           )}
+
+          {/* Official Metric Definitions Card */}
+          <div className="rounded-xl border bg-muted/20 p-4 text-xs space-y-2">
+            <div className="flex items-center gap-1.5 font-bold text-foreground">
+              <Info className="size-4 text-primary" />
+              <span>Metric Definitions &amp; Counting Rules</span>
+            </div>
+            <div className="grid gap-2 text-muted-foreground sm:grid-cols-2">
+              <p>
+                <strong className="text-foreground">Showroom Visitors:</strong> Non-owner visits to your public showroom page (`/s/slug`), plus distinct anonymous browsing sessions.
+              </p>
+              <p>
+                <strong className="text-foreground">Product / Service Clicks:</strong> Buyer clicks on your item cards across the home feed, search results, category feeds, and showroom grid.
+              </p>
+              <p>
+                <strong className="text-foreground">Product / Service Views:</strong> Non-owner opens of your full item detail pages (`/p/slug` or `/service/slug`).
+              </p>
+              <p>
+                <strong className="text-foreground">Product &amp; Showroom Inquiries:</strong> Buyer clicks on "Enquire on WhatsApp", "Message on WhatsApp", or seller-grouped cart checkout buttons.
+              </p>
+            </div>
+          </div>
 
           <div className="flex items-center gap-2 rounded-xl border bg-muted/30 p-3.5 text-xs text-muted-foreground">
             <Lock className="size-4 shrink-0 text-primary" />

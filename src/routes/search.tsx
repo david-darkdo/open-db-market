@@ -46,6 +46,9 @@ import {
   searchShowroomsV2Fn,
   searchLocationFeedV2Fn,
   logSearchEventFn,
+  listCountriesFn,
+  listRegionsFn,
+  searchLocationsFn,
   type ProductV2Item,
   type ServiceV2Item,
   type ProviderV2Item,
@@ -1237,10 +1240,40 @@ function FilterPanel({
 }) {
   const [draftCat, setDraftCat] = useState(search.category);
   const [draftSub, setDraftSub] = useState(search.sub);
+  const [draftCountry, setDraftCountry] = useState('NG');
   const [draftState, setDraftState] = useState(search.state);
   const [draftCity, setDraftCity] = useState(search.city);
+  const [citySuggestions, setCitySuggestions] = useState<any[]>([]);
   const [draftMinPrice, setDraftMinPrice] = useState<string>(search.min_price != null ? String(search.min_price) : '');
   const [draftMaxPrice, setDraftMaxPrice] = useState<string>(search.max_price != null ? String(search.max_price) : '');
+
+  const { data: countriesData } = useQuery({
+    queryKey: ['filter-countries'],
+    queryFn: () => listCountriesFn(),
+    staleTime: 10 * 60_000,
+  });
+
+  const { data: regionsData } = useQuery({
+    queryKey: ['filter-regions', draftCountry],
+    queryFn: () => listRegionsFn({ data: { countryCode: draftCountry } }),
+    staleTime: 10 * 60_000,
+  });
+
+  const handleCitySearch = async (val: string) => {
+    setDraftCity(val);
+    if (val.trim().length >= 2) {
+      try {
+        const res = await searchLocationsFn({
+          data: { query: val.trim(), countryCode: draftCountry || undefined, limit: 6 },
+        });
+        setCitySuggestions(res.items || []);
+      } catch {
+        setCitySuggestions([]);
+      }
+    } else {
+      setCitySuggestions([]);
+    }
+  };
 
   const productNicheIds = new Set(niches.filter((n) => n.mode === 'product').map((n) => n.id));
   const serviceNicheIds = new Set(niches.filter((n) => n.mode === 'service').map((n) => n.id));
@@ -1324,29 +1357,87 @@ function FilterPanel({
 
       {/* Location Filters */}
       <div className="space-y-2 border-t pt-3">
-        <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Location</Label>
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <select
-              value={draftState}
-              onChange={(e) => setDraftState(e.target.value)}
-              className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary"
-            >
-              <option value="">All States</option>
-              {NG_STATES.map((st) => (
-                <option key={st} value={st}>
-                  {st}
+        <div className="flex items-center justify-between">
+          <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Location</Label>
+          <span className="text-[10px] text-muted-foreground">Country · State · City / LGA</span>
+        </div>
+        <div className="space-y-2">
+          {/* Country Selector */}
+          <select
+            value={draftCountry}
+            onChange={(e) => {
+              setDraftCountry(e.target.value);
+              setDraftState('');
+              setDraftCity('');
+              setCitySuggestions([]);
+            }}
+            className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+          >
+            {countriesData?.countries && countriesData.countries.length > 0 ? (
+              countriesData.countries.map((c: any) => (
+                <option key={c.code} value={c.code}>
+                  {c.name} {c.code === 'NG' ? '🇳🇬' : ''}
                 </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <Input
-              value={draftCity}
-              onChange={(e) => setDraftCity(e.target.value)}
-              placeholder="City (e.g. Ikeja)"
-              className="h-8 text-xs"
-            />
+              ))
+            ) : (
+              <option value="NG">Nigeria 🇳🇬</option>
+            )}
+          </select>
+
+          <div className="grid grid-cols-2 gap-2">
+            {/* Region / State Selector */}
+            <div>
+              <select
+                value={draftState}
+                onChange={(e) => setDraftState(e.target.value)}
+                className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+              >
+                <option value="">All States / Regions</option>
+                {regionsData?.regions && regionsData.regions.length > 0
+                  ? regionsData.regions.map((st: any) => (
+                      <option key={st.id || st.code} value={st.name}>
+                        {st.name}
+                      </option>
+                    ))
+                  : NG_STATES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+              </select>
+            </div>
+
+            {/* City / LGA with live suggestions */}
+            <div className="relative">
+              <Input
+                value={draftCity}
+                onChange={(e) => void handleCitySearch(e.target.value)}
+                placeholder="City or LGA (e.g. Ikeja, Bwari)"
+                className="h-8 text-xs"
+              />
+              {citySuggestions.length > 0 && (
+                <div className="absolute top-9 left-0 right-0 z-50 rounded-lg border bg-card p-1 shadow-lg space-y-0.5 max-h-48 overflow-y-auto">
+                  {citySuggestions.map((item) => (
+                    <button
+                      key={item.id + item.location_type}
+                      type="button"
+                      className="w-full text-left px-2 py-1.5 rounded hover:bg-muted text-[11px] flex items-center justify-between"
+                      onClick={() => {
+                        setDraftCity(item.name);
+                        if (item.region_name) setDraftState(item.region_name);
+                        if (item.country_code) setDraftCountry(item.country_code);
+                        setCitySuggestions([]);
+                      }}
+                    >
+                      <span className="font-medium text-foreground truncate">{item.display_name}</span>
+                      <span className="shrink-0 text-[9px] uppercase px-1 py-0.5 rounded bg-secondary font-mono text-muted-foreground ml-1">
+                        {item.location_type}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1360,8 +1451,10 @@ function FilterPanel({
           onClick={() => {
             setDraftCat('');
             setDraftSub('');
+            setDraftCountry('NG');
             setDraftState('');
             setDraftCity('');
+            setCitySuggestions([]);
             setDraftMinPrice('');
             setDraftMaxPrice('');
             onReset();

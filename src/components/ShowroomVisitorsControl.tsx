@@ -5,6 +5,7 @@ import {
   BarChart3,
   Calendar,
   Eye,
+  Info,
   Lock,
   MessageCircle,
   MousePointerClick,
@@ -76,6 +77,7 @@ export function ShowroomVisitorsControl({
     (activeData?.metrics.product_views ?? 0) + (activeData?.metrics.service_views ?? 0);
   const totalInquiries =
     (activeData?.metrics.total_whatsapp_inquiries ?? 0) + (activeData?.metrics.cart_inquiries ?? 0);
+  const prevSummary = currentMonthQuery.data?.previous_month_summary;
 
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -99,7 +101,7 @@ export function ShowroomVisitorsControl({
               <span>Showroom Visitors &amp; Performance</span>
             </SheetTitle>
             <SheetDescription className="text-xs">
-              Private monthly showroom traffic and buyer engagement summary. Resets automatically at the start of each calendar month.
+              Private monthly showroom traffic and buyer engagement summary. Resets automatically at the start of each calendar month while preserving previous-month history.
             </SheetDescription>
           </SheetHeader>
 
@@ -115,7 +117,7 @@ export function ShowroomVisitorsControl({
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Current Month
+                Current Month (MTD)
               </button>
               <button
                 type="button"
@@ -126,19 +128,33 @@ export function ShowroomVisitorsControl({
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                Previous Month
+                Previous Full Month
               </button>
             </div>
 
-            {/* Active Period Label */}
-            <div className="flex items-center justify-between rounded-lg border bg-card px-3 py-2 text-xs">
-              <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
-                <Calendar className="size-3.5 text-primary" />
-                <span>Reporting Period</span>
-              </span>
-              <span className="font-bold text-foreground">
-                {activeData?.period_label ?? (period === 'current_month' ? 'Current Month' : 'Previous Month')}
-              </span>
+            {/* Active Period Label + Partial vs Full Month Clarity */}
+            <div className="rounded-xl border bg-card p-3 text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
+                  <Calendar className="size-3.5 text-primary" />
+                  <span>Reporting Period</span>
+                </span>
+                <span className="font-bold text-foreground">
+                  {activeData?.period_label ?? (period === 'current_month' ? 'Current Month' : 'Previous Month')}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>Window: {activeData?.period_start ?? '—'} to {activeData?.period_end ?? '—'}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 font-semibold ${
+                    period === 'current_month'
+                      ? 'bg-primary/10 text-primary'
+                      : 'bg-secondary text-muted-foreground'
+                  }`}
+                >
+                  {period === 'current_month' ? 'Month-to-date (In progress)' : 'Completed full month'}
+                </span>
+              </div>
             </div>
 
             {/* Primary Visitor Metrics */}
@@ -169,6 +185,19 @@ export function ShowroomVisitorsControl({
                 </p>
               </div>
             </div>
+
+            {/* Previous Full Month Baseline Comparison when viewing Current Month */}
+            {period === 'current_month' && prevSummary && (
+              <div className="rounded-xl border bg-muted/25 p-3 text-xs">
+                <div className="flex items-center justify-between font-semibold text-foreground">
+                  <span>Full Previous Month ({prevSummary.period_label})</span>
+                  <span>{prevSummary.showroom_views} visits · {prevSummary.showroom_unique_sessions} sessions</span>
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Current month metrics are month-to-date ({activeData?.period_start} – {activeData?.period_end}) and accumulate daily through the end of the month.
+                </p>
+              </div>
+            )}
 
             {/* Secondary Business Engagement Summary */}
             <div className="rounded-xl border bg-card p-4 space-y-3">
@@ -248,11 +277,23 @@ export function ShowroomVisitorsControl({
               </div>
             )}
 
+            {/* Clear Metric Definitions */}
+            <div className="rounded-xl border bg-muted/20 p-3 text-[11px] space-y-1 text-muted-foreground">
+              <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                <Info className="size-3.5 text-primary" />
+                <span>How Metrics Are Counted</span>
+              </div>
+              <p><strong>Showroom Visits:</strong> Non-owner opens of your `/s/slug` showroom page.</p>
+              <p><strong>Card Clicks:</strong> Buyer selections of your product/service cards from search, home feed, categories, or showroom.</p>
+              <p><strong>Item Views:</strong> Non-owner opens of full product (`/p/slug`) or service (`/service/slug`) detail pages.</p>
+              <p><strong>Inquiries:</strong> Buyer clicks on WhatsApp contact or cart checkout buttons.</p>
+            </div>
+
             {/* Privacy Assurance */}
             <div className="flex items-start gap-2 rounded-lg border bg-muted/30 p-3 text-[11px] text-muted-foreground">
               <Lock className="mt-0.5 size-3.5 shrink-0 text-primary" />
               <span>
-                Only you can see this visitor count and performance breakdown. Your own visits while signed in are automatically excluded.
+                Only you can see this visitor count and performance breakdown. Your own visits while signed in are automatically excluded, and individual buyer identities are never exposed.
               </span>
             </div>
 

@@ -45,6 +45,7 @@ import { Route as PSlugRouteImport } from './routes/p.$slug'
 import { Route as SSlugRouteImport } from './routes/s.$slug'
 import { Route as ServiceSlugRouteImport } from './routes/service.$slug'
 import { Route as SitemapsNameRouteImport } from './routes/sitemaps.$name'
+import { Route as SupportChatRouteImport } from './routes/support_.chat'
 import { Route as AuthenticatedSellIndexRouteImport } from './routes/_authenticated/sell.index'
 import { Route as ApiCronSeoDispatchRouteImport } from './routes/api.cron.seo-dispatch'
 import { Route as CCategoryIndexRouteImport } from './routes/c.$category.index'
@@ -231,6 +232,11 @@ const SitemapsNameRoute = SitemapsNameRouteImport.update({
   path: '/sitemaps/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SupportChatRoute = SupportChatRouteImport.update({
+  id: '/support_/chat',
+  path: '/support/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedSellIndexRoute = AuthenticatedSellIndexRouteImport.update({
   id: '/sell/',
   path: '/sell/',
@@ -287,6 +293,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug': typeof SSlugRoute
   '/service/$slug': typeof ServiceSlugRoute
   '/sitemaps/$name': typeof SitemapsNameRoute
+  '/support/chat': typeof SupportChatRoute
   '/admin/': typeof AdminIndexRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
   '/c/$category/$sub': typeof CCategorySubRoute
@@ -327,6 +334,7 @@ export interface FileRoutesByTo {
   '/s/$slug': typeof SSlugRoute
   '/service/$slug': typeof ServiceSlugRoute
   '/sitemaps/$name': typeof SitemapsNameRoute
+  '/support/chat': typeof SupportChatRoute
   '/admin': typeof AdminIndexRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
   '/c/$category/$sub': typeof CCategorySubRoute
@@ -370,6 +378,7 @@ export interface FileRoutesById {
   '/s/$slug': typeof SSlugRoute
   '/service/$slug': typeof ServiceSlugRoute
   '/sitemaps/$name': typeof SitemapsNameRoute
+  '/support_/chat': typeof SupportChatRoute
   '/admin/': typeof AdminIndexRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
   '/c/$category/$sub': typeof CCategorySubRoute
@@ -413,6 +422,7 @@ export interface FileRouteTypes {
     | '/s/$slug'
     | '/service/$slug'
     | '/sitemaps/$name'
+    | '/support/chat'
     | '/admin/'
     | '/api/cron/seo-dispatch'
     | '/c/$category/$sub'
@@ -453,6 +463,7 @@ export interface FileRouteTypes {
     | '/s/$slug'
     | '/service/$slug'
     | '/sitemaps/$name'
+    | '/support/chat'
     | '/admin'
     | '/api/cron/seo-dispatch'
     | '/c/$category/$sub'
@@ -495,6 +506,7 @@ export interface FileRouteTypes {
     | '/s/$slug'
     | '/service/$slug'
     | '/sitemaps/$name'
+    | '/support_/chat'
     | '/admin/'
     | '/api/cron/seo-dispatch'
     | '/c/$category/$sub'
@@ -523,6 +535,7 @@ export interface RootRouteChildren {
   SSlugRoute: typeof SSlugRoute
   ServiceSlugRoute: typeof ServiceSlugRoute
   SitemapsNameRoute: typeof SitemapsNameRoute
+  SupportChatRoute: typeof SupportChatRoute
   ApiCronSeoDispatchRoute: typeof ApiCronSeoDispatchRoute
   CCategorySubRoute: typeof CCategorySubRoute
   CCategoryIndexRoute: typeof CCategoryIndexRoute
@@ -782,6 +795,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapsNameRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/support_/chat': {
+      id: '/support_/chat'
+      path: '/support/chat'
+      fullPath: '/support/chat'
+      preLoaderRoute: typeof SupportChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/sell/': {
       id: '/_authenticated/sell/'
       path: '/sell'
@@ -893,6 +913,7 @@ const rootRouteChildren: RootRouteChildren = {
   SSlugRoute: SSlugRoute,
   ServiceSlugRoute: ServiceSlugRoute,
   SitemapsNameRoute: SitemapsNameRoute,
+  SupportChatRoute: SupportChatRoute,
   ApiCronSeoDispatchRoute: ApiCronSeoDispatchRoute,
   CCategorySubRoute: CCategorySubRoute,
   CCategoryIndexRoute: CCategoryIndexRoute,

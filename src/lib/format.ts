@@ -84,6 +84,93 @@ export function businessTenureLabel(createdAt?: string | null): string | null {
   return `On Zitro Market since ${parsed.getUTCFullYear()}`;
 }
 
+export type BusinessProfileChecklistItem = {
+  key: 'business_name' | 'business_description' | 'business_category' | 'business_location' | 'business_contact' | 'profile_image' | 'cover_image';
+  label: string;
+  completed: boolean;
+  required: boolean;
+};
+
+export type BusinessProfileEvaluation = {
+  status: 'complete' | 'needs_attention' | 'incomplete';
+  statusLabel: 'Profile complete' | 'Profile needs attention' | 'Profile incomplete';
+  completedCount: number;
+  totalCount: number;
+  items: BusinessProfileChecklistItem[];
+};
+
+/**
+ * Transparent, field-by-field evaluation of a seller's Business Profile completeness
+ * for private Seller Centre display (never shown as a public badge on showrooms).
+ */
+export function evaluateBusinessProfileCompletion(
+  store?: {
+    display_name?: string | null;
+    bio?: string | null;
+    city?: string | null;
+    state?: string | null;
+    avatar_media_id?: string | null;
+    cover_media_id?: string | null;
+    avatar?: { storage_path?: string | null } | null;
+    cover?: { storage_path?: string | null } | null;
+  } | null,
+  seller?: {
+    whatsapp_e164?: string | null;
+    niche_id?: string | null;
+    niche?: { name?: string | null } | null;
+  } | null
+): BusinessProfileEvaluation {
+  const hasName = Boolean(store?.display_name && store.display_name.trim().length >= 2);
+  const hasBio = Boolean(store?.bio && store.bio.trim().length >= 10);
+  const hasCategory = Boolean((seller?.niche_id && seller.niche_id.trim()) || (seller?.niche?.name && seller.niche.name.trim()));
+  const hasLocation = Boolean((store?.city && store.city.trim()) || (store?.state && store.state.trim()));
+  const hasContact = Boolean(seller?.whatsapp_e164 && seller.whatsapp_e164.trim());
+  const hasAvatar = Boolean(store?.avatar_media_id || store?.avatar?.storage_path);
+  const hasCover = Boolean(store?.cover_media_id || store?.cover?.storage_path);
+
+  const items: BusinessProfileChecklistItem[] = [
+    { key: 'business_name', label: 'Business name', completed: hasName, required: true },
+    { key: 'business_description', label: 'Business description', completed: hasBio, required: true },
+    { key: 'business_category', label: 'Business category', completed: hasCategory, required: true },
+    { key: 'business_location', label: 'Business location', completed: hasLocation, required: true },
+    { key: 'business_contact', label: 'Business contact details', completed: hasContact, required: true },
+    { key: 'profile_image', label: 'Showroom profile image', completed: hasAvatar, required: false },
+    { key: 'cover_image', label: 'Cover image', completed: hasCover, required: false },
+  ];
+
+  const completedCount = items.filter((i) => i.completed).length;
+  const totalCount = items.length;
+  const requiredComplete = items.filter((i) => i.required).every((i) => i.completed);
+
+  if (completedCount === totalCount) {
+    return {
+      status: 'complete',
+      statusLabel: 'Profile complete',
+      completedCount,
+      totalCount,
+      items,
+    };
+  }
+
+  if (requiredComplete || completedCount >= 5) {
+    return {
+      status: 'needs_attention',
+      statusLabel: 'Profile needs attention',
+      completedCount,
+      totalCount,
+      items,
+    };
+  }
+
+  return {
+    status: 'incomplete',
+    statusLabel: 'Profile incomplete',
+    completedCount,
+    totalCount,
+    items,
+  };
+}
+
 /**
  * Checks whether a seller/provider storefront has completed all essential business profile fields
  * (display name, bio/description, city/state location, profile avatar, and WhatsApp contact).
@@ -94,6 +181,7 @@ export function isBusinessProfileComplete(
     bio?: string | null;
     city?: string | null;
     state?: string | null;
+    avatar_media_id?: string | null;
     avatar?: { storage_path?: string | null } | null;
   } | null,
   seller?: {
@@ -104,7 +192,7 @@ export function isBusinessProfileComplete(
   const hasName = Boolean(store.display_name && store.display_name.trim().length >= 2);
   const hasBio = Boolean(store.bio && store.bio.trim().length >= 10);
   const hasLocation = Boolean((store.city && store.city.trim()) || (store.state && store.state.trim()));
-  const hasAvatar = Boolean(store.avatar?.storage_path);
+  const hasAvatar = Boolean(store.avatar_media_id || store.avatar?.storage_path);
   const hasContact = Boolean(seller?.whatsapp_e164 && seller.whatsapp_e164.trim());
   return hasName && hasBio && hasLocation && hasAvatar && hasContact;
 }

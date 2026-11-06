@@ -2,7 +2,10 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpen,
+  CheckCircle2,
   Eye,
   HelpCircle,
   Lock,
@@ -40,14 +43,22 @@ function AdminSupportPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <AdminHeader
           title="Support Command Center & Knowledge Base"
-          description="Manage customer support conversations, callback requests, official FAQs, and Marketplace Guides."
+          description="Manage customer support conversations, callback requests, WhatsApp escalations, official FAQs, and Marketplace Guide & Policies."
         />
-        <Button asChild variant="outline" size="sm">
-          <Link to="/support">
-            <Eye className="size-3.5" />
-            <span>Preview Public Support Centre</span>
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to="/support">
+              <Eye className="size-3.5" />
+              <span>Public Support Centre</span>
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/support/chat">
+              <MessageCircle className="size-3.5" />
+              <span>Support Chat View</span>
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {/* Main Section Switcher */}
@@ -87,6 +98,7 @@ function AdminSupportPage() {
 function SupportCasesManager() {
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [topicFilter, setTopicFilter] = useState<string>('all');
   const [q, setQ] = useState('');
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [replyBody, setReplyBody] = useState('');
@@ -136,16 +148,21 @@ function SupportCasesManager() {
   };
 
   const { data: cases = [], isLoading } = useQuery({
-    queryKey: ['admin-support-cases', statusFilter],
+    queryKey: ['admin-support-cases', statusFilter, topicFilter],
     queryFn: async () => {
       let query = (supabase.from as any)('support_cases')
         .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100);
+        .order('updated_at', { ascending: false })
+        .limit(120);
       if (statusFilter === 'callbacks') {
         query = query.eq('callback_requested', true);
+      } else if (statusFilter === 'whatsapp') {
+        query = query.eq('preferred_contact_method', 'whatsapp');
       } else if (statusFilter !== 'all') {
         query = query.eq('status', statusFilter);
+      }
+      if (topicFilter !== 'all') {
+        query = query.eq('category', topicFilter);
       }
       const { data, error } = await query;
       if (error) throw error;
@@ -190,12 +207,32 @@ function SupportCasesManager() {
         p_status: newStatus,
         p_assigned_admin_id: null,
         p_internal_note: null,
+        p_mark_callback_completed: null,
       });
       if (error) throw error;
-      toast.success(`Support case status updated to ${newStatus}.`);
+      toast.success(`Support case status updated to ${newStatus.replace('_', ' ')}.`);
       void qc.invalidateQueries({ queryKey: ['admin-support-cases'] });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update case');
+    }
+  };
+
+  const handleToggleCallbackCompleted = async (completed: boolean) => {
+    if (!activeCase) return;
+    try {
+      const { error } = await (supabase.rpc as any)('admin_update_support_case', {
+        p_case_id: activeCase.id,
+        p_status: completed && activeCase.status === 'new' ? 'in_progress' : activeCase.status,
+        p_assigned_admin_id: null,
+        p_internal_note: null,
+        p_mark_callback_completed: completed,
+      });
+      if (error) throw error;
+      toast.success(completed ? 'Callback marked as completed.' : 'Callback reopened.');
+      void qc.invalidateQueries({ queryKey: ['admin-support-cases'] });
+      void qc.invalidateQueries({ queryKey: ['admin-support-case-messages', activeCase.id] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update callback status');
     }
   };
 
@@ -208,6 +245,7 @@ function SupportCasesManager() {
         p_case_id: activeCase.id,
         p_body: replyBody.trim(),
         p_is_internal_note: isInternalNote,
+        p_session_id: '',
       });
       if (error) throw error;
       toast.success(isInternalNote ? 'Internal note saved.' : 'Reply sent to customer.');
@@ -233,7 +271,7 @@ function SupportCasesManager() {
             Platform Support WhatsApp Number (E.164, e.g. +2348000000000)
           </Label>
           <p className="text-[11px] text-muted-foreground">
-            Used when a customer selects "Continue on WhatsApp" in the Support Centre. Leave blank to display the clean offline notice.
+            Used when a customer selects &quot;Continue on WhatsApp&quot; in the Support Conversation page. Leave blank to display the clean offline notice.
           </p>
           <Input
             id="support-wa-config"
@@ -255,10 +293,12 @@ function SupportCasesManager() {
             [
               { id: 'all', label: 'All Cases' },
               { id: 'new', label: 'New' },
+              { id: 'open', label: 'Open' },
+              { id: 'in_progress', label: 'In Progress' },
               { id: 'awaiting_support', label: 'Awaiting Support' },
-              { id: 'callbacks', label: 'Callback Requests' },
               { id: 'awaiting_customer', label: 'Awaiting Customer' },
-              { id: 'escalated', label: 'Escalated' },
+              { id: 'callbacks', label: 'Callback Requests' },
+              { id: 'whatsapp', label: 'WhatsApp Escalated' },
               { id: 'resolved', label: 'Resolved' },
               { id: 'closed', label: 'Closed' },
             ] as const
@@ -278,12 +318,31 @@ function SupportCasesManager() {
           ))}
         </div>
 
-        <Input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search ref #, name, phone, message…"
-          className="max-w-xs h-9 text-xs"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filter by topic"
+            className={adminSelect + ' h-9 text-xs'}
+            value={topicFilter}
+            onChange={(e) => setTopicFilter(e.target.value)}
+          >
+            <option value="all">All Topics</option>
+            <option value="buying">Buying &amp; Orders</option>
+            <option value="selling">Selling &amp; Showrooms</option>
+            <option value="general">Products &amp; Services</option>
+            <option value="subscriptions">Subscriptions &amp; Payments</option>
+            <option value="verification">Verification &amp; Profile</option>
+            <option value="account">Account &amp; Login</option>
+            <option value="report">Reporting a Problem</option>
+            <option value="other">Other Enquiries</option>
+          </select>
+
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search ref #, name, phone, message…"
+            className="w-60 h-9 text-xs"
+          />
+        </div>
       </div>
 
       {/* Cases Split View */}
@@ -320,14 +379,28 @@ function SupportCasesManager() {
                     {c.subject || c.category.toUpperCase()}
                   </p>
                   <p className="mt-0.5 line-clamp-2 text-muted-foreground">{c.initial_message}</p>
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-muted-foreground">
                     <span>{c.contact_name || c.contact_email || c.callback_phone || 'Visitor'}</span>
-                    {c.callback_requested && (
-                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-bold text-amber-700">
-                        <PhoneCall className="size-2.5" />
-                        Callback: {c.callback_phone}
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {c.callback_requested && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-bold ${
+                            c.callback_completed_at
+                              ? 'bg-emerald-500/15 text-emerald-700'
+                              : 'bg-amber-500/15 text-amber-700'
+                          }`}
+                        >
+                          <PhoneCall className="size-2.5" />
+                          {c.callback_completed_at ? 'Call Done' : `Call: ${c.callback_phone}`}
+                        </span>
+                      )}
+                      {(c.whatsapp_escalated_at || c.preferred_contact_method === 'whatsapp') && (
+                        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-bold text-emerald-700">
+                          <MessageCircle className="size-2.5" />
+                          WhatsApp
+                        </span>
+                      )}
+                    </div>
                     <span>{fmtDate(c.created_at)}</span>
                   </div>
                 </button>
@@ -342,16 +415,22 @@ function SupportCasesManager() {
             <div className="rounded-2xl border bg-card p-5 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-extrabold text-primary">
                       {activeCase.reference_code}
                     </span>
                     <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-bold uppercase">
-                      {activeCase.category}
+                      Topic: {activeCase.category}
                     </span>
                     <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-medium uppercase">
                       {activeCase.requester_role}
                     </span>
+                    {(activeCase.whatsapp_escalated_at ||
+                      activeCase.preferred_contact_method === 'whatsapp') && (
+                      <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                        WhatsApp Escalated
+                      </span>
+                    )}
                   </div>
                   <h3 className="mt-1 font-display text-lg font-extrabold">
                     {activeCase.subject || 'Support Conversation'}
@@ -361,10 +440,37 @@ function SupportCasesManager() {
                     <strong>{activeCase.contact_email || 'None'}</strong> · Phone:{' '}
                     <strong>{activeCase.callback_phone || activeCase.contact_phone || 'None'}</strong>
                   </p>
-                  {activeCase.callback_context && (
-                    <p className="mt-1 text-xs font-medium text-amber-700">
-                      Callback Context: {activeCase.callback_context}
-                    </p>
+                  {activeCase.callback_requested && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+                      <PhoneCall className="size-3.5 text-primary" />
+                      <span>
+                        Callback Phone: <strong>{activeCase.callback_phone}</strong>
+                        {activeCase.callback_context ? ` · Note: ${activeCase.callback_context}` : ''}
+                      </span>
+                      {activeCase.callback_completed_at ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 text-[11px] text-emerald-700"
+                          onClick={() => void handleToggleCallbackCompleted(false)}
+                        >
+                          <CheckCircle2 className="size-3" />
+                          <span>Completed ({fmtDate(activeCase.callback_completed_at)}) · Reopen</span>
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="default"
+                          className="h-7 gap-1 text-[11px]"
+                          onClick={() => void handleToggleCallbackCompleted(true)}
+                        >
+                          <CheckCircle2 className="size-3" />
+                          <span>Record Callback Completed</span>
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -378,6 +484,7 @@ function SupportCasesManager() {
                   >
                     <option value="new">Status: New</option>
                     <option value="open">Status: Open</option>
+                    <option value="in_progress">Status: In Progress</option>
                     <option value="awaiting_support">Status: Awaiting Support</option>
                     <option value="awaiting_customer">Status: Awaiting Customer</option>
                     <option value="escalated">Status: Escalated</option>
@@ -396,10 +503,10 @@ function SupportCasesManager() {
                       m.is_internal_note
                         ? 'border border-amber-500/40 bg-amber-500/10'
                         : m.sender_type === 'support_agent'
-                        ? 'border border-primary/30 bg-primary/10'
-                        : m.sender_type === 'system'
-                        ? 'bg-muted/60 text-muted-foreground'
-                        : 'border bg-secondary/40'
+                          ? 'border border-primary/30 bg-primary/10'
+                          : m.sender_type === 'system'
+                            ? 'bg-muted/60 text-muted-foreground'
+                            : 'border bg-secondary/40'
                     }`}
                   >
                     <div className="flex items-center justify-between text-[10px] font-bold">
@@ -449,8 +556,8 @@ function SupportCasesManager() {
                     {sendingMsg
                       ? 'Saving…'
                       : isInternalNote
-                      ? 'Save Internal Note'
-                      : 'Send Reply'}
+                        ? 'Save Internal Note'
+                        : 'Send Reply'}
                   </span>
                 </Button>
               </form>
@@ -469,6 +576,7 @@ function SupportCasesManager() {
 function SupportKnowledgeBaseCms() {
   const qc = useQueryClient();
   const [cmsMode, setCmsMode] = useState<'faqs' | 'guides'>('faqs');
+  const [showPreview, setShowPreview] = useState(false);
 
   // FAQ Editor State
   const [editingFaqId, setEditingFaqId] = useState<string | null>(null);
@@ -556,6 +664,30 @@ function SupportKnowledgeBaseCms() {
     }
   };
 
+  const handleToggleFaqPublish = async (f: any) => {
+    const { error } = await (supabase.from as any)('support_faqs')
+      .update({ is_published: !f.is_published, updated_at: new Date().toISOString() })
+      .eq('id', f.id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success(f.is_published ? 'FAQ unpublished (archived).' : 'FAQ published.');
+      void qc.invalidateQueries({ queryKey: ['admin-support-faqs'] });
+      void qc.invalidateQueries({ queryKey: ['support-public-content'] });
+    }
+  };
+
+  const handleMoveFaqOrder = async (f: any, delta: number) => {
+    const nextOrder = Math.max(1, (Number(f.sort_order) || 10) + delta);
+    const { error } = await (supabase.from as any)('support_faqs')
+      .update({ sort_order: nextOrder, updated_at: new Date().toISOString() })
+      .eq('id', f.id);
+    if (error) toast.error(error.message);
+    else {
+      void qc.invalidateQueries({ queryKey: ['admin-support-faqs'] });
+      void qc.invalidateQueries({ queryKey: ['support-public-content'] });
+    }
+  };
+
   const handleDeleteFaq = async (id: string) => {
     if (!window.confirm('Delete this FAQ entry permanently?')) return;
     const { error } = await (supabase.from as any)('support_faqs').delete().eq('id', id);
@@ -620,6 +752,30 @@ function SupportKnowledgeBaseCms() {
     }
   };
 
+  const handleToggleGuidePublish = async (g: any) => {
+    const { error } = await (supabase.from as any)('support_guides')
+      .update({ is_published: !g.is_published, updated_at: new Date().toISOString() })
+      .eq('id', g.id);
+    if (error) toast.error(error.message);
+    else {
+      toast.success(g.is_published ? 'Guide unpublished (archived).' : 'Guide published.');
+      void qc.invalidateQueries({ queryKey: ['admin-support-guides'] });
+      void qc.invalidateQueries({ queryKey: ['support-public-content'] });
+    }
+  };
+
+  const handleMoveGuideOrder = async (g: any, delta: number) => {
+    const nextOrder = Math.max(1, (Number(g.sort_order) || 10) + delta);
+    const { error } = await (supabase.from as any)('support_guides')
+      .update({ sort_order: nextOrder, updated_at: new Date().toISOString() })
+      .eq('id', g.id);
+    if (error) toast.error(error.message);
+    else {
+      void qc.invalidateQueries({ queryKey: ['admin-support-guides'] });
+      void qc.invalidateQueries({ queryKey: ['support-public-content'] });
+    }
+  };
+
   const handleDeleteGuide = async (id: string) => {
     if (!window.confirm('Delete this Marketplace Guide permanently?')) return;
     const { error } = await (supabase.from as any)('support_guides').delete().eq('id', id);
@@ -633,24 +789,36 @@ function SupportKnowledgeBaseCms() {
 
   return (
     <div className="space-y-5">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={cmsMode === 'faqs' ? 'default' : 'outline'}
+            onClick={() => setCmsMode('faqs')}
+          >
+            <HelpCircle className="size-3.5" />
+            <span>Manage FAQs ({faqs.length})</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={cmsMode === 'guides' ? 'default' : 'outline'}
+            onClick={() => setCmsMode('guides')}
+          >
+            <BookOpen className="size-3.5" />
+            <span>Manage Marketplace Guides &amp; Policies ({guides.length})</span>
+          </Button>
+        </div>
+
         <Button
           type="button"
           size="sm"
-          variant={cmsMode === 'faqs' ? 'default' : 'outline'}
-          onClick={() => setCmsMode('faqs')}
+          variant="secondary"
+          onClick={() => setShowPreview((p) => !p)}
         >
-          <HelpCircle className="size-3.5" />
-          <span>Manage FAQs ({faqs.length})</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={cmsMode === 'guides' ? 'default' : 'outline'}
-          onClick={() => setCmsMode('guides')}
-        >
-          <BookOpen className="size-3.5" />
-          <span>Manage Marketplace Guides ({guides.length})</span>
+          <Eye className="size-3.5" />
+          <span>{showPreview ? 'Hide Live Editor Preview' : 'Show Live Editor Preview'}</span>
         </Button>
       </div>
 
@@ -718,6 +886,17 @@ function SupportKnowledgeBaseCms() {
                 <span>Published</span>
               </label>
             </div>
+
+            {showPreview && (faqQuestion || faqAnswer) && (
+              <div className="rounded-xl border bg-muted/30 p-3 text-xs space-y-1.5">
+                <span className="text-[10px] font-bold uppercase text-primary">
+                  Public Accordion Preview ({faqCategory})
+                </span>
+                <p className="font-display font-bold text-foreground">{faqQuestion || 'Question preview'}</p>
+                <p className="text-muted-foreground whitespace-pre-line">{faqAnswer || 'Answer preview'}</p>
+              </div>
+            )}
+
             <div className="flex gap-2 pt-2">
               <Button type="submit" size="sm" disabled={savingFaq}>
                 {savingFaq ? 'Saving…' : editingFaqId ? 'Update FAQ' : 'Add FAQ'}
@@ -735,18 +914,47 @@ function SupportKnowledgeBaseCms() {
             {faqs.map((f: any) => (
               <div key={f.id} className="rounded-xl border bg-card p-3.5 text-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase">
                       {f.category}
                     </span>
                     <span className="text-muted-foreground">Order: {f.sort_order}</span>
                     {!f.is_published && (
                       <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
-                        Draft
+                        Archived / Draft
                       </span>
                     )}
                   </div>
                   <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-7"
+                      title="Move up"
+                      onClick={() => void handleMoveFaqOrder(f, -5)}
+                    >
+                      <ArrowUp className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-7"
+                      title="Move down"
+                      onClick={() => void handleMoveFaqOrder(f, 5)}
+                    >
+                      <ArrowDown className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-[10px]"
+                      onClick={() => void handleToggleFaqPublish(f)}
+                    >
+                      {f.is_published ? 'Unpublish' : 'Publish'}
+                    </Button>
                     <Button
                       type="button"
                       size="icon"
@@ -804,41 +1012,42 @@ function SupportKnowledgeBaseCms() {
               </select>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="guide-title">Title / Heading</Label>
+              <Label htmlFor="guide-heading">Heading</Label>
               <Input
-                id="guide-title"
+                id="guide-heading"
                 value={guideHeading}
                 onChange={(e) => setGuideHeading(e.target.value)}
-                placeholder="e.g. How to Create a Product Showroom"
+                placeholder="e.g. How to Create and Manage Your Showroom"
                 required
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="guide-slug">Slug (optional)</Label>
+              <Label htmlFor="guide-slug">URL Slug (auto-generated if blank)</Label>
               <Input
                 id="guide-slug"
                 value={guideSlug}
                 onChange={(e) => setGuideSlug(e.target.value)}
-                placeholder="how-to-create-a-product-showroom"
+                placeholder="creating-and-managing-your-showroom"
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="guide-summary">Short Description</Label>
+              <Label htmlFor="guide-short">Short Summary</Label>
               <Input
-                id="guide-summary"
+                id="guide-short"
                 value={guideShortDesc}
                 onChange={(e) => setGuideShortDesc(e.target.value)}
-                placeholder="One-sentence summary of this guide"
+                placeholder="1–2 sentence overview..."
+                required
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="guide-body">Guide Content</Label>
+              <Label htmlFor="guide-body">Full Article Content (separate paragraphs with blank line)</Label>
               <Textarea
                 id="guide-body"
-                rows={7}
+                rows={6}
                 value={guideBody}
                 onChange={(e) => setGuideBody(e.target.value)}
-                placeholder="Step-by-step instructions and policies..."
+                placeholder="Step-by-step instructions..."
                 required
               />
             </div>
@@ -862,6 +1071,20 @@ function SupportKnowledgeBaseCms() {
                 <span>Published</span>
               </label>
             </div>
+
+            {showPreview && (guideHeading || guideBody) && (
+              <div className="rounded-xl border bg-muted/30 p-3 text-xs space-y-1.5">
+                <span className="text-[10px] font-bold uppercase text-primary">
+                  Public Guide Preview ({guideCategory})
+                </span>
+                <p className="font-display font-bold text-foreground">{guideHeading}</p>
+                <p className="text-[11px] text-muted-foreground">{guideShortDesc}</p>
+                <div className="border-t pt-2 whitespace-pre-line text-foreground">
+                  {guideBody}
+                </div>
+              </div>
+            )}
+
             <div className="flex gap-2 pt-2">
               <Button type="submit" size="sm" disabled={savingGuide}>
                 {savingGuide ? 'Saving…' : editingGuideId ? 'Update Guide' : 'Add Guide'}
@@ -879,14 +1102,14 @@ function SupportKnowledgeBaseCms() {
             {guides.map((g: any) => (
               <div key={g.id} className="rounded-xl border bg-card p-3.5 text-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase">
                       {g.category}
                     </span>
                     <span className="text-muted-foreground">Order: {g.sort_order}</span>
                     {!g.is_published && (
                       <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
-                        Draft
+                        Archived / Draft
                       </span>
                     )}
                   </div>
@@ -896,11 +1119,40 @@ function SupportKnowledgeBaseCms() {
                       size="icon"
                       variant="ghost"
                       className="size-7"
+                      title="Move up"
+                      onClick={() => void handleMoveGuideOrder(g, -5)}
+                    >
+                      <ArrowUp className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-7"
+                      title="Move down"
+                      onClick={() => void handleMoveGuideOrder(g, 5)}
+                    >
+                      <ArrowDown className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-[10px]"
+                      onClick={() => void handleToggleGuidePublish(g)}
+                    >
+                      {g.is_published ? 'Unpublish' : 'Publish'}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-7"
                       onClick={() => {
                         setEditingGuideId(g.id);
                         setGuideSlug(g.slug);
                         setGuideHeading(g.heading);
-                        setGuideShortDesc(g.short_description ?? '');
+                        setGuideShortDesc(g.short_description);
                         setGuideCategory(g.category);
                         setGuideBody(g.body_content);
                         setGuideSortOrder(String(g.sort_order));
@@ -921,7 +1173,7 @@ function SupportKnowledgeBaseCms() {
                   </div>
                 </div>
                 <p className="font-bold text-foreground">{g.heading}</p>
-                {g.short_description && <p className="text-muted-foreground">{g.short_description}</p>}
+                <p className="text-muted-foreground">{g.short_description}</p>
               </div>
             ))}
           </div>

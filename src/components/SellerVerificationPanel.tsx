@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, Clock, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { AlertCircle, BadgeCheck, Clock, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,28 @@ interface VerificationRequestRow {
   review_note: string | null;
   created_at: string;
   reviewed_at: string | null;
+}
+
+function formatVerificationStateLabel(state: string | undefined, isVerified: boolean): {
+  label: string;
+  tone: 'approved' | 'pending' | 'resubmit' | 'rejected' | 'not_submitted';
+} {
+  if (isVerified || state === 'approved') {
+    return { label: 'Approved', tone: 'approved' };
+  }
+  if (!state) {
+    return { label: 'Not submitted', tone: 'not_submitted' };
+  }
+  if (state === 'pending') {
+    return { label: 'Pending review', tone: 'pending' };
+  }
+  if (state === 'changes_requested') {
+    return { label: 'Requires resubmission', tone: 'resubmit' };
+  }
+  if (state === 'rejected' || state === 'revoked') {
+    return { label: 'Rejected', tone: 'rejected' };
+  }
+  return { label: state, tone: 'pending' };
 }
 
 export function SellerVerificationPanel({
@@ -50,6 +72,7 @@ export function SellerVerificationPanel({
 
   const latest = requests[0];
   const hasPending = requests.some((r) => r.workflow_state === 'pending');
+  const statusDisplay = formatVerificationStateLabel(latest?.workflow_state, isVerified);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,63 +106,74 @@ export function SellerVerificationPanel({
   return (
     <section aria-label="Business Verification" className="space-y-5">
       <div className="rounded-2xl border bg-card p-5 shadow-2xs">
-        <div className="flex items-start gap-3">
-          {isVerified ? (
-            <div className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
-              <BadgeCheck className="size-6" />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            {isVerified ? (
+              <div className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
+                <BadgeCheck className="size-6" />
+              </div>
+            ) : (
+              <div className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-muted-foreground">
+                <ShieldCheck className="size-5" />
+              </div>
+            )}
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-xl font-extrabold">
+                  {isVerified ? 'Verified Business Account' : 'Business Verification'}
+                </h2>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    statusDisplay.tone === 'approved'
+                      ? 'bg-emerald-500/15 text-emerald-700'
+                      : statusDisplay.tone === 'rejected'
+                        ? 'bg-destructive/15 text-destructive'
+                        : statusDisplay.tone === 'resubmit'
+                          ? 'bg-amber-500/20 text-amber-800'
+                          : statusDisplay.tone === 'pending'
+                            ? 'bg-amber-500/15 text-amber-700'
+                            : 'bg-secondary text-muted-foreground'
+                  }`}
+                >
+                  {statusDisplay.tone === 'pending' && <Clock className="size-3" />}
+                  {statusDisplay.tone === 'approved' && <BadgeCheck className="size-3" />}
+                  {statusDisplay.tone === 'resubmit' && <AlertCircle className="size-3" />}
+                  {statusDisplay.tone === 'rejected' && <ShieldAlert className="size-3" />}
+                  <span>{statusDisplay.label}</span>
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {isVerified
+                  ? 'Your business is verified on Zitro Market. The Verified Business badge is active on your public showroom and listings.'
+                  : 'Verified status is granted only after Zitro Market administrators review your submitted business details. Unverified or pending accounts never display a public Verified badge.'}
+              </p>
             </div>
-          ) : (
-            <div className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-muted-foreground">
-              <ShieldCheck className="size-5" />
-            </div>
-          )}
-          <div>
-            <h2 className="font-display text-xl font-extrabold">
-              {isVerified ? 'Verified Business Account' : 'Business Verification'}
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {isVerified
-                ? 'Your business is verified on Zitro Market. The Verified badge is active on your showroom and listings.'
-                : 'Verified status is granted after Zitro Market reviews your business details. Only approved businesses display the Verified badge.'}
-            </p>
           </div>
         </div>
 
         {/* Latest Request Status */}
         {!isLoading && latest && (
           <div className="mt-4 rounded-xl border bg-muted/30 p-4 text-xs">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold uppercase tracking-wider text-muted-foreground">
-                Latest Verification Request
+                Latest Submission ({new Date(latest.created_at).toLocaleDateString()})
               </span>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold uppercase ${
-                  latest.workflow_state === 'approved'
-                    ? 'bg-emerald-500/15 text-emerald-700'
-                    : latest.workflow_state === 'rejected' || latest.workflow_state === 'revoked'
-                    ? 'bg-destructive/15 text-destructive'
-                    : 'bg-amber-500/15 text-amber-700'
-                }`}
-              >
-                {latest.workflow_state === 'pending' && <Clock className="size-3" />}
-                {latest.workflow_state === 'approved' && <BadgeCheck className="size-3" />}
-                {(latest.workflow_state === 'rejected' || latest.workflow_state === 'revoked') && (
-                  <ShieldAlert className="size-3" />
-                )}
-                <span>{latest.workflow_state}</span>
-              </span>
+              <span className="font-semibold text-foreground">{statusDisplay.label}</span>
             </div>
             {latest.evidence?.business_type && (
               <p className="mt-2 font-medium text-foreground">
-                Type: {latest.evidence.business_type}{' '}
-                {latest.evidence.registration_no ? `· Reg No: ${latest.evidence.registration_no}` : ''}
+                Structure: {latest.evidence.business_type}{' '}
+                {latest.evidence.registration_no ? `· Registration ID: ${latest.evidence.registration_no}` : ''}
               </p>
             )}
             {latest.evidence?.notes && (
-              <p className="mt-1 text-muted-foreground">Submitted notes: {latest.evidence.notes}</p>
+              <p className="mt-1 text-muted-foreground">Submitted details: {latest.evidence.notes}</p>
             )}
             {latest.review_note && (
-              <p className="mt-1 font-medium text-foreground">Review note: {latest.review_note}</p>
+              <div className="mt-2 rounded-lg border bg-card p-2.5 font-medium text-foreground">
+                <span className="text-[11px] font-bold uppercase text-muted-foreground">Administrator Review Note: </span>
+                <span>{latest.review_note}</span>
+              </div>
             )}
           </div>
         )}
@@ -147,7 +181,13 @@ export function SellerVerificationPanel({
         {/* Request Form if not verified and no pending request */}
         {!isVerified && !hasPending && (
           <form onSubmit={handleSubmit} className="mt-5 space-y-4 border-t pt-5">
-            <h3 className="font-display text-sm font-bold">Request Business Verification</h3>
+            <h3 className="font-display text-sm font-bold">
+              {latest?.workflow_state === 'changes_requested'
+                ? 'Update & Resubmit Business Verification'
+                : latest?.workflow_state === 'rejected'
+                  ? 'Submit New Verification Application'
+                  : 'Request Business Verification'}
+            </h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="ver-business-type">Business Category / Structure</Label>
@@ -180,7 +220,11 @@ export function SellerVerificationPanel({
               />
             </div>
             <Button type="submit" disabled={submitting}>
-              {submitting ? 'Submitting…' : 'Submit Verification Request'}
+              {submitting
+                ? 'Submitting…'
+                : latest?.workflow_state === 'changes_requested'
+                  ? 'Resubmit for Review'
+                  : 'Submit Verification Request'}
             </Button>
           </form>
         )}

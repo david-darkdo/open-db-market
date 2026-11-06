@@ -10,6 +10,11 @@ import {
   processDiscoveryOutboxQueue,
   submitIndexNowBatch,
 } from './indexnow.server';
+import {
+  getMbsSeoOverview,
+  inspectMbsUrl,
+  submitMbsSitemap,
+} from './mbs-seo.server';
 
 async function assertAdmin(supabase: any) {
   const { data: isAdmin, error } = await supabase.rpc('is_admin');
@@ -222,4 +227,31 @@ export const dispatchAdminIndexNowFn = createServerFn({ method: 'POST' })
     ];
 
     return submitIndexNowBatch(candidateUrls, { enforceCooldown: false });
+  });
+
+export const getAdminMbsSeoOverviewFn = createServerFn({ method: 'GET' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input?: { startDate?: string; endDate?: string }) => input ?? {})
+  .handler(async ({ context, data }) => {
+    const supabase = context.supabase;
+    await assertAdmin(supabase);
+    return getMbsSeoOverview(data);
+  });
+
+export const inspectAdminUrlFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { url: string; siteUrl?: string }) => input)
+  .handler(async ({ context, data }) => {
+    const supabase = context.supabase;
+    await assertAdmin(supabase);
+    return inspectMbsUrl(data.url, data.siteUrl);
+  });
+
+export const submitAdminSitemapGscFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input?: { sitemapUrl?: string; siteUrl?: string }) => input ?? {})
+  .handler(async ({ context, data }) => {
+    const supabase = context.supabase;
+    await assertAdmin(supabase);
+    return submitMbsSitemap(data?.sitemapUrl, data?.siteUrl);
   });

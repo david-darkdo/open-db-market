@@ -2,7 +2,7 @@ import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { BadgeCheck, Calendar, CheckCircle2, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
+import { BadgeCheck, Calendar, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildShowroomJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
@@ -14,7 +14,7 @@ import { OwnerProductMenu, type OwnerProductMetrics } from '@/components/OwnerPr
 import { ShowroomVisitorsControl, useSellerAnalytics } from '@/components/ShowroomVisitorsControl';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
-import { businessTenureLabel, isBusinessProfileComplete, publicMediaUrl, whatsappLink } from '@/lib/format';
+import { businessTenureLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 
 const showroomQuery = (slug: string) => queryOptions({
   queryKey: ['showroom', slug],
@@ -99,7 +99,6 @@ function Showroom() {
   const subscriptionActive = data.subscriptionActive !== false;
 
   const tenureLabel = businessTenureLabel((store as { created_at?: string | null }).created_at);
-  const profileComplete = isBusinessProfileComplete(store, seller);
 
   const { data: ownerAnalytics } = useSellerAnalytics(seller.id, 'current_month', isOwner);
 
@@ -161,12 +160,6 @@ function Showroom() {
             <span className="inline-flex items-center gap-1 rounded-full border bg-secondary/70 px-2.5 py-0.5 font-medium text-muted-foreground">
               <Calendar className="size-3" />
               <span>{tenureLabel}</span>
-            </span>
-          )}
-          {profileComplete && (
-            <span className="inline-flex items-center gap-1 rounded-full border bg-secondary/70 px-2.5 py-0.5 font-medium text-muted-foreground">
-              <CheckCircle2 className="size-3 text-emerald-600" />
-              <span>Business profile complete</span>
             </span>
           )}
         </div>

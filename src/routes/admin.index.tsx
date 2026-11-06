@@ -1,8 +1,26 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, ExternalLink } from 'lucide-react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  BadgeCheck,
+  BarChart3,
+  CheckCircle2,
+  CreditCard,
+  ExternalLink,
+  Headset,
+  Info,
+  Package,
+  PhoneCall,
+  RefreshCw,
+  Search,
+  Store,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
-import { AdminHeader, Stat } from '@/components/AdminUI';
+import { AdminHeader, Stat, adminSelect } from '@/components/AdminUI';
+import { Button } from '@/components/ui/button';
 import { fmtDate } from '@/lib/admin';
 import { getCommandCenterTelemetryFn } from '@/lib/analytics.functions';
 import { pageHead } from '@/lib/seo';
@@ -65,7 +83,7 @@ const FEATURE_STATUS_REGISTER = [
     system: 'Showroom pages',
     status: 'Operational',
     route: '/s/$slug',
-    evidence: 'Public product showrooms & service provider profiles with JSON-LD, non-owner visit tracking, and trust badges.',
+    evidence: 'Public product showrooms & service provider profiles with JSON-LD, non-owner visit tracking, and Verified Business badges.',
   },
   {
     id: 6,
@@ -86,7 +104,7 @@ const FEATURE_STATUS_REGISTER = [
     system: 'Showroom visitor counter (owner-only)',
     status: 'Operational',
     route: '/s/$slug',
-    evidence: 'Retired public follower counter; replaced with owner-only Visitors button and Calendar Month analytics drawer.',
+    evidence: 'Owner-only Visitors button and Calendar Month analytics drawer with MTD vs Full Previous Month comparison.',
   },
   {
     id: 9,
@@ -97,17 +115,17 @@ const FEATURE_STATUS_REGISTER = [
   },
   {
     id: 10,
-    system: 'Seller analytics page',
+    system: 'Seller analytics & Business Profile status',
     status: 'Operational',
     route: '/sell',
-    evidence: 'Business Performance tab in Seller Centre backed by get_seller_analytics (Current Month, Previous Month, 30d).',
+    evidence: 'Private Business Profile completion checklist + Business Performance analytics + Subscription vs Performance context in Seller Centre.',
   },
   {
     id: 11,
     system: 'Admin Command Center overview',
     status: 'Operational',
     route: '/admin',
-    evidence: 'Connected to admin_overview and get_command_center_telemetry across Supply, Demand, Discovery, and Operations.',
+    evidence: 'Actionable operational alerts, date-range filters (7d–90d), Supply, Demand, Discovery, and Metric Definitions.',
   },
   {
     id: 12,
@@ -142,34 +160,38 @@ const FEATURE_STATUS_REGISTER = [
     system: 'Seller verification workflow',
     status: 'Operational',
     route: '/admin/verification',
-    evidence: 'Seller verification request submission in Seller Centre + admin approval/revocation synced to sellers.is_verified.',
+    evidence: 'Structured evidence review in /admin/verification + resubmission workflow synced to sellers.is_verified.',
   },
   {
     id: 17,
-    system: 'Customer Support Centre',
+    system: 'Customer Support Centre (Landing Page)',
     status: 'Operational',
     route: '/support',
-    evidence: 'Public /support hub indexed in static.xml with FAQPage JSON-LD, linked in SiteHeader and Profile.',
+    evidence: 'Clean 3-section Support Centre: Start a Support Conversation, Marketplace Guide & Policies, and Frequently Asked Questions.',
   },
   {
     id: 18,
     system: 'FAQ and Marketplace Guide CMS',
     status: 'Operational',
     route: '/admin/support',
-    evidence: '28 seeded FAQs across 6 categories and 8 Marketplace Guides, fully editable and publishable from /admin/support.',
+    evidence: '40 published FAQs across 6 categories and 12 Marketplace Guides & Policies with live preview and reorder in /admin/support.',
   },
   {
     id: 19,
-    system: 'Support conversation, WhatsApp handoff, and callback flow',
+    system: 'Dedicated Support Conversation, WhatsApp & Callback flow',
     status: 'Operational',
-    route: '/support',
-    evidence: 'Persistent support_cases (ZM-YYMM-XXXXX), automated greeting, Continue on WhatsApp, Request a Callback, and Admin Case Queue.',
+    route: '/support/chat',
+    evidence: 'Dedicated /support/chat conversation page with 8 topic chips, post-message WhatsApp/Callback escalation, and Admin Support Desk.',
   },
 ] as const;
 
 function Overview() {
-  const { data: o } = useOverview(30);
-  const { data: t } = useCommandCenterTelemetry(30);
+  const qc = useQueryClient();
+  const [days, setDays] = useState(30);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const { data: o } = useOverview(days);
+  const { data: t } = useCommandCenterTelemetry(days);
   const { data: recent = [] } = useQuery({
     queryKey: ['admin-recent'],
     queryFn: async () =>
@@ -182,6 +204,16 @@ function Overview() {
       ).data ?? [],
   });
 
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['admin-overview'] }),
+      qc.invalidateQueries({ queryKey: ['admin-command-center-telemetry'] }),
+      qc.invalidateQueries({ queryKey: ['admin-recent'] }),
+    ]);
+    setRefreshing(false);
+  };
+
   const l = o?.listings ?? {};
   const s = o?.services ?? {};
   const ev = t?.events;
@@ -189,23 +221,177 @@ function Overview() {
   const ov = t?.overview;
   const comm = t?.commercial_operations;
   const outbox = t?.seo_outbox ?? {};
+  const dailyTrend = (o?.daily ?? []) as Array<{ day: string; registrations: number; publications: number }>;
+
+  const pendingPayments = comm?.pending_payment_submissions ?? 0;
+  const pendingVerifications = comm?.pending_verifications ?? ov?.pending_verifications ?? o?.pending_verifications ?? 0;
+  const openSupportCases = comm?.open_support_cases ?? ov?.open_support_cases ?? 0;
+  const pendingCallbacks = comm?.callback_support_cases ?? ov?.callback_requests_pending ?? 0;
+  const expiringSubscriptions = comm?.expiring_soon_subscriptions ?? 0;
 
   return (
     <main className="space-y-8">
-      <AdminHeader
-        title="Command Center Overview"
-        description="Unified operational view of Zitro Market supply, buyer demand, search discovery, subscriptions, verifications, and customer support."
-      />
+      {/* Header + Global Date Window & Refresh Controls */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
+        <AdminHeader
+          title="Command Center Overview"
+          description="Operational summary of Zitro Market: what requires immediate attention, live marketplace activity, and recent growth trends."
+        />
 
-      {/* SECTION 1: MARKETPLACE SUPPLY */}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Reporting window"
+            className={adminSelect + ' h-9 text-xs font-semibold'}
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+          >
+            <option value={7}>Window: Last 7 days</option>
+            <option value={14}>Window: Last 14 days</option>
+            <option value={30}>Window: Last 30 days</option>
+            <option value={90}>Window: Last 90 days</option>
+          </select>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleRefresh()}
+            disabled={refreshing}
+            className="gap-1.5 text-xs"
+          >
+            <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh Data</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* =====================================================================
+          QUESTION 1: WHAT REQUIRES MY ATTENTION? (Operational Action Queue)
+          ===================================================================== */}
+      <section aria-label="Operational Action Queue" className="rounded-2xl border bg-card p-5 shadow-2xs">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="size-4 text-primary" />
+            <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-foreground">
+              Requires Attention &amp; Operational Queues
+            </h2>
+          </div>
+          <span className="text-xs text-muted-foreground">Live administrative queues</span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Link
+            to="/admin/payments"
+            className={`rounded-xl border p-3.5 transition hover:border-primary ${
+              pendingPayments > 0 ? 'border-amber-500/40 bg-amber-500/10' : 'bg-muted/20'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Payment Receipts</span>
+              <CreditCard className="size-4 text-primary" />
+            </div>
+            <p className="mt-1.5 font-display text-2xl font-extrabold text-foreground">
+              {pendingPayments}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Awaiting approval →
+            </p>
+          </Link>
+
+          <Link
+            to="/admin/verification"
+            className={`rounded-xl border p-3.5 transition hover:border-primary ${
+              pendingVerifications > 0 ? 'border-amber-500/40 bg-amber-500/10' : 'bg-muted/20'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Verifications</span>
+              <BadgeCheck className="size-4 text-primary" />
+            </div>
+            <p className="mt-1.5 font-display text-2xl font-extrabold text-foreground">
+              {pendingVerifications}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Pending review →
+            </p>
+          </Link>
+
+          <Link
+            to="/admin/support"
+            className={`rounded-xl border p-3.5 transition hover:border-primary ${
+              openSupportCases > 0 ? 'border-primary/40 bg-primary/5' : 'bg-muted/20'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Open Support Cases</span>
+              <Headset className="size-4 text-primary" />
+            </div>
+            <p className="mt-1.5 font-display text-2xl font-extrabold text-foreground">
+              {openSupportCases}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {comm?.new_support_cases ?? 0} new · {comm?.in_progress_support_cases ?? 0} active →
+            </p>
+          </Link>
+
+          <Link
+            to="/admin/support"
+            className={`rounded-xl border p-3.5 transition hover:border-primary ${
+              pendingCallbacks > 0 ? 'border-amber-500/40 bg-amber-500/10' : 'bg-muted/20'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Pending Callbacks</span>
+              <PhoneCall className="size-4 text-primary" />
+            </div>
+            <p className="mt-1.5 font-display text-2xl font-extrabold text-foreground">
+              {pendingCallbacks}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {comm?.completed_callbacks ?? 0} completed →
+            </p>
+          </Link>
+
+          <Link
+            to="/admin/users"
+            className={`rounded-xl border p-3.5 transition hover:border-primary ${
+              expiringSubscriptions > 0 ? 'border-amber-500/30 bg-amber-500/5' : 'bg-muted/20'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Expiring Plans (14d)</span>
+              <Users className="size-4 text-primary" />
+            </div>
+            <p className="mt-1.5 font-display text-2xl font-extrabold text-foreground">
+              {expiringSubscriptions}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {comm?.active_subscriptions ?? 0} total active →
+            </p>
+          </Link>
+        </div>
+      </section>
+
+      {/* =====================================================================
+          QUESTION 2: WHAT IS HAPPENING ON ZITRO MARKET? (Supply & Demand)
+          ===================================================================== */}
       <section aria-label="Marketplace Supply">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-muted-foreground">
-            1. Marketplace Supply
+          <h2 className="flex items-center gap-2 font-display text-sm font-extrabold uppercase tracking-wider text-muted-foreground">
+            <Store className="size-4 text-primary" />
+            <span>1. Marketplace Supply &amp; Inventory (Live State)</span>
           </h2>
-          <Link to="/admin/product-listings" className="text-xs font-semibold text-primary hover:underline">
-            Manage Inventory →
-          </Link>
+          <div className="flex items-center gap-3 text-xs font-semibold">
+            <Link to="/admin/product-listings" className="text-primary hover:underline">
+              Products →
+            </Link>
+            <Link to="/admin/service-listings" className="text-primary hover:underline">
+              Services →
+            </Link>
+            <Link to="/admin/users" className="text-primary hover:underline">
+              Accounts →
+            </Link>
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat label="Registered accounts" value={o?.accounts} />
@@ -219,55 +405,75 @@ function Overview() {
         </div>
       </section>
 
-      {/* SECTION 2: MARKETPLACE DEMAND & BUYER ENGAGEMENT (30 DAYS) */}
+      {/* SECTION 2: MARKETPLACE DEMAND & BUYER ENGAGEMENT */}
       <section aria-label="Marketplace Demand and Engagement">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-muted-foreground">
-            2. Marketplace Demand &amp; Engagement (Last 30 Days)
+          <h2 className="flex items-center gap-2 font-display text-sm font-extrabold uppercase tracking-wider text-muted-foreground">
+            <BarChart3 className="size-4 text-primary" />
+            <span>2. Buyer Demand, Discovery &amp; Inquiries (Last {days} Days)</span>
           </h2>
           <Link to="/admin/analytics" className="text-xs font-semibold text-primary hover:underline">
-            Full Analytics →
+            Open Full Analytics &amp; Charts →
           </Link>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat label="Internal searches" value={srch?.total_searches} />
           <Stat label="Zero-result searches" value={srch?.zero_result_searches} />
           <Stat label="Search result clicks" value={ev?.search_clicks} />
-          <Stat label="Card clicks" value={ev?.card_clicks} />
+          <Stat label="Card clicks (all feeds)" value={ev?.card_clicks} />
           <Stat label="Product detail views" value={ev?.product_views} />
           <Stat label="Service detail views" value={ev?.service_views} />
           <Stat label="Showroom visits" value={ev?.showroom_views} />
           <Stat
             label="WhatsApp & Cart inquiries"
-            value={ev ? (ev.whatsapp_inquiries ?? 0) + (ev.cart_inquiries ?? 0) : undefined}
+            value={ev ? ev.whatsapp_inquiries : undefined}
           />
         </div>
       </section>
 
-      {/* SECTION 3: COMMERCIAL & SUPPORT OPERATIONS */}
-      <section aria-label="Commercial and Support Operations">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-muted-foreground">
-            3. Commercial &amp; Support Operations
-          </h2>
-          <div className="flex items-center gap-3 text-xs font-semibold">
-            <Link to="/admin/payments" className="text-primary hover:underline">
-              Receipts
-            </Link>
-            <Link to="/admin/verification" className="text-primary hover:underline">
-              Verifications
-            </Link>
-            <Link to="/admin/support" className="text-primary hover:underline">
-              Support Desk
-            </Link>
+      {/* =====================================================================
+          QUESTION 3: WHAT IS IMPROVING OR DECLINING? (Momentum & Efficiency)
+          ===================================================================== */}
+      <section aria-label="Marketplace Momentum and Efficiency" className="grid gap-4 md:grid-cols-3">
+        <div className="rounded-xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <span>New Account &amp; Listing Velocity ({days}d)</span>
+            <TrendingUp className="size-4 text-primary" />
           </div>
+          <p className="mt-2 font-display text-2xl font-extrabold">
+            {dailyTrend.reduce((acc, r) => acc + (r.registrations || 0), 0)} accounts ·{' '}
+            {dailyTrend.reduce((acc, r) => acc + (r.publications || 0), 0)} listings
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {o?.accounts_new_7d ?? 0} new accounts registered in the last 7 days.
+          </p>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <Stat label="Active subscriptions" value={comm?.active_subscriptions ?? ov?.active_subscriptions} />
-          <Stat label="Expiring soon (7d)" value={comm?.expiring_soon_subscriptions ?? 0} />
-          <Stat label="Pending verifications" value={comm?.pending_verifications ?? ov?.pending_verifications ?? o?.pending_verifications} />
-          <Stat label="Open support cases" value={comm?.open_support_cases ?? ov?.open_support_cases} />
-          <Stat label="Pending callbacks" value={comm?.callback_support_cases ?? ov?.callback_requests_pending} />
+
+        <div className="rounded-xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <span>Search Discovery Health ({days}d)</span>
+            <Search className="size-4 text-primary" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-extrabold">
+            {100 - (srch?.zero_result_rate_pct ?? 0)}% match rate
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Avg latency: {srch?.avg_duration_ms ?? 0} ms · {srch?.unique_queries ?? 0} unique queries.
+          </p>
+        </div>
+
+        <div className="rounded-xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <span>Subscription &amp; Support Operations</span>
+            <Package className="size-4 text-primary" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-extrabold">
+            {comm?.active_subscriptions ?? 0} active plans
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {comm?.active_product_subscriptions ?? 0} product · {comm?.active_service_subscriptions ?? 0} service ·{' '}
+            {comm?.resolved_support_cases ?? 0} resolved support cases.
+          </p>
         </div>
       </section>
 
@@ -275,7 +481,7 @@ function Overview() {
       <section aria-label="Discovery and SEO Health">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-muted-foreground">
-            4. Search Discovery &amp; IndexNow Queue Health
+            3. Search Engine Indexing &amp; IndexNow Queue Health
           </h2>
           <Link to="/admin/seo" className="text-xs font-semibold text-primary hover:underline">
             Open Search &amp; SEO Intelligence →
@@ -285,11 +491,45 @@ function Overview() {
           <Stat label="Outbox submitted" value={outbox['submitted'] ?? 0} />
           <Stat label="Outbox pending" value={outbox['pending'] ?? 0} />
           <Stat label="Outbox retrying" value={outbox['failed'] ?? 0} />
-          <Stat label="Avg search latency (ms)" value={srch?.avg_duration_ms} />
+          <Stat label="Knowledge Base articles" value={(comm?.published_faqs ?? 0) + (comm?.published_guides ?? 0)} />
         </div>
       </section>
 
-      {/* SECTION 5: OPERATIONAL COMPLETION & FEATURE STATUS REGISTER */}
+      {/* SECTION 5: METRIC DEFINITIONS & DATA SOURCES */}
+      <section aria-label="Metric Definitions and Data Sources" className="rounded-2xl border bg-muted/20 p-5 text-xs space-y-3">
+        <div className="flex items-center gap-2 font-display text-sm font-extrabold text-foreground">
+          <Info className="size-4 text-primary" />
+          <span>Command Center Metric Definitions &amp; Data Sources</span>
+        </div>
+        <div className="grid gap-3 text-muted-foreground sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <strong className="text-foreground">Marketplace Supply (`admin_overview` &amp; `listings`/`services`):</strong>{' '}
+            Live counts of registered user profiles, active product sellers, service providers, verified businesses (`sellers.is_verified = true`), and published vs draft items.
+          </div>
+          <div>
+            <strong className="text-foreground">Internal Searches (`search_events`):</strong>{' '}
+            Total search queries executed within the selected window (`7d–90d`), zero-result rate percentage, and average database execution latency in milliseconds.
+          </div>
+          <div>
+            <strong className="text-foreground">Buyer Engagement (`marketplace_events`):</strong>{' '}
+            Non-owner card clicks (`card_click` + `search_click`), detail page views (`view` on `product`/`service`), showroom visits (`view` on `showroom`), and WhatsApp inquiries (`whatsapp_inquiry`).
+          </div>
+          <div>
+            <strong className="text-foreground">Subscriptions &amp; Receipts (`seller_subscriptions` &amp; `payment_submissions`):</strong>{' '}
+            Active subscriptions require `status = 'active'` and `expires_at &gt; now()`. Expiring soon tracks active plans expiring within 14 days.
+          </div>
+          <div>
+            <strong className="text-foreground">Verification Queue (`verification_requests`):</strong>{' '}
+            Seller verification submissions grouped by `workflow_state` (`pending`, `changes_requested`, `approved`, `rejected`).
+          </div>
+          <div>
+            <strong className="text-foreground">Customer Support (`support_cases`):</strong>{' '}
+            Active customer conversations (`status NOT IN ('resolved', 'closed')`), pending phone callbacks (`callback_requested = true AND callback_completed_at IS NULL`), and WhatsApp escalations.
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 6: OPERATIONAL COMPLETION & FEATURE STATUS REGISTER */}
       <section aria-label="Platform Feature Status Register" className="rounded-2xl border bg-card p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b pb-3">
           <div>
@@ -349,7 +589,7 @@ function Overview() {
         </div>
       </section>
 
-      {/* SECTION 6: RECENT AUDIT ACTIVITY */}
+      {/* SECTION 7: RECENT AUDIT ACTIVITY */}
       <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-display text-lg font-extrabold">Recent Administrative Activity</h2>

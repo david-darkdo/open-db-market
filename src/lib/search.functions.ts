@@ -442,3 +442,100 @@ export const logSearchEventFn = createServerFn({ method: "POST" })
       return { ok: false, error: err?.message };
     }
   });
+
+export interface LocationResultItem {
+  id: string;
+  name: string;
+  location_type: 'city' | 'lga' | 'region' | 'country';
+  display_name: string;
+  country_code: string;
+  country_name: string;
+  region_id: string | null;
+  region_name: string | null;
+  subregion_id: string | null;
+  subregion_name: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  is_approximate: boolean;
+}
+
+export const searchLocationsFn = createServerFn({ method: "POST" })
+  .inputValidator((i: { query: string; countryCode?: string; regionId?: string; limit?: number }) => i)
+  .handler(async ({ data }) => {
+    try {
+      const sb = await db();
+      const q = (data.query || "").trim();
+      if (!q) return { items: [] as LocationResultItem[] };
+
+      const { data: rows, error } = await (sb as any).rpc("search_locations_v2", {
+        p_query: q,
+        p_country_code: data.countryCode || null,
+        p_region_id: data.regionId || null,
+        p_limit: Math.min(50, Math.max(1, data.limit || 20)),
+      });
+
+      if (error) {
+        console.error("searchLocations error:", error);
+        return { items: [] as LocationResultItem[], error: error.message };
+      }
+
+      return { items: (rows || []) as LocationResultItem[] };
+    } catch (err: any) {
+      console.error("searchLocationsFn exception:", err);
+      return { items: [] as LocationResultItem[], error: err?.message };
+    }
+  });
+
+export const listCountriesFn = createServerFn({ method: "GET" })
+  .handler(async () => {
+    try {
+      const sb = await db();
+      const { data: rows, error } = await (sb as any).rpc("list_countries_v2");
+      if (error) {
+        console.error("listCountries error:", error);
+        return { countries: [] };
+      }
+      return { countries: rows || [] };
+    } catch (err: any) {
+      console.error("listCountriesFn exception:", err);
+      return { countries: [] };
+    }
+  });
+
+export const listRegionsFn = createServerFn({ method: "POST" })
+  .inputValidator((i: { countryCode: string }) => i)
+  .handler(async ({ data }) => {
+    try {
+      const sb = await db();
+      const { data: rows, error } = await (sb as any).rpc("list_regions_v2", {
+        p_country_code: data.countryCode,
+      });
+      if (error) {
+        console.error("listRegions error:", error);
+        return { regions: [] };
+      }
+      return { regions: rows || [] };
+    } catch (err: any) {
+      console.error("listRegionsFn exception:", err);
+      return { regions: [] };
+    }
+  });
+
+export const listSubregionsFn = createServerFn({ method: "POST" })
+  .inputValidator((i: { regionId: string }) => i)
+  .handler(async ({ data }) => {
+    try {
+      const sb = await db();
+      const { data: rows, error } = await (sb as any).rpc("list_subregions_v2", {
+        p_region_id: data.regionId,
+      });
+      if (error) {
+        console.error("listSubregions error:", error);
+        return { subregions: [] };
+      }
+      return { subregions: rows || [] };
+    } catch (err: any) {
+      console.error("listSubregionsFn exception:", err);
+      return { subregions: [] };
+    }
+  });

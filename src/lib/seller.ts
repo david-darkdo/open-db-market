@@ -39,7 +39,7 @@ export type MySeller = {
   id: string; mode: 'product' | 'service'; niche_id: string; whatsapp_e164: string; status: string; is_verified: boolean; plan_id: string | null;
   niche: { name: string; slug: string } | null;
   country_code: string; region_id?: string | null; city_id?: string | null;
-  store: { display_name: string; slug: string; city: string | null; state: string | null; region_id?: string | null; city_id: string | null; country_code: string; tagline: string | null; identity_type: string } | null;
+  store: { display_name: string; slug: string; bio?: string | null; city: string | null; state: string | null; region_id?: string | null; city_id: string | null; country_code: string; tagline: string | null; identity_type: string; avatar_media_id?: string | null; cover_media_id?: string | null; address_line?: string | null; created_at?: string | null } | null;
 };
 
 export function useMySeller(userId: string | undefined) {
@@ -49,7 +49,7 @@ export function useMySeller(userId: string | undefined) {
     queryFn: async (): Promise<MySeller | null> => {
       const { data, error } = await supabase
         .from('sellers')
-        .select('id,mode,niche_id,whatsapp_e164,status,is_verified,plan_id,country_code,region_id,city_id,niche:niches(name,slug),storefronts(display_name,slug,city,state,region_id,city_id,country_code,tagline,identity_type)')
+        .select('id,mode,niche_id,whatsapp_e164,status,is_verified,plan_id,country_code,region_id,city_id,niche:niches(name,slug),storefronts(display_name,slug,bio,city,state,region_id,city_id,country_code,tagline,identity_type,avatar_media_id,cover_media_id,address_line,created_at)')
         .eq('owner_id', userId ?? '')
         .maybeSingle();
       if (error) throw error;

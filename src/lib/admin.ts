@@ -21,11 +21,12 @@ export function useIsAdmin(userId: string | undefined) {
 export const ADMIN_NAV_SECTIONS = [
   {
     section: 'Overview',
-    items: [{ to: '/admin', label: 'Overview' }],
+    items: [{ to: '/admin', label: 'Command Center Overview' }],
   },
   {
-    section: 'Marketplace',
+    section: 'Marketplace Analytics',
     items: [
+      { to: '/admin/analytics', label: 'Analytics & Engagement' },
       { to: '/admin/product-listings', label: 'Product Listings' },
       { to: '/admin/service-listings', label: 'Service Listings' },
       { to: '/admin/product-architecture', label: 'Product Architecture' },
@@ -33,47 +34,53 @@ export const ADMIN_NAV_SECTIONS = [
     ],
   },
   {
-    section: 'Growth & Discovery',
-    items: [
-      { to: '/admin/seo', label: 'Search & SEO Intelligence' },
-      { to: '/admin/analytics', label: 'Analytics & Engagement' },
-    ],
+    section: 'Search & SEO Intelligence',
+    items: [{ to: '/admin/seo', label: 'Search & SEO Intelligence' }],
   },
   {
-    section: 'Operations',
+    section: 'User & Seller Management',
+    items: [{ to: '/admin/users', label: 'Users & Sellers' }],
+  },
+  {
+    section: 'Subscriptions & Revenue Operations',
     items: [
-      { to: '/admin/users', label: 'Users & Sellers' },
-      { to: '/admin/verification', label: 'Verification' },
-      { to: '/admin/support', label: 'Customer Support' },
-      { to: '/admin/plans', label: 'Subscription Plans' },
       { to: '/admin/payments', label: 'Payment Submissions' },
+      { to: '/admin/plans', label: 'Subscription Plans' },
       { to: '/admin/bank-accounts', label: 'Receiving Accounts' },
     ],
   },
   {
-    section: 'Platform Management',
+    section: 'Verification & Trust',
+    items: [{ to: '/admin/verification', label: 'Verification Queue' }],
+  },
+  {
+    section: 'Customer Support',
+    items: [{ to: '/admin/support', label: 'Support & Knowledge Base' }],
+  },
+  {
+    section: 'Platform Operations',
     items: [
-      { to: '/admin/audit', label: 'Activity & Audit' },
+      { to: '/admin/audit', label: 'Activity & Audit Log' },
       { to: '/admin/settings', label: 'System Settings' },
     ],
   },
 ] as const;
 
 export const ADMIN_NAV = [
-  { to: '/admin', label: 'Overview' },
+  { to: '/admin', label: 'Command Center Overview' },
+  { to: '/admin/analytics', label: 'Analytics & Engagement' },
   { to: '/admin/product-listings', label: 'Product Listings' },
   { to: '/admin/service-listings', label: 'Service Listings' },
   { to: '/admin/product-architecture', label: 'Product Architecture' },
   { to: '/admin/service-architecture', label: 'Service Architecture' },
   { to: '/admin/seo', label: 'Search & SEO Intelligence' },
-  { to: '/admin/analytics', label: 'Analytics & Engagement' },
   { to: '/admin/users', label: 'Users & Sellers' },
-  { to: '/admin/verification', label: 'Verification' },
-  { to: '/admin/support', label: 'Customer Support' },
-  { to: '/admin/plans', label: 'Subscription Plans' },
   { to: '/admin/payments', label: 'Payment Submissions' },
+  { to: '/admin/plans', label: 'Subscription Plans' },
   { to: '/admin/bank-accounts', label: 'Receiving Accounts' },
-  { to: '/admin/audit', label: 'Activity & Audit' },
+  { to: '/admin/verification', label: 'Verification Queue' },
+  { to: '/admin/support', label: 'Support & Knowledge Base' },
+  { to: '/admin/audit', label: 'Activity & Audit Log' },
   { to: '/admin/settings', label: 'System Settings' },
 ] as const;
 
