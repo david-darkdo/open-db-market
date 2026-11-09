@@ -27,6 +27,7 @@ export interface CategoryLandingData {
     slug: string;
     description: string | null;
     category_id: string;
+    active_count?: number;
   } | null;
   subcategories: Array<{
     id: string;
@@ -34,12 +35,14 @@ export interface CategoryLandingData {
     slug: string;
     description: string | null;
     category_id: string;
+    active_count?: number;
   }>;
   siblingCategories: Array<{
     id: string;
     name: string;
     slug: string;
     image_path: string | null;
+    active_count?: number;
   }>;
   page: number;
   pageSize: number;
@@ -63,6 +66,13 @@ export function CategoryLandingView({ data }: { data: CategoryLandingData }) {
     products,
     services,
   } = data;
+
+  const populatedSubcategories = subcategories.filter(
+    (subItem) => (subItem.active_count ?? 1) > 0 || subcategory?.slug === subItem.slug
+  );
+  const populatedSiblingCategories = siblingCategories.filter(
+    (sib) => (sib.active_count ?? 1) > 0
+  );
 
   const heading = subcategory ? `${subcategory.name} — ${category.name}` : category.name;
   const description =
@@ -152,8 +162,8 @@ export function CategoryLandingView({ data }: { data: CategoryLandingData }) {
           </div>
         </div>
 
-        {/* Crawlable Subcategory Links */}
-        {subcategories.length > 0 && (
+        {/* Crawlable Subcategory Links (only populated subcategories to avoid noindex crawl waste) */}
+        {populatedSubcategories.length > 0 && (
           <nav
             aria-label={`${category.name} subcategories`}
             className="mt-4 flex flex-wrap items-center gap-1.5 border-t pt-3.5"
@@ -169,7 +179,7 @@ export function CategoryLandingView({ data }: { data: CategoryLandingData }) {
             >
               All {category.name}
             </Link>
-            {subcategories.map((subItem) => {
+            {populatedSubcategories.map((subItem) => {
               const isSelected = subcategory?.slug === subItem.slug;
               return (
                 <Link
@@ -365,14 +375,14 @@ export function CategoryLandingView({ data }: { data: CategoryLandingData }) {
         )}
       </section>
 
-      {/* Related Categories Directory for Internal Linking */}
-      {siblingCategories.length > 0 && (
+      {/* Related Categories Directory for Internal Linking (only populated categories) */}
+      {populatedSiblingCategories.length > 0 && (
         <section aria-label="Related categories" className="mt-12 border-t pt-8">
           <h2 className="font-display text-base font-bold text-foreground">
             More in {category.niche?.name ?? (mode === 'service' ? 'Services' : 'Marketplace')}
           </h2>
           <div className="mt-3 flex flex-wrap gap-2">
-            {siblingCategories.map((sib) => (
+            {populatedSiblingCategories.map((sib) => (
               <Link
                 key={sib.id}
                 to="/c/$category"

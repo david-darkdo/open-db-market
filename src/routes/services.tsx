@@ -58,17 +58,29 @@ export const Route = createFileRoute('/services')({
   loader: async ({ context, deps }) => {
     const [firstPage, taxonomy] = await Promise.all([
       context.queryClient.ensureQueryData(
-        servicesMarketplaceFirstPageQuery(deps.q, deps.category, deps.subcategory, deps.city)),
-  
+        servicesMarketplaceFirstPageQuery(deps.q, deps.category, deps.subcategory, deps.city)
+      ),
       context.queryClient.ensureQueryData(taxonomyQuery),
     ]);
     return { firstPage, taxonomy };
   },
-  head: ({ match }) => { const s = match.search; const filtered = Boolean(s.q || s.category || s.subcategory || s.city); const b = buildBreadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Services', path: '/services' }]); return buildSeoHead({ title: 'Service Providers & Artisans — Zitro Market', description: 'Hire verified tilers, painters, electricians, plumbers, interior designers, solar engineers, and trade professionals across Nigeria on Zitro Market.', path: '/services', noindex: filtered, follow: true, jsonLd: filtered ? [] : [buildOrganizationJsonLd(), ...(b ? [b] : [])] }); },
-
-
-
-
+  head: ({ match }) => {
+    const s = match.search;
+    const filtered = Boolean(s.q || s.category || s.subcategory || s.city);
+    const b = buildBreadcrumbJsonLd([
+      { name: 'Home', path: '/' },
+      { name: 'Services', path: '/services' },
+    ]);
+    return buildSeoHead({
+      title: 'Service Providers & Artisans — Zitro Market',
+      description:
+        'Hire verified tilers, painters, electricians, plumbers, interior designers, solar engineers, and trade professionals across Nigeria on Zitro Market.',
+      path: '/services',
+      noindex: filtered,
+      follow: true,
+      jsonLd: filtered ? [] : [buildOrganizationJsonLd(), ...(b ? [b] : [])],
+    });
+  },
   component: ServicesPage,
 });
 
@@ -83,12 +95,13 @@ function ServicesPage() {
   const servicesInfinite = useInfiniteQuery({
     queryKey: ['services-marketplace-infinite', search.q, search.category, search.subcategory, search.city],
     initialPageParam: 1,
-    initialData: () => loaderData?.firstPage?.items
-      ? {
-          pages: [loaderData.firstPage],
-          pageParams: [1],
-        }
-      : undefined,
+    initialData: () =>
+      loaderData?.firstPage?.items
+        ? {
+            pages: [loaderData.firstPage],
+            pageParams: [1],
+          }
+        : undefined,
     queryFn: ({ pageParam }) =>
       getServicesMarketplaceFn({
         data: {
@@ -121,6 +134,9 @@ function ServicesPage() {
     taxData.niches.filter((n: any) => n.mode === 'service').map((n: any) => n.id)
   );
   const serviceCategories = taxData.categories.filter((c: any) => serviceNicheIds.has(c.niche_id));
+  const populatedServiceCategories = serviceCategories.filter(
+    (c: any) => (c.active_count ?? 0) > 0
+  );
 
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -353,7 +369,7 @@ function ServicesPage() {
           </p>
         </div>
         <Button asChild variant="outline" size="sm">
-          <Link to="/sell">
+          <Link to="/sell" rel="nofollow">
             <Plus className="mr-1.5 size-3.5" /> Offer Your Services
           </Link>
         </Button>
@@ -379,7 +395,7 @@ function ServicesPage() {
               View All Services
             </Button>
             <Button asChild>
-              <Link to="/search" search={{ q: '', type: 'all', category: '', sub: '', state: '', city: '' }}>
+              <Link to="/search" rel="nofollow" search={{ q: '', type: 'all', category: '', sub: '', state: '', city: '' }}>
                 Explore Products
               </Link>
             </Button>
@@ -425,15 +441,20 @@ function ServicesPage() {
         </div>
       )}
 
-      {/* Artisan / Seller Onboarding CTA Banner */}
-      {serviceCategories.length > 0 && (
+      {/* Artisan / Seller Onboarding CTA Banner (only populated service categories linked) */}
+      {populatedServiceCategories.length > 0 && (
         <section aria-label="Service category directory" className="mt-10 border-t pt-6">
           <h2 className="font-display text-sm font-bold text-foreground">Browse Service Disciplines</h2>
           <nav aria-label="Service categories" className="mt-3 flex flex-wrap gap-1.5">
-            {serviceCategories.map((c: any) => (
-              <a key={c.slug} href={`/c/${c.slug}`} className="rounded-lg border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-foreground">
+            {populatedServiceCategories.map((c: any) => (
+              <Link
+                key={c.slug}
+                to="/c/$category"
+                params={{ category: c.slug }}
+                className="rounded-lg border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-foreground"
+              >
                 {c.name}
-              </a>
+              </Link>
             ))}
           </nav>
         </section>
@@ -448,7 +469,7 @@ function ServicesPage() {
         </p>
         <div className="mt-6 flex justify-center gap-3">
           <Button asChild size="lg">
-            <Link to="/sell">
+            <Link to="/sell" rel="nofollow">
               <Store className="mr-2 size-4" /> Open Your Service Showroom
             </Link>
           </Button>

@@ -337,9 +337,14 @@ function AdminSearchDiscoveryPage() {
             {mbsData.sitemaps && mbsData.sitemaps.length > 0 && (
               <div className="rounded-xl border bg-background p-4 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <ShieldCheck className="size-3.5 text-emerald-600" /> Google Search Console Sitemap Processing
-                  </h4>
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                      <ShieldCheck className="size-3.5 text-emerald-600" /> Google Search Console Sitemap Processing
+                    </h4>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Note: Google’s Sitemaps API rollup counter returns 0 for parent &lt;sitemapindex&gt; files; use Live URL Inspection below for real-time per-URL index verdicts.
+                    </p>
+                  </div>
                   <Button
                     variant="outline"
                     size="sm"
@@ -348,7 +353,7 @@ function AdminSearchDiscoveryPage() {
                     disabled={submitGscSitemapMutation.isPending}
                   >
                     <Send className="mr-1 size-3" />
-                    {submitGscSitemapMutation.isPending ? 'Submitting…' : 'Resubmit to Google'}
+                    {submitGscSitemapMutation.isPending ? 'Submitting…' : 'Sync Sitemap via MBS'}
                   </Button>
                 </div>
                 {mbsData.sitemaps.map((sm) => (
@@ -356,7 +361,9 @@ function AdminSearchDiscoveryPage() {
                     <span className="font-mono font-medium">{sm.path}</span>
                     <div className="flex items-center gap-4 text-muted-foreground">
                       <span>Submitted URLs: <strong className="text-foreground">{sm.submittedUrls}</strong></span>
-                      <span>Indexed: <strong className="text-foreground">{sm.indexedUrls}</strong></span>
+                      <span title="Deprecated Google Sitemaps API rollup field on sitemapindex; use Live URL Inspection for true index status">
+                        API Rollup Indexed: <strong className="text-foreground">{sm.indexedUrls}</strong>
+                      </span>
                       <span>Last Crawled: <strong className="text-foreground">{sm.lastDownloaded ? fmtDate(sm.lastDownloaded) : 'Processing'}</strong></span>
                       <span>Errors: <strong className={sm.errorsCount > 0 ? 'text-destructive' : 'text-emerald-600'}>{sm.errorsCount}</strong></span>
                     </div>
@@ -368,10 +375,10 @@ function AdminSearchDiscoveryPage() {
             {/* Interactive URL Inspection Form */}
             <div className="rounded-xl border bg-background p-4 space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                <SearchCode className="size-3.5 text-primary" /> Live Google Index URL Inspection
+                <SearchCode className="size-3.5 text-primary" /> Live Google Index URL Inspection (Read-Only Diagnostic Scope)
               </h4>
               <p className="text-xs text-muted-foreground">
-                Query Google Search Console directly to verify live crawl state, canonical URL, and index verdict for any page.
+                Queries Google’s URL Inspection API (<code className="font-mono text-[11px]">webmasters.readonly</code>) for real-time crawl state, canonical selection, and index verdict. Manual “Request Indexing” actions for individual URLs must be triggered in the Google Search Console web UI.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Input

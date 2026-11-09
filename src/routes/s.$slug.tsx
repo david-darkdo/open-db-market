@@ -29,11 +29,19 @@ export const Route = createFileRoute('/s/$slug')({
     if (!loaderData) return unavailableHead('Showroom unavailable');
     const isService = loaderData.seller?.mode === 'service';
     const store = loaderData.store;
+    const loc = [store.city, store.state].filter(Boolean).join(', ');
+    const facetNames = Array.from(
+      new Set((loaderData.facets ?? []).map((f: any) => f.category_name).filter(Boolean))
+    ).slice(0, 4);
+    const fallbackBio = isService
+      ? `${store.display_name} is a professional service provider${loc ? ` in ${loc}` : ''} on Zitro Market. Explore portfolio offerings and enquire directly on WhatsApp.`
+      : `${store.display_name} is a${loaderData.seller?.is_verified ? ' verified' : ''} business showroom${loc ? ` in ${loc}` : ''} on Zitro Market${facetNames.length ? ` supplying ${facetNames.join(', ')}` : ''}. Browse ${loaderData.productCount || 'published'} products and enquire directly on WhatsApp.`;
+    const effectiveBio = store.bio && store.bio.trim().length >= 30 ? store.bio : (store.bio ? `${store.bio} — ${fallbackBio}` : fallbackBio);
 
     const showroomJsonLd = buildShowroomJsonLd({
       slug: params.slug,
       name: store.display_name,
-      description: store.bio,
+      description: effectiveBio,
       tagline: store.tagline,
       avatarPath: store.avatar?.storage_path,
       coverPath: store.cover?.storage_path,
@@ -44,13 +52,13 @@ export const Route = createFileRoute('/s/$slug')({
 
     const breadcrumbs = buildBreadcrumbJsonLd([
       { name: 'Home', path: '/' },
-      { name: isService ? 'Service Providers' : 'Showrooms', path: isService ? '/services' : '/search' },
+      { name: isService ? 'Service Providers' : 'Global Map & Showrooms', path: isService ? '/services' : '/map' },
       { name: store.display_name, path: `/s/${params.slug}` },
     ]);
 
     return buildSeoHead({
       title: store.display_name,
-      description: store.bio || (isService ? 'Explore this professional service profile on Zitro Market.' : 'Explore this seller showroom on Zitro Market.'),
+      description: effectiveBio,
       path: `/s/${params.slug}`,
       image: publicMediaUrl(store.cover?.storage_path ?? store.avatar?.storage_path, 'detail'),
       type: 'profile',
@@ -136,17 +144,47 @@ function Showroom() {
           {store.display_name}
           {seller.is_verified && <BadgeCheck className="size-5 text-primary" aria-label="Verified seller" />}
         </h1>
-        {store.bio && <p className="mt-3 max-w-xl text-sm leading-relaxed">{store.bio}</p>}
+        {store.bio ? (
+          <p className="mt-3 max-w-xl text-sm leading-relaxed">{store.bio}</p>
+        ) : (
+          <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
+            {store.display_name} is a{seller.is_verified ? ' verified' : ''}{' '}
+            {seller.mode === 'service' ? 'service provider' : 'business showroom'}
+            {location ? ` based in ${location}` : ''} on Zitro Market
+            {niche ? ` specializing in ${niche.name}` : ''}. Browse published catalogue offerings below and connect directly via WhatsApp for pricing, specifications, and delivery enquiries.
+          </p>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           {location && (
-            <Link to="/search" search={{ q: '', category: '', niche: '', city: store.city ?? '', scope: 'all' }} className="flex items-center gap-1 font-semibold text-primary hover:underline">
+            <Link to="/search" rel="nofollow" search={{ q: '', category: '', niche: '', city: store.city ?? '', scope: 'all' }} className="flex items-center gap-1 font-semibold text-primary hover:underline">
               <MapPin className="size-3.5" />{location}
             </Link>
           )}
           {niche && (
-            <Link to="/search" search={{ q: '', category: '', niche: niche.slug, city: '', scope: 'all' }} className="font-semibold text-primary hover:underline">{niche.name}</Link>
+            <Link to="/search" rel="nofollow" search={{ q: '', category: '', niche: niche.slug, city: '', scope: 'all' }} className="font-semibold text-primary hover:underline">{niche.name}</Link>
           )}
         </div>
+        {data.facets && data.facets.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground">Categories:</span>
+            {Array.from(
+              new Map(
+                data.facets
+                  .filter((f: any) => f.category_slug && f.category_name)
+                  .map((f: any) => [f.category_slug, f])
+              ).values()
+            ).map((f: any) => (
+              <Link
+                key={f.category_slug}
+                to="/c/$category"
+                params={{ category: f.category_slug }}
+                className="rounded-md border bg-card px-2 py-0.5 font-medium text-muted-foreground transition hover:border-primary hover:text-foreground"
+              >
+                {f.category_name}
+              </Link>
+            ))}
+          </div>
+        )}
 
         {/* Factual Buyer Trust & Business Credibility Signals */}
         <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">

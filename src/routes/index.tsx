@@ -238,27 +238,73 @@ function Home() {
     return () => observer.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, productRows.length, serviceItems.length]);
 
-  const tax = taxData ?? loaderData?.taxonomy ?? { niches: [], categories: [], subcategories: [] };
+  const tax = taxData ?? loaderData?.taxonomy ?? { niches: [], categories: [], subcategories: [], showrooms: [] };
   const niches = Array.isArray(tax?.niches) ? tax.niches : [];
   const categories = Array.isArray(tax?.categories) ? tax.categories : [];
   const subcategories = Array.isArray(tax?.subcategories) ? tax.subcategories : [];
+  const showrooms = Array.isArray((tax as any)?.showrooms) ? ((tax as any).showrooms as Array<{
+    slug: string;
+    display_name: string;
+    city: string | null;
+    state: string | null;
+    is_verified: boolean;
+    item_count: number;
+  }>) : [];
 
   const productNiches = new Set(niches.filter((n) => n && n.mode === 'product').map((n) => n.id));
   const serviceNiches = new Set(niches.filter((n) => n && n.mode === 'service').map((n) => n.id));
 
   const productCats = categories
     .filter((c) => c && productNiches.has(c.niche_id))
-    .map((c) => ({ name: c.name, slug: c.slug, image_path: c.image_path }));
+    .map((c) => ({
+      name: c.name,
+      slug: c.slug,
+      image_path: c.image_path,
+      active_count: (c as any).active_count ?? 0,
+    }));
 
   const serviceCats = categories
     .filter((c) => c && serviceNiches.has(c.niche_id))
-    .map((c) => ({ name: c.name, slug: c.slug, image_path: c.image_path }));
+    .map((c) => ({
+      name: c.name,
+      slug: c.slug,
+      image_path: c.image_path,
+      active_count: (c as any).active_count ?? 0,
+    }));
+
+  const populatedCategories = [...productCats, ...serviceCats].filter((c) => (c.active_count ?? 0) > 0);
+  const populatedSubcategories = subcategories.filter(
+    (s: any) => (s.active_count ?? 0) > 0 && Boolean(s.category_slug)
+  );
 
   // Resolved active category and children subcategories
   const activeCategoryObj = category ? categories.find((c) => c.slug === category) : null;
   const activeSubcategories = activeCategoryObj
     ? subcategories.filter((s) => s.category_id === activeCategoryObj.id)
     : [];
+
+  const handleCategorySelect = (targetMode: FeedMode, catSlug: string) => {
+    const nextCat = mode === targetMode && category === catSlug ? '' : catSlug;
+    void navigate({
+      to: '/',
+      search: {
+        mode: targetMode,
+        category: nextCat,
+        sub: '',
+      },
+    });
+  };
+
+  const handleSelectAll = (targetMode: FeedMode) => {
+    void navigate({
+      to: '/',
+      search: {
+        mode: targetMode,
+        category: '',
+        sub: '',
+      },
+    });
+  };
 
   const handleSubcategorySelect = (subSlug: string) => {
     const isSame = sub === subSlug;
@@ -288,6 +334,8 @@ function Home() {
           items={productCats}
           direction="rtl"
           selected={mode === 'product' ? category : undefined}
+          onSelect={(catSlug) => handleCategorySelect('product', catSlug)}
+          onSelectAll={() => handleSelectAll('product')}
           makeLink={(catSlug) => ({
             to: '/',
             search: {
@@ -309,6 +357,8 @@ function Home() {
           items={serviceCats}
           direction="ltr"
           selected={mode === 'service' ? category : undefined}
+          onSelect={(catSlug) => handleCategorySelect('service', catSlug)}
+          onSelectAll={() => handleSelectAll('service')}
           makeLink={(catSlug) => ({
             to: '/',
             search: {
@@ -427,17 +477,69 @@ function Home() {
           </div>
         )}
       </section>
-      {(productCats.length > 0 || serviceCats.length > 0) && (
+
+      {populatedCategories.length > 0 && (
         <section aria-label="Browse marketplace categories" className="mt-10 border-t pt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold text-foreground">Explore Categories</h2>
-            <Link to="/services" className="text-xs font-semibold text-primary hover:underline">Browse Service Providers →</Link>
+            <h2 className="font-display text-sm font-bold text-foreground">Explore Active Categories</h2>
+            <Link to="/services" className="text-xs font-semibold text-primary hover:underline">
+              Browse Service Providers →
+            </Link>
           </div>
           <nav aria-label="Product and service category directory" className="mt-3 flex flex-wrap gap-1.5">
-            {[...productCats, ...serviceCats].map((c) => (
-              <a key={c.slug} href={`/c/${c.slug}`} className="rounded-lg border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-foreground">
+            {populatedCategories.map((c) => (
+              <Link
+                key={c.slug}
+                to="/c/$category"
+                params={{ category: c.slug }}
+                className="rounded-lg border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-foreground"
+              >
                 {c.name}
-              </a>
+              </Link>
+            ))}
+          </nav>
+
+          {populatedSubcategories.length > 0 && (
+            <div className="mt-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Popular Subcategories & Specializations
+              </h3>
+              <nav aria-label="Subcategory directory" className="mt-2 flex flex-wrap gap-1.5">
+                {populatedSubcategories.map((s: any) => (
+                  <Link
+                    key={`${s.category_slug}-${s.slug}`}
+                    to="/c/$category/$sub"
+                    params={{ category: s.category_slug, sub: s.slug }}
+                    className="rounded-md border border-border/60 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition hover:border-primary hover:text-foreground"
+                  >
+                    {s.name}
+                  </Link>
+                ))}
+              </nav>
+            </div>
+          )}
+        </section>
+      )}
+
+      {showrooms.length > 0 && (
+        <section aria-label="Verified Showrooms and Sellers" className="mt-6 border-t pt-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-bold text-foreground">Verified Showrooms & Sellers</h2>
+            <Link to="/map" className="text-xs font-semibold text-primary hover:underline">
+              Explore Global Map →
+            </Link>
+          </div>
+          <nav aria-label="Verified Showrooms Directory" className="mt-3 flex flex-wrap gap-1.5">
+            {showrooms.map((st) => (
+              <Link
+                key={st.slug}
+                to="/s/$slug"
+                params={{ slug: st.slug }}
+                className="rounded-lg border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-foreground"
+              >
+                {st.display_name}
+                {st.city ? ` (${st.city})` : ''}
+              </Link>
             ))}
           </nav>
         </section>

@@ -3,7 +3,13 @@ import { Grid2X2, LayoutGrid } from "lucide-react";
 import { type ReactNode, useRef, useEffect } from "react";
 import { publicMediaUrl } from "@/lib/format";
 
-export type CategoryBubble = { name: string; slug: string; image_path?: string | null; icon?: ReactNode };
+export type CategoryBubble = {
+  name: string;
+  slug: string;
+  image_path?: string | null;
+  icon?: ReactNode;
+  active_count?: number;
+};
 export type LinkSpec = { to: string; search?: Record<string, string> };
 
 /**
@@ -23,6 +29,8 @@ export function CategoryCarousel({
   allLink,
   allLabel,
   label,
+  onSelect,
+  onSelectAll,
 }: {
   items: CategoryBubble[];
   direction: "rtl" | "ltr";
@@ -32,6 +40,8 @@ export function CategoryCarousel({
   title?: string;
   allLabel: string;
   label: string;
+  onSelect?: (slug: string) => void;
+  onSelectAll?: () => void;
 }) {
   const allActive = !selected;
   const doubled = [...items, ...items];
@@ -173,19 +183,35 @@ export function CategoryCarousel({
     <div className="relative flex items-center gap-2 py-1.5" role="region" aria-label={label}>
       {/* Stationary "All" circular control */}
       <div className="relative z-10 flex w-14 shrink-0 flex-col items-center gap-1 bg-background py-1">
-        <Link
-          to={allLink.to as never}
-          search={allLink.search as never}
-          aria-label={allLabel}
-          aria-pressed={allActive}
-          className={`grid size-12 place-items-center rounded-full border-2 transition-all focus-visible:outline-2 focus-visible:outline-ring ${
-            allActive
-              ? "border-primary bg-primary text-primary-foreground shadow-glow"
-              : "border-primary/40 bg-card text-primary hover:border-primary"
-          }`}
-        >
-          <LayoutGrid className="size-5" />
-        </Link>
+        {onSelectAll ? (
+          <button
+            type="button"
+            onClick={onSelectAll}
+            aria-label={allLabel}
+            aria-pressed={allActive}
+            className={`grid size-12 place-items-center rounded-full border-2 transition-all focus-visible:outline-2 focus-visible:outline-ring ${
+              allActive
+                ? "border-primary bg-primary text-primary-foreground shadow-glow"
+                : "border-primary/40 bg-card text-primary hover:border-primary"
+            }`}
+          >
+            <LayoutGrid className="size-5" />
+          </button>
+        ) : (
+          <Link
+            to={allLink.to as never}
+            search={allLink.search as never}
+            aria-label={allLabel}
+            aria-pressed={allActive}
+            className={`grid size-12 place-items-center rounded-full border-2 transition-all focus-visible:outline-2 focus-visible:outline-ring ${
+              allActive
+                ? "border-primary bg-primary text-primary-foreground shadow-glow"
+                : "border-primary/40 bg-card text-primary hover:border-primary"
+            }`}
+          >
+            <LayoutGrid className="size-5" />
+          </Link>
+        )}
         <span
           className={`w-full truncate text-center text-[10px] font-semibold leading-tight ${
             allActive ? "text-primary" : "text-muted-foreground"
@@ -226,18 +252,10 @@ export function CategoryCarousel({
               const link = makeLink(c.slug);
               const img = publicMediaUrl(c.image_path, "thumb");
               const isDuplicate = i >= items.length;
+              const isPopulated = (c.active_count ?? 0) > 0;
 
-              return (
-                <Link
-                  key={`${c.slug}-${i}`}
-                  to={link.to as never}
-                  search={link.search as never}
-                  aria-hidden={isDuplicate}
-                  aria-pressed={active}
-                  tabIndex={isDuplicate ? -1 : 0}
-                  draggable={false}
-                  className="group flex w-14 shrink-0 flex-col items-center gap-1 focus-visible:outline-2 focus-visible:outline-ring select-none"
-                >
+              const bubbleInner = (
+                <>
                   <span
                     className={`grid size-12 place-items-center overflow-hidden rounded-full border-2 transition-all ${
                       active
@@ -265,6 +283,59 @@ export function CategoryCarousel({
                   >
                     {c.name}
                   </span>
+                </>
+              );
+
+              if (onSelect) {
+                if (!isDuplicate && isPopulated) {
+                  return (
+                    <Link
+                      key={`${c.slug}-${i}`}
+                      to="/c/$category"
+                      params={{ category: c.slug }}
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                          e.preventDefault();
+                          onSelect(c.slug);
+                        }
+                      }}
+                      aria-pressed={active}
+                      draggable={false}
+                      className="group flex w-14 shrink-0 flex-col items-center gap-1 focus-visible:outline-2 focus-visible:outline-ring select-none"
+                    >
+                      {bubbleInner}
+                    </Link>
+                  );
+                }
+
+                return (
+                  <button
+                    key={`${c.slug}-${i}`}
+                    type="button"
+                    onClick={() => onSelect(c.slug)}
+                    aria-hidden={isDuplicate}
+                    aria-pressed={active}
+                    tabIndex={isDuplicate ? -1 : 0}
+                    draggable={false}
+                    className="group flex w-14 shrink-0 flex-col items-center gap-1 focus-visible:outline-2 focus-visible:outline-ring select-none"
+                  >
+                    {bubbleInner}
+                  </button>
+                );
+              }
+
+              return (
+                <Link
+                  key={`${c.slug}-${i}`}
+                  to={link.to as never}
+                  search={link.search as never}
+                  aria-hidden={isDuplicate}
+                  aria-pressed={active}
+                  tabIndex={isDuplicate ? -1 : 0}
+                  draggable={false}
+                  className="group flex w-14 shrink-0 flex-col items-center gap-1 focus-visible:outline-2 focus-visible:outline-ring select-none"
+                >
+                  {bubbleInner}
                 </Link>
               );
             })}

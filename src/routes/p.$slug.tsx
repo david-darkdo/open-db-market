@@ -31,12 +31,24 @@ export const Route = createFileRoute('/p/$slug')({
     const cat = l.category as { name: string; slug: string } | null;
     const sub = l.subcategory as { name: string; slug: string } | null;
     const brandSpec = loaderData.specs?.find((s: any) => s.label?.toLowerCase() === 'brand')?.value;
+    const loc = [l.city, l.state].filter(Boolean).join(', ');
+    const specsSummary = (loaderData.specs ?? [])
+      .slice(0, 4)
+      .map((s: any) => `${s.label}: ${s.value}`)
+      .join(', ');
+    const fallbackDesc = `${l.title}${sub ? ` in ${sub.name}` : cat ? ` in ${cat.name}` : ''}${loaderData.store?.display_name ? ` supplied by ${loaderData.store.display_name}` : ''}${loc ? ` (${loc})` : ''}.${specsSummary ? ` Specifications: ${specsSummary}.` : ''} Enquire directly on Zitro Market.`;
+    const effectiveDesc =
+      l.description && l.description.trim().length >= 50
+        ? l.description
+        : l.description
+          ? `${l.description.trim()} — ${fallbackDesc}`
+          : fallbackDesc;
 
     const productJsonLd = buildProductJsonLd({
       id: l.id,
       slug: params.slug,
       title: l.title,
-      description: l.description,
+      description: effectiveDesc,
       images: loaderData.media.map((m: any) => m.path),
       amount: l.amount,
       currencyCode: l.currency_code,
@@ -56,7 +68,7 @@ export const Route = createFileRoute('/p/$slug')({
 
     return buildSeoHead({
       title: l.title,
-      description: l.description,
+      description: effectiveDesc,
       path: `/p/${params.slug}`,
       image: publicMediaUrl(primary?.path, 'detail'),
       type: 'product',
@@ -74,9 +86,12 @@ function Product() {
   const { user, loading: authLoading } = useAuth();
   const { data: seller, isLoading: sellerLoading } = useMySeller(user?.id);
   const l = data.listing;
+  const cat = l.category as { name: string; slug: string } | null;
+  const sub = l.subcategory as { name: string; slug: string } | null;
   const primary = data.media.find(m => m.role === 'primary');
   const isOwner = seller?.id === l.seller_id;
   const tenureLabel = businessTenureLabel((data.store as { created_at?: string | null } | null)?.created_at);
+  const locationText = [l.city, l.state].filter(Boolean).join(', ');
 
   useEffect(() => {
     if (authLoading || (user && sellerLoading)) return;
@@ -92,6 +107,37 @@ function Product() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-24 pt-6">
+      {/* Crawlable HTML Breadcrumbs */}
+      <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <Link to="/" className="font-medium hover:text-primary">
+          Home
+        </Link>
+        {cat && (
+          <>
+            <span aria-hidden="true">/</span>
+            <Link to="/c/$category" params={{ category: cat.slug }} className="font-medium hover:text-primary">
+              {cat.name}
+            </Link>
+          </>
+        )}
+        {cat && sub && (
+          <>
+            <span aria-hidden="true">/</span>
+            <Link
+              to="/c/$category/$sub"
+              params={{ category: cat.slug, sub: sub.slug }}
+              className="font-medium hover:text-primary"
+            >
+              {sub.name}
+            </Link>
+          </>
+        )}
+        <span aria-hidden="true">/</span>
+        <span className="truncate font-semibold text-foreground" aria-current="page">
+          {l.title}
+        </span>
+      </nav>
+
       <div className="grid gap-8 md:grid-cols-2">
         <div>
           <ProductGallery
@@ -118,8 +164,16 @@ function Product() {
         <div>
           <h1 className="font-display text-2xl font-extrabold md:text-3xl">{l.title}</h1>
           <p className="my-4 font-display text-2xl font-extrabold text-primary">{priceLabel(l)}</p>
-          {(l.city || l.state) && <p className="flex items-center gap-1 text-sm text-muted-foreground"><MapPin className="size-4" />{[l.city, l.state].filter(Boolean).join(', ')}</p>}
-          <p className="my-6 whitespace-pre-wrap text-sm leading-relaxed">{l.description}</p>
+          {locationText && <p className="flex items-center gap-1 text-sm text-muted-foreground"><MapPin className="size-4" />{locationText}</p>}
+          {l.description && <p className="my-6 whitespace-pre-wrap text-sm leading-relaxed">{l.description}</p>}
+          {(!l.description || l.description.trim().length < 60) && (
+            <p className="my-4 text-xs leading-relaxed text-muted-foreground">
+              {l.title} is available in{' '}
+              {cat && sub ? `${sub.name} (${cat.name})` : cat ? cat.name : 'our catalogue'}
+              {data.store ? ` from ${data.store.display_name}` : ''}
+              {locationText ? ` in ${locationText}` : ''}. Inspect product specifications and gallery images on this page, or enquire directly with the seller via WhatsApp for availability, bulk pricing, and delivery options.
+            </p>
+          )}
           {data.store && (
             <div className="space-y-1.5">
               <Link

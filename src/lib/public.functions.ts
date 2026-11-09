@@ -157,23 +157,74 @@ export const searchListingsFn = createServerFn({ method: "GET" })
 export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () => {
   try {
     const sb = await db();
-    const [n, c, s] = await Promise.all([
+    const [n, c, s, lCounts, sCounts, sellersRes, storefrontsRes] = await Promise.all([
       sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
       sb.from("categories").select("id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path)").eq("is_active", true).order("sort_order"),
       sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
+      sb.from("listings").select("category_id,subcategory_id,seller_id").eq("status", "published"),
+      sb.from("services").select("category_id,subcategory_id,seller_id").eq("status", "published"),
+      sb.from("sellers").select("id,status,is_verified").eq("status", "active"),
+      sb.from("storefronts").select("slug,display_name,city,state,seller_id").order("updated_at", { ascending: false }),
     ]);
-    const categories = (c.data ?? []).map((cat: any) => ({
-      id: cat.id as string,
-      name: cat.name as string,
-      slug: cat.slug as string,
-      niche_id: cat.niche_id as string,
-      image_media_id: (cat.image_media_id as string | null) ?? null,
-      image_path: (cat.media?.storage_path as string | null) ?? null,
+
+    const activeSellers = new Map<string, boolean>();
+    for (const sel of sellersRes.data ?? []) {
+      if ((sel as any).id) activeSellers.set((sel as any).id as string, Boolean((sel as any).is_verified));
+    }
+
+    const catCounts = new Map<string, number>();
+    const subCounts = new Map<string, number>();
+    const sellerListingCounts = new Map<string, number>();
+
+    for (const row of [...(lCounts.data ?? []), ...(sCounts.data ?? [])]) {
+      const cid = (row as any).category_id as string | null;
+      const sid = (row as any).subcategory_id as string | null;
+      const selId = (row as any).seller_id as string | null;
+      if (cid) catCounts.set(cid, (catCounts.get(cid) ?? 0) + 1);
+      if (sid) subCounts.set(sid, (subCounts.get(sid) ?? 0) + 1);
+      if (selId && activeSellers.has(selId)) {
+        sellerListingCounts.set(selId, (sellerListingCounts.get(selId) ?? 0) + 1);
+      }
+    }
+
+    const catSlugById = new Map<string, string>();
+    const categories = (c.data ?? []).map((cat: any) => {
+      catSlugById.set(cat.id as string, cat.slug as string);
+      return {
+        id: cat.id as string,
+        name: cat.name as string,
+        slug: cat.slug as string,
+        niche_id: cat.niche_id as string,
+        image_media_id: (cat.image_media_id as string | null) ?? null,
+        image_path: (cat.media?.storage_path as string | null) ?? null,
+        active_count: catCounts.get(cat.id as string) ?? 0,
+      };
+    });
+
+    const subcategories = (s.data ?? []).map((sub: any) => ({
+      id: sub.id as string,
+      name: sub.name as string,
+      slug: sub.slug as string,
+      category_id: sub.category_id as string,
+      category_slug: catSlugById.get(sub.category_id as string) ?? "",
+      active_count: subCounts.get(sub.id as string) ?? 0,
     }));
-    return { niches: n.data ?? [], categories, subcategories: s.data ?? [] };
+
+    const showrooms = (storefrontsRes.data ?? [])
+      .filter((st: any) => st.slug && st.seller_id && (sellerListingCounts.get(st.seller_id as string) ?? 0) > 0)
+      .map((st: any) => ({
+        slug: st.slug as string,
+        display_name: (st.display_name as string) || (st.slug as string),
+        city: (st.city as string | null) ?? null,
+        state: (st.state as string | null) ?? null,
+        is_verified: activeSellers.get(st.seller_id as string) ?? false,
+        item_count: sellerListingCounts.get(st.seller_id as string) ?? 0,
+      }));
+
+    return { niches: n.data ?? [], categories, subcategories, showrooms };
   } catch (err) {
     console.error("getTaxonomyFn error:", err);
-    return { niches: [], categories: [], subcategories: [] };
+    return { niches: [], categories: [], subcategories: [], showrooms: [] };
   }
 });
 
@@ -815,7 +866,7 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
       } | null;
       const mode: "product" | "service" = nicheObj?.mode === "service" ? "service" : "product";
 
-      const [subsRes, siblingsRes] = await Promise.all([
+      const [subsRes, siblingsRes, pubListingsCounts, pubServicesCounts] = await Promise.all([
         sb
           .from("subcategories")
           .select("id,name,slug,category_id")
@@ -829,8 +880,19 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
           .eq("is_active", true)
           .neq("id", catRow.id)
           .order("sort_order")
-          .limit(12),
+          .limit(24),
+        sb.from("listings").select("category_id,subcategory_id").eq("status", "published"),
+        sb.from("services").select("category_id,subcategory_id").eq("status", "published"),
       ]);
+
+      const catItemCounts = new Map<string, number>();
+      const subItemCounts = new Map<string, number>();
+      for (const row of [...(pubListingsCounts.data ?? []), ...(pubServicesCounts.data ?? [])]) {
+        const cid = (row as any).category_id as string | null;
+        const sid = (row as any).subcategory_id as string | null;
+        if (cid) catItemCounts.set(cid, (catItemCounts.get(cid) ?? 0) + 1);
+        if (sid) subItemCounts.set(sid, (subItemCounts.get(sid) ?? 0) + 1);
+      }
 
       const subcategories = (subsRes.data ?? []).map((s: any) => ({
         id: s.id as string,
@@ -838,6 +900,7 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
         slug: s.slug as string,
         description: (s.description as string | null) ?? null,
         category_id: s.category_id as string,
+        active_count: subItemCounts.get(s.id as string) ?? 0,
       }));
 
       let activeSub: (typeof subcategories)[number] | null = null;
@@ -853,6 +916,7 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
         name: c.name as string,
         slug: c.slug as string,
         image_path: (c.media?.storage_path as string | null) ?? null,
+        active_count: catItemCounts.get(c.id as string) ?? 0,
       }));
 
       const page = Math.max(1, Math.floor(data.page ?? 1));

@@ -41,3 +41,5 @@ Nadiko Technology/
 *.sw?
 .vercel
 scratch/
+
+docs/gsc-exports/
