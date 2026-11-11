@@ -17,6 +17,7 @@ import { useSubscriptionState } from '@/lib/use-subscription-state';
 import { finalizeMediaUpload, signMediaUpload } from '@/lib/media.functions';
 import { PRODUCT_ENTITLEMENT_KEYS, SERVICE_ENTITLEMENT_KEYS } from '@/lib/admin';
 import { PlanIcon } from '@/components/PlanIcon';
+import { MetallicCardWrapper } from '@/components/MetallicPromotionRing';
 
 
 async function fetchAvailablePlans(mode: 'product' | 'service') {
@@ -441,6 +442,18 @@ function SubscriptionPage() {
             const candidateCapacity = planCapacity(plan, sellerMode);
             const candidateAmount = Number(plan.amount_monthly ?? 0);
             const refreshHours = planAutoRefreshHours(plan);
+
+            // Promotional pricing evaluation
+            const isPromo = Boolean(
+              plan.is_promo_active &&
+              plan.promo_amount_monthly != null &&
+              Number(plan.promo_amount_monthly) > 0 &&
+              Number(plan.promo_amount_monthly) < Number(plan.amount_monthly)
+            );
+            const payableAmount = isPromo ? Number(plan.promo_amount_monthly) : Number(plan.amount_monthly);
+            const normalAmount = Number(plan.amount_monthly);
+            const discountPct = isPromo && normalAmount > 0 ? Math.round(((normalAmount - payableAmount) / normalAmount) * 100) : 0;
+
             // A plan is upgradeable only when its configured capacity is strictly greater.
             // Missing capacity is treated as unconfigured, never as unlimited.
             const canUpgrade = !activeSub && !activePlan
@@ -454,14 +467,14 @@ function SubscriptionPage() {
             const isPurchaseBlocked = subscriptionLoading || isCurrent || isLowerOrSameTier || isFree || (!!processingSub && (processingSub.status === 'processing' || processingSub.status === 'awaiting_approval'));
 
             return (
-              <div
-                key={plan.id}
-                className={`relative flex flex-col justify-between rounded-2xl border p-6 transition-all ${
-                  isCurrent
-                    ? 'border-emerald-500 bg-emerald-500/5 ring-2 ring-emerald-500/20 pointer-events-none select-none'
-                    : 'border-border bg-card hover:shadow-md'
-                }`}
-              >
+              <MetallicCardWrapper key={plan.id} ringKey={plan.promo_ring_key} isPromoActive={isPromo} className="h-full">
+                <div
+                  className={`relative flex h-full flex-col justify-between rounded-2xl border p-6 transition-all ${
+                    isCurrent
+                      ? 'border-emerald-500 bg-emerald-500/5 ring-2 ring-emerald-500/20 pointer-events-none select-none'
+                      : 'border-border bg-card hover:shadow-md'
+                  }`}
+                >
                 {isCurrent && (
                   <span className="absolute -top-3 right-6 rounded-full border border-emerald-500 bg-background px-3 py-0.5 text-[10px] font-extrabold text-emerald-600 shadow">
                     ACTIVE
@@ -477,12 +490,35 @@ function SubscriptionPage() {
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground min-h-8">{plan.description}</p>
 
-                  <div className="mt-4 flex items-baseline gap-1">
-                    <span className="text-2xl font-black text-foreground">
-                      {isFree ? 'Free' : formatMoney(Number(plan.amount_monthly), plan.currency_code)}
-                    </span>
-                    {!isFree && <span className="text-xs text-muted-foreground">/ 30 days</span>}
-                  </div>
+                  {isFree ? (
+                    <div className="mt-4 flex items-baseline gap-1">
+                      <span className="text-2xl font-black text-foreground">Free</span>
+                    </div>
+                  ) : isPromo ? (
+                    <div className="mt-4 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs line-through text-muted-foreground font-semibold">
+                          {formatMoney(normalAmount, plan.currency_code)}
+                        </span>
+                        <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-black text-amber-500">
+                          {discountPct}% OFF
+                        </span>
+                      </div>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-black text-foreground">
+                          {formatMoney(payableAmount, plan.currency_code)}
+                        </span>
+                        <span className="text-xs text-muted-foreground">/ 30 days</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4 flex items-baseline gap-1">
+                      <span className="text-2xl font-black text-foreground">
+                        {formatMoney(normalAmount, plan.currency_code)}
+                      </span>
+                      <span className="text-xs text-muted-foreground">/ 30 days</span>
+                    </div>
+                  )}
 
                   {/* Dedicated Automatic Listing Refresh Section */}
                   <div className="mt-4 rounded-xl border border-primary/25 bg-primary/5 p-3">
@@ -557,6 +593,7 @@ function SubscriptionPage() {
                   )}
                 </div>
               </div>
+              </MetallicCardWrapper>
             );
           })}
         </div>
@@ -583,7 +620,7 @@ function SubscriptionPage() {
                   </span>
                   <h2 className="mt-1 font-display text-xl font-bold">Select Payment Method</h2>
                   <p className="text-xs text-muted-foreground">
-                    Choose your preferred payment method for {selectedPlan.name} ({formatMoney(Number(selectedPlan.amount_monthly), selectedPlan.currency_code)} for 30 days).
+                    Choose your preferred payment method for {selectedPlan.name} ({formatMoney(selectedPlan.is_promo_active && selectedPlan.promo_amount_monthly != null ? Number(selectedPlan.promo_amount_monthly) : Number(selectedPlan.amount_monthly), selectedPlan.currency_code)} for 30 days).
                   </p>
                 </div>
 

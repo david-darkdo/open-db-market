@@ -217,7 +217,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
     // Confirm plan and check target mode
     const { data: plan, error: pErr } = await (supabase as any)
       .from('plans')
-      .select('id, name, target_mode, amount_monthly, currency_code, is_active')
+      .select('id, name, target_mode, amount_monthly, promo_amount_monthly, is_promo_active, promo_ring_key, currency_code, is_active')
       .eq('id', input.planId)
       .maybeSingle();
 
@@ -465,4 +465,56 @@ export const adminDeleteBankAccountFn = createServerFn({ method: 'POST' })
     const { error } = await (supabase as any).from('receiving_bank_accounts').delete().eq('id', input.id);
     if (error) throw error;
     return { success: true };
+  });
+
+/**
+ * Command Center: Get configurable automatic payment approval settings.
+ */
+export const adminGetPaymentAutoApprovalConfigFn = createServerFn({ method: 'GET' })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const supabase = context.supabase;
+    const adminCheck = await (supabase as any).rpc('is_admin');
+    if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
+
+    const { data, error } = await (supabase as any).rpc('get_payment_auto_approval_config');
+    if (error) throw error;
+    return data;
+  });
+
+/**
+ * Command Center: Save configurable automatic payment approval settings.
+ */
+export const adminSavePaymentAutoApprovalConfigFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    z.object({
+      enabled: z.boolean(),
+      hours: z.number().min(0).max(168).default(0),
+      minutes: z.number().min(0).max(59).default(0),
+      seconds: z.number().min(0).max(59).default(0),
+    })
+  )
+  .handler(async ({ context, data: input }) => {
+    const supabase = context.supabase;
+    const adminCheck = await (supabase as any).rpc('is_admin');
+    if (!adminCheck.data) throw new Error('ADMIN_REQUIRED');
+
+    const totalSeconds = input.hours * 3600 + input.minutes * 60 + input.seconds;
+    if (totalSeconds <= 0) {
+      throw new Error('DURATION_MUST_BE_GREATER_THAN_ZERO: Please specify at least 1 second.');
+    }
+    if (totalSeconds > 604800) {
+      throw new Error('DURATION_TOO_LARGE: Maximum duration is 7 days (168 hours).');
+    }
+
+    const { data, error } = await (supabase as any).rpc('set_payment_auto_approval_config', {
+      p_enabled: input.enabled,
+      p_duration_seconds: totalSeconds,
+      p_hours: input.hours,
+      p_minutes: input.minutes,
+      p_seconds: input.seconds,
+    });
+    if (error) throw error;
+    return data;
   });

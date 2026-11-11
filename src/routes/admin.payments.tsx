@@ -5,7 +5,15 @@ import { CheckCircle2, Clock, ExternalLink, Filter, Search, ShieldAlert, XCircle
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AdminHeader } from '@/components/AdminUI';
-import { adminApproveSubmissionFn, adminGetPaymentSubmissionsFn, adminRejectSubmissionFn } from '@/lib/subscription.functions';
+import {
+  adminApproveSubmissionFn,
+  adminGetPaymentSubmissionsFn,
+  adminRejectSubmissionFn,
+  adminGetPaymentAutoApprovalConfigFn,
+  adminSavePaymentAutoApprovalConfigFn,
+} from '@/lib/subscription.functions';
+import { Label } from '@/components/ui/label';
+import { Settings, Sparkles, Zap, ShieldCheck } from 'lucide-react';
 import { formatMoney, publicMediaUrl } from '@/lib/format';
 import { pageHead } from '@/lib/seo';
 
@@ -13,6 +21,18 @@ export const Route = createFileRoute('/admin/payments')({
   head: () => pageHead('Payment Submissions', 'Review and reconcile seller subscription payments.', { noindex: true }),
   component: PaymentsPage,
 });
+
+function formatDurationLabel(totalSeconds: number): string {
+  if (totalSeconds < 60) return `${totalSeconds} ${totalSeconds === 1 ? 'second' : 'seconds'}`;
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const parts: string[] = [];
+  if (h > 0) parts.push(`${h} ${h === 1 ? 'hour' : 'hours'}`);
+  if (m > 0) parts.push(`${m} ${m === 1 ? 'minute' : 'minutes'}`);
+  if (s > 0) parts.push(`${s} ${s === 1 ? 'second' : 'seconds'}`);
+  return parts.join(', ');
+}
 
 function PaymentsPage() {
   const qc = useQueryClient();
@@ -22,6 +42,61 @@ function PaymentsPage() {
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // FEATURE C: Configurable Automatic Payment Approval
+  const { data: autoApprovalCfg } = useQuery({
+    queryKey: ['admin-payment-auto-approval-config'],
+    queryFn: () => adminGetPaymentAutoApprovalConfigFn(),
+  });
+
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoHours, setAutoHours] = useState(0);
+  const [autoMinutes, setAutoMinutes] = useState(1);
+  const [autoSeconds, setAutoSeconds] = useState(10);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [configMessage, setConfigMessage] = useState('');
+  const [configError, setConfigError] = useState('');
+
+  // Sync state when config loads
+  const [hasInitializedConfig, setHasInitializedConfig] = useState(false);
+  if (autoApprovalCfg && !hasInitializedConfig) {
+    setAutoEnabled(Boolean(autoApprovalCfg.enabled));
+    setAutoHours(Number(autoApprovalCfg.hours) || 0);
+    setAutoMinutes(Number(autoApprovalCfg.minutes) || 0);
+    setAutoSeconds(Number(autoApprovalCfg.seconds) || 0);
+    setHasInitializedConfig(true);
+  }
+
+  const calculatedTotalSeconds = (Number(autoHours) || 0) * 3600 + (Number(autoMinutes) || 0) * 60 + (Number(autoSeconds) || 0);
+
+  const handleSaveConfig = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setConfigMessage('');
+    setConfigError('');
+
+    if (calculatedTotalSeconds <= 0) {
+      setConfigError('Duration must be greater than 0 seconds.');
+      return;
+    }
+
+    setSavingConfig(true);
+    try {
+      await adminSavePaymentAutoApprovalConfigFn({
+        data: {
+          enabled: autoEnabled,
+          hours: Number(autoHours) || 0,
+          minutes: Number(autoMinutes) || 0,
+          seconds: Number(autoSeconds) || 0,
+        },
+      });
+      setConfigMessage(`Configuration saved successfully. Automatic Approval is ${autoEnabled ? 'ON' : 'OFF'} (${formatDurationLabel(calculatedTotalSeconds)}).`);
+      void qc.invalidateQueries({ queryKey: ['admin-payment-auto-approval-config'] });
+    } catch (err: any) {
+      setConfigError(err?.message ?? 'Failed to save configuration');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
 
   const { data: submissions = [], isLoading } = useQuery({
     queryKey: ['admin-payment-submissions', statusFilter, searchTerm],
@@ -64,8 +139,128 @@ function PaymentsPage() {
     <main>
       <AdminHeader
         title="Payment Submissions & Approvals"
-        description="Review seller manual bank transfer submissions, inspect receipt screenshots, and manually approve subscription activations."
+        description="Review seller manual bank transfer submissions, inspect receipt screenshots, and configure server-side automatic payment approval."
       />
+
+      {/* FEATURE C: Configurable Automatic Payment Approval Panel */}
+      <section aria-label="Automatic Payment Approval Configuration" className="mb-6 rounded-2xl border-2 border-primary/25 bg-card p-5 shadow-sm">
+        <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Zap className="size-5" />
+            </span>
+            <div>
+              <h2 className="font-display text-base font-bold">Automatic Payment Approval</h2>
+              <p className="text-xs text-muted-foreground">
+                Configurable server-side automatic subscription approval. Operates 24/7 in the background without requiring user browsers.
+              </p>
+            </div>
+          </div>
+
+          {/* Current Saved State Badge */}
+          {autoApprovalCfg && (
+            <div className="flex items-center gap-2 rounded-xl border bg-secondary/50 px-3 py-2 text-xs">
+              <span className={`size-2.5 rounded-full ${autoApprovalCfg.enabled ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground'}`} />
+              <div>
+                <p className="font-bold text-foreground">
+                  Status:{' '}
+                  <span className={autoApprovalCfg.enabled ? 'text-emerald-600' : 'text-muted-foreground'}>
+                    {autoApprovalCfg.enabled ? 'ON (Active)' : 'OFF (Manual Only)'}
+                  </span>
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Configured Duration: <strong>{formatDurationLabel(autoApprovalCfg.duration_seconds ?? 70)}</strong>
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={handleSaveConfig} className="mt-4 space-y-4">
+          <div className="grid gap-4 sm:grid-cols-4 items-end">
+            {/* Toggle ON/OFF */}
+            <div>
+              <Label className="text-xs font-bold">Automatic Approval Toggle</Label>
+              <div className="mt-1.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAutoEnabled(!autoEnabled)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    autoEnabled ? 'bg-emerald-500' : 'bg-muted'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block size-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      autoEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+                <span className={`text-xs font-extrabold uppercase ${autoEnabled ? 'text-emerald-600' : 'text-muted-foreground'}`}>
+                  {autoEnabled ? 'ON' : 'OFF'}
+                </span>
+              </div>
+            </div>
+
+            {/* Hours */}
+            <div>
+              <Label htmlFor="auto-hours" className="text-xs font-medium">Hours</Label>
+              <Input
+                id="auto-hours"
+                type="number"
+                min={0}
+                max={168}
+                value={autoHours}
+                onChange={e => setAutoHours(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                className="mt-1 text-xs"
+              />
+            </div>
+
+            {/* Minutes */}
+            <div>
+              <Label htmlFor="auto-mins" className="text-xs font-medium">Minutes</Label>
+              <Input
+                id="auto-mins"
+                type="number"
+                min={0}
+                max={59}
+                value={autoMinutes}
+                onChange={e => setAutoMinutes(Math.max(0, Math.min(59, parseInt(e.target.value, 10) || 0)))}
+                className="mt-1 text-xs"
+              />
+            </div>
+
+            {/* Seconds */}
+            <div>
+              <Label htmlFor="auto-secs" className="text-xs font-medium">Seconds</Label>
+              <Input
+                id="auto-secs"
+                type="number"
+                min={0}
+                max={59}
+                value={autoSeconds}
+                onChange={e => setAutoSeconds(Math.max(0, Math.min(59, parseInt(e.target.value, 10) || 0)))}
+                className="mt-1 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t pt-3">
+            <div className="text-xs text-muted-foreground">
+              Total Duration:{' '}
+              <strong className="text-foreground">
+                {calculatedTotalSeconds} seconds ({formatDurationLabel(calculatedTotalSeconds)})
+              </strong>
+            </div>
+
+            <Button type="submit" disabled={savingConfig} size="sm" className="font-bold text-xs sm:w-auto">
+              {savingConfig ? 'Saving Configuration…' : 'Save Configuration'}
+            </Button>
+          </div>
+
+          {configError && <p role="alert" className="text-xs font-semibold text-destructive">{configError}</p>}
+          {configMessage && <p role="status" className="text-xs font-semibold text-emerald-600">{configMessage}</p>}
+        </form>
+      </section>
 
       {/* Filter and Search Bar */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -159,6 +354,11 @@ function PaymentsPage() {
                     >
                       {sub.status === 'awaiting_approval' ? 'Awaiting Approval' : sub.status}
                     </span>
+                    {sub.status === 'active' && sub.approval_source === 'automatic' && (
+                      <span className="rounded bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-bold text-purple-600 border border-purple-500/20">
+                        ⚡ Auto-Approved
+                      </span>
+                    )}
                     <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">
                       {sub.sellers?.mode ?? 'Seller'}
                     </span>
@@ -193,7 +393,11 @@ function PaymentsPage() {
 
                   {isProcessing && (
                     <p className="text-xs text-blue-500 font-medium">
-                      ⏱ Processing period: {autoDueIn > 0 ? `${autoDueIn}s remaining` : 'Completing processing period…'}
+                      {sub.approval_source === 'automatic' ? (
+                        <>⏱ Auto-approval in: <strong>{autoDueIn > 0 ? `${autoDueIn}s remaining` : 'Activating now…'}</strong> (Configured: {sub.auto_approval_duration_seconds ?? 70}s)</>
+                      ) : (
+                        <>⏱ Manual approval: {autoDueIn > 0 ? `${autoDueIn}s countdown` : 'Ready for admin review'}</>
+                      )}
                     </p>
                   )}
 

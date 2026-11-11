@@ -153,3 +153,48 @@
   background-clip: text;
   color: transparent;
 }
+
+
+/* ==========================================================================
+   METALLIC PROMOTIONAL RINGS (Physical Luxury Frame Aesthetics)
+   ========================================================================== */
+
+.metallic-ring-classic-gold {
+  background: linear-gradient(135deg, #d4af37 0%, #fff2a3 25%, #aa771c 50%, #fcf6ba 75%, #8a5a00 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45) inset, 0 4px 20px -2px rgba(212, 175, 55, 0.4), 0 0 10px rgba(212, 175, 55, 0.2);
+}
+
+.metallic-ring-brushed-gold {
+  background: linear-gradient(90deg, #c59b27 0%, #ffd768 20%, #b8860b 40%, #edd182 60%, #996515 80%, #ffd768 100%);
+  box-shadow: 0 0 0 1px rgba(255, 248, 220, 0.35) inset, 0 4px 18px -2px rgba(184, 134, 11, 0.35);
+}
+
+.metallic-ring-champagne-gold {
+  background: linear-gradient(135deg, #e6d5b8 0%, #fff8eb 30%, #bda477 60%, #fcedd0 80%, #998357 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5) inset, 0 4px 20px -2px rgba(189, 164, 119, 0.35);
+}
+
+.metallic-ring-rose-gold {
+  background: linear-gradient(135deg, #b76e79 0%, #ffd9e0 25%, #9e535f 50%, #f7c5bd 75%, #80333f 100%);
+  box-shadow: 0 0 0 1px rgba(255, 230, 235, 0.45) inset, 0 4px 20px -2px rgba(183, 110, 121, 0.4);
+}
+
+.metallic-ring-platinum {
+  background: linear-gradient(135deg, #c0c0c0 0%, #ffffff 25%, #8a8a8a 50%, #f5f5f5 75%, #666666 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6) inset, 0 4px 20px -2px rgba(160, 165, 180, 0.35);
+}
+
+.metallic-ring-gold-dark {
+  background: linear-gradient(135deg, #18181b 0%, #d4af37 30%, #09090b 50%, #fcf6ba 70%, #18181b 100%);
+  box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.55) inset, 0 4px 24px -2px rgba(212, 175, 55, 0.35), 0 0 12px rgba(0, 0, 0, 0.85);
+}
+
+.metallic-ring-double-gold {
+  background: linear-gradient(135deg, #bf953f 0%, #fcf6ba 30%, #aa771c 60%, #ffd700 85%, #8a5a00 100%);
+  box-shadow: 0 0 0 2px rgba(255, 248, 220, 0.85) inset, 0 0 0 4px rgba(170, 119, 28, 0.65) inset, 0 4px 22px -2px rgba(218, 165, 32, 0.45);
+}
+
+.metallic-ring-engraved-gold {
+  background: linear-gradient(135deg, #85581a 0%, #ffd97d 25%, #68420e 45%, #fff2a3 70%, #52340b 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45) inset, 0 -2px 4px rgba(255, 255, 255, 0.45) inset, 0 6px 24px -2px rgba(133, 88, 26, 0.45);
+}

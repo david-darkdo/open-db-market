@@ -13,6 +13,13 @@ import { formatMoney } from '@/lib/format';
 import { slugify } from '@/lib/seller';
 import { pageHead } from '@/lib/seo';
 import { PRODUCT_PLAN_ICONS, SERVICE_PLAN_ICONS, PlanIcon } from '@/components/PlanIcon';
+import {
+  PROMOTIONAL_RING_STYLES,
+  RingPreviewCard,
+  MetallicCardWrapper,
+  getRingStyle,
+} from '@/components/MetallicPromotionRing';
+import { Sparkles } from 'lucide-react';
 
 export const Route = createFileRoute('/admin/plans')({
   head: () => pageHead('Subscription plans', 'Create plans and their enforced limits.', { noindex: true }),
@@ -27,6 +34,9 @@ type Draft = {
   name: string;
   description: string;
   amount: string;
+  promoAmount: string;
+  isPromoActive: boolean;
+  promoRingKey: string;
   currency: string;
   targetMode: TargetMode;
   countryCode: string;
@@ -43,6 +53,9 @@ const createEmptyDraft = (mode: TargetMode): Draft => ({
   name: '',
   description: '',
   amount: '0',
+  promoAmount: '',
+  isPromoActive: false,
+  promoRingKey: '',
   currency: 'NGN',
   targetMode: mode,
   countryCode: '',
@@ -108,6 +121,9 @@ function PlansPage() {
       name: p.name,
       description: p.description ?? '',
       amount: String(p.amount_monthly ?? 0),
+      promoAmount: p.promo_amount_monthly != null ? String(p.promo_amount_monthly) : '',
+      isPromoActive: !!p.is_promo_active,
+      promoRingKey: p.promo_ring_key ?? '',
       currency: p.currency_code ?? 'NGN',
       targetMode: (p.target_mode as TargetMode) || 'product',
       countryCode: p.country_code ?? '',
@@ -126,11 +142,35 @@ function PlansPage() {
     setErr('');
     setMsg('');
     try {
+      const normalNum = Number(d.amount);
+      if (isNaN(normalNum) || normalNum < 0) {
+        setErr('Monthly price must be a valid non-negative number.');
+        setBusy(false);
+        return;
+      }
+
+      if (d.isPromoActive) {
+        const promoNum = Number(d.promoAmount);
+        if (!d.promoAmount || isNaN(promoNum) || promoNum < 0) {
+          setErr('An active promotion requires a valid non-negative promotional price.');
+          setBusy(false);
+          return;
+        }
+        if (promoNum >= normalNum) {
+          setErr(`Promotional price (${formatMoney(promoNum, d.currency)}) must be strictly lower than normal price (${formatMoney(normalNum, d.currency)}).`);
+          setBusy(false);
+          return;
+        }
+      }
+
       const row = {
         code: d.code || slugify(d.name).replace(/-/g, '_'),
         name: d.name,
         description: d.description || null,
-        amount_monthly: Number(d.amount),
+        amount_monthly: normalNum,
+        promo_amount_monthly: d.promoAmount !== '' ? Number(d.promoAmount) : null,
+        is_promo_active: d.isPromoActive,
+        promo_ring_key: d.promoRingKey || null,
         currency_code: d.currency,
         target_mode: d.targetMode,
         country_code: d.countryCode || null,
@@ -268,9 +308,30 @@ function PlansPage() {
                   </span>
                 </div>
               </div>
-              <p className="mt-1 text-sm font-semibold text-primary">
-                {formatMoney(p.amount_monthly ?? 0, p.currency_code)} / month
-              </p>
+              {p.is_promo_active && p.promo_amount_monthly != null ? (
+                <div className="mt-1 space-y-0.5">
+                  <div className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="text-xs line-through text-muted-foreground">
+                      {formatMoney(p.amount_monthly ?? 0, p.currency_code)}
+                    </span>
+                    <span className="text-sm font-extrabold text-amber-500">
+                      {formatMoney(p.promo_amount_monthly, p.currency_code)} / month
+                    </span>
+                    <span className="rounded-full bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.2 text-[10px] font-black text-amber-500">
+                      {Math.max(1, Math.round(((p.amount_monthly - p.promo_amount_monthly) / p.amount_monthly) * 100))}% OFF
+                    </span>
+                  </div>
+                  {p.promo_ring_key && (
+                    <span className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-bold text-foreground">
+                      ✨ {p.promo_ring_key.replace(/_/g, ' ')}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-1 text-sm font-semibold text-primary">
+                  {formatMoney(p.amount_monthly ?? 0, p.currency_code)} / month
+                </p>
+              )}
               {refreshEnt && (
                 <p className="mt-1 inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
                   <RefreshCw className="size-3" /> Automatic Listing Refresh: Every {refreshEnt.int_value} hours
@@ -386,7 +447,7 @@ function PlansPage() {
               </div>
 
               <div className="sm:col-span-2">
-                <Label htmlFor="plan-amount">Monthly Price</Label>
+                <Label htmlFor="plan-amount">Normal Monthly Price</Label>
                 <Input
                   id="plan-amount"
                   type="number"
@@ -395,6 +456,116 @@ function PlansPage() {
                   value={d.amount}
                   onChange={e => setD({ ...d, amount: e.target.value })}
                 />
+              </div>
+
+              {/* FEATURE A & B: Promotional Subscription Pricing & Selectable Metallic Ring */}
+              <div className="sm:col-span-2 rounded-xl border-2 border-amber-500/30 bg-amber-500/5 p-4 space-y-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-amber-500/20 pb-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                      <Sparkles className="size-4 text-amber-500" />
+                      Promotional Pricing & Metallic Ring
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Configure a discounted subscription price and an optional luxury metallic promotional ring.
+                    </p>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={d.isPromoActive}
+                      onChange={e => setD({ ...d, isPromoActive: e.target.checked })}
+                      className="size-4 rounded border-amber-500 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span className={d.isPromoActive ? 'text-amber-500 font-extrabold uppercase' : 'text-muted-foreground'}>
+                      {d.isPromoActive ? 'Promotion Active (ON)' : 'Promotion Disabled (OFF)'}
+                    </span>
+                  </label>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="plan-promo-amount" className="text-xs font-bold">
+                      Promotional Monthly Price
+                    </Label>
+                    <Input
+                      id="plan-promo-amount"
+                      type="number"
+                      min={0}
+                      step="any"
+                      placeholder="e.g. 24225"
+                      value={d.promoAmount}
+                      onChange={e => setD({ ...d, promoAmount: e.target.value })}
+                    />
+                  </div>
+                  <div className="flex flex-col justify-end">
+                    <div className="rounded-lg border bg-card p-2.5 flex items-center justify-between">
+                      <div>
+                        <p className="text-[10px] uppercase font-bold text-muted-foreground">Calculated Discount</p>
+                        <p className="text-xs text-muted-foreground">
+                          {(() => {
+                            const n = Number(d.amount) || 0;
+                            const p = Number(d.promoAmount) || 0;
+                            if (n <= 0 || p <= 0) return 'Enter promo price';
+                            if (p >= n) return 'Must be lower than normal';
+                            const pct = Math.round(((n - p) / n) * 100);
+                            return `${formatMoney(n, d.currency)} → ${formatMoney(p, d.currency)}`;
+                          })()}
+                        </p>
+                      </div>
+                      {(() => {
+                        const n = Number(d.amount) || 0;
+                        const p = Number(d.promoAmount) || 0;
+                        if (n > 0 && p > 0 && p < n) {
+                          const pct = Math.round(((n - p) / n) * 100);
+                          return (
+                            <span className="rounded-full bg-amber-500 px-2.5 py-1 text-xs font-black text-black shadow-sm animate-pulse">
+                              {pct}% OFF
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Ring Selection Gallery */}
+                <div className="border-t border-amber-500/20 pt-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <div>
+                      <Label className="text-xs font-bold">Promotional Ring Style (Optional)</Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Select a physical metallic frame to wrap around this plan's card when promotion is active.
+                      </p>
+                    </div>
+                    {d.promoRingKey && (
+                      <button
+                        type="button"
+                        onClick={() => setD({ ...d, promoRingKey: '' })}
+                        className="text-[11px] font-semibold text-destructive hover:underline"
+                      >
+                        Remove Ring
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <RingPreviewCard
+                      ring={null}
+                      isSelected={!d.promoRingKey}
+                      onClick={() => setD({ ...d, promoRingKey: '' })}
+                    />
+                    {PROMOTIONAL_RING_STYLES.map(ring => (
+                      <RingPreviewCard
+                        key={ring.key}
+                        ring={ring}
+                        isSelected={d.promoRingKey === ring.key}
+                        onClick={() => setD({ ...d, promoRingKey: ring.key })}
+                      />
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -476,24 +647,45 @@ function PlansPage() {
           </form>
 
           {/* Preview Box */}
-          <aside aria-label="Plan preview" className="h-fit rounded-xl border-2 border-primary bg-card p-5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase text-muted-foreground">Preview Card</p>
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                  d.targetMode === 'service'
-                    ? 'bg-blue-500/10 text-blue-500 border border-blue-500/20'
-                    : 'bg-orange-500/10 text-orange-500 border border-orange-500/20'
-                }`}
-              >
-                {d.targetMode}
-              </span>
-            </div>
-            <div className="mt-3 flex items-center gap-3"><span className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary"><PlanIcon iconKey={d.iconKey} className="size-6" /></span><h3 className="font-display text-xl font-extrabold">{d.name || 'Plan name'}</h3></div>
-            <p className="text-xl font-bold text-primary">
-              {formatMoney(Number(d.amount) || 0, d.currency)}{' '}
-              <span className="text-xs font-normal text-muted-foreground">/ month</span>
-            </p>
+          <MetallicCardWrapper ringKey={d.promoRingKey} isPromoActive={d.isPromoActive} className="h-fit">
+            <aside aria-label="Plan preview" className="rounded-xl border-2 border-primary bg-card p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase text-muted-foreground">Preview Card</p>
+                <div className="flex items-center gap-1.5">
+                  {d.isPromoActive && Number(d.promoAmount) > 0 && Number(d.amount) > Number(d.promoAmount) && (
+                    <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-black">
+                      {Math.round(((Number(d.amount) - Number(d.promoAmount)) / Number(d.amount)) * 100)}% OFF
+                    </span>
+                  )}
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      d.targetMode === 'service'
+                        ? 'bg-blue-500/10 text-blue-500 border border-blue-500/20'
+                        : 'bg-orange-500/10 text-orange-500 border border-orange-500/20'
+                    }`}
+                  >
+                    {d.targetMode}
+                  </span>
+                </div>
+              </div>
+              <div className="mt-3 flex items-center gap-3"><span className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary"><PlanIcon iconKey={d.iconKey} className="size-6" /></span><h3 className="font-display text-xl font-extrabold">{d.name || 'Plan name'}</h3></div>
+              
+              {d.isPromoActive && Number(d.promoAmount) > 0 ? (
+                <div className="mt-1 space-y-0.5">
+                  <p className="text-xs line-through text-muted-foreground font-semibold">
+                    {formatMoney(Number(d.amount) || 0, d.currency)}
+                  </p>
+                  <p className="text-2xl font-black text-amber-500">
+                    {formatMoney(Number(d.promoAmount) || 0, d.currency)}{' '}
+                    <span className="text-xs font-normal text-muted-foreground">/ month</span>
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xl font-bold text-primary">
+                  {formatMoney(Number(d.amount) || 0, d.currency)}{' '}
+                  <span className="text-xs font-normal text-muted-foreground">/ month</span>
+                </p>
+              )}
             <p className="mt-1 text-xs text-muted-foreground">
               {d.countryCode ? `For sellers in: ${d.countryCode}` : 'Available Globally'}
             </p>
@@ -530,7 +722,8 @@ function PlansPage() {
                   </li>
                 ))}
             </ul>
-          </aside>
+            </aside>
+          </MetallicCardWrapper>
         </div>
       )}
     </main>
