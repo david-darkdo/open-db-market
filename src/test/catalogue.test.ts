@@ -57,4 +57,27 @@ describe('catalogue relationships', () => {
   it('rejects out of range numeric values', () => { expect(attributeError(attr, '121')).toBe('Value is outside the permitted range.'); expect(attributeError(attr, '120')).toBeNull(); });
   it('rejects arbitrary select options', () => { expect(attributeError({ ...attr, data_type: 'select', options: ['White', 'Black'] }, 'Green')).toBe('Choose a listed option.'); });
   it('allows incomplete drafts without bypassing typed validation', () => { expect(attributeError(attr, '')).toBeNull(); expect(attributeError(attr, 'not a number')).not.toBeNull(); });
+  it('strictly caps applicable attributes to at most 6 per the Six-Specification Rule', () => {
+    const eightFamilySpecs = Array.from({ length: 8 }, (_, i) => ({
+      ...attr,
+      id: `family-attr-${i + 1}`,
+      family_id: 'fam-1',
+      sort_order: i + 1,
+    }));
+    const resolved = applicableAttributes(eightFamilySpecs, 'tiles', 'floor', 'fam-1');
+    expect(resolved).toHaveLength(6);
+    expect(resolved.map(a => a.id)).toEqual(['family-attr-1', 'family-attr-2', 'family-attr-3', 'family-attr-4', 'family-attr-5', 'family-attr-6']);
+
+    const eightCategorySpecs = Array.from({ length: 8 }, (_, i) => ({
+      ...attr,
+      id: `cat-attr-${i + 1}`,
+      category_id: 'tiles',
+      subcategory_id: null,
+      family_id: null,
+      sort_order: i + 1,
+    }));
+    const resolvedCat = applicableAttributes(eightCategorySpecs, 'tiles', 'floor', '');
+    expect(resolvedCat).toHaveLength(6);
+    expect(resolvedCat.map(a => a.id)).toEqual(['cat-attr-1', 'cat-attr-2', 'cat-attr-3', 'cat-attr-4', 'cat-attr-5', 'cat-attr-6']);
+  });
 });

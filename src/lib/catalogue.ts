@@ -62,12 +62,12 @@ export function applicableAttributes<T extends CatalogueAttribute>(rows: T[], ca
   if (family) {
     const specific = active.filter(a => a.family_id === family && (!category || !a.category_id || a.category_id === category));
     if (specific.length > 0) {
-      return sortCatalogueAttributes(specific);
+      return sortCatalogueAttributes(specific).slice(0, 6);
     }
   }
   return sortCatalogueAttributes(
     active.filter(a => !a.family_id && a.category_id === category && (!a.subcategory_id || a.subcategory_id === subcategory)),
-  );
+  ).slice(0, 6);
 }
 export function validFamily(f: { category_id: string; subcategory_id: string | null; is_active: boolean }, category: string, subcategory: string) {
   return f.is_active && f.category_id === category && (!f.subcategory_id || f.subcategory_id === subcategory);

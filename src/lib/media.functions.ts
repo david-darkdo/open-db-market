@@ -68,6 +68,7 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
       }
 
       const entitlement = await (context.supabase as any).rpc('seller_entitlement', {
+        _seller: sellerId,
         _seller_id: sellerId,
         _key: 'max_videos_per_listing',
       });
@@ -90,6 +91,35 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
           ok: false as const,
           code: 'invalid' as const,
           message: `Your plan allows a maximum of ${maxAllowed} video(s) per product.`,
+        };
+      }
+    }
+    if (data.target.kind === 'service' && resourceType === 'video') {
+      const entitlement = await (context.supabase as any).rpc('seller_entitlement', {
+        _seller: sellerId,
+        _seller_id: sellerId,
+        _key: 'max_service_videos',
+      });
+      const maxAllowed = entitlement.data != null ? Number(entitlement.data) : 0;
+      if (maxAllowed <= 0) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: 'Your current plan does not include service video uploads. Upgrade your plan to add videos.',
+        };
+      }
+
+      const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+      const existingVideos = await supabaseAdmin
+        .from('service_media')
+        .select('id, media_assets!inner(resource_type)')
+        .eq('service_id', data.target.id)
+        .eq('media_assets.resource_type', 'video');
+      if ((existingVideos.data?.length ?? 0) >= maxAllowed) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: `Your plan allows a maximum of ${maxAllowed} video(s) per service.`,
         };
       }
     }
@@ -145,6 +175,60 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
           ok: false as const,
           code: 'invalid' as const,
           message: 'A valid product image must be uploaded before adding a video. The first product asset must be an image.',
+        };
+      }
+
+      const entitlement = await (context.supabase as any).rpc('seller_entitlement', {
+        _seller: sellerId,
+        _seller_id: sellerId,
+        _key: 'max_videos_per_listing',
+      });
+      const maxAllowed = entitlement.data != null ? Number(entitlement.data) : 0;
+      if (maxAllowed <= 0) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: 'Your current plan does not include product video uploads. Upgrade your plan to add videos.',
+        };
+      }
+      const existingVideos = await sbAdmin
+        .from('listing_media')
+        .select('id, media_assets!inner(resource_type)')
+        .eq('listing_id', data.target.id)
+        .eq('media_assets.resource_type', 'video');
+      if ((existingVideos.data?.length ?? 0) >= maxAllowed) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: `Your plan allows a maximum of ${maxAllowed} video(s) per product.`,
+        };
+      }
+    }
+    if (data.target.kind === 'service' && expected === 'video') {
+      const entitlement = await (context.supabase as any).rpc('seller_entitlement', {
+        _seller: sellerId,
+        _seller_id: sellerId,
+        _key: 'max_service_videos',
+      });
+      const maxAllowed = entitlement.data != null ? Number(entitlement.data) : 0;
+      if (maxAllowed <= 0) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: 'Your current plan does not include service video uploads. Upgrade your plan to add videos.',
+        };
+      }
+      const { supabaseAdmin: sbAdmin } = await import('@/integrations/supabase/client.server');
+      const existingVideos = await sbAdmin
+        .from('service_media')
+        .select('id, media_assets!inner(resource_type)')
+        .eq('service_id', data.target.id)
+        .eq('media_assets.resource_type', 'video');
+      if ((existingVideos.data?.length ?? 0) >= maxAllowed) {
+        return {
+          ok: false as const,
+          code: 'invalid' as const,
+          message: `Your plan allows a maximum of ${maxAllowed} video(s) per service.`,
         };
       }
     }
