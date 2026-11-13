@@ -199,6 +199,7 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
       accountId: z.string().uuid().optional().nullable(),
       proofMediaId: z.string().uuid().optional().nullable(),
       delayMinutes: z.number().min(0.5).max(60).default(2),
+      coinReservationId: z.string().uuid().optional().nullable(),
     })
   )
   .handler(async ({ context, data: input }) => {
@@ -272,6 +273,27 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
     if (pendingError) throw pendingError;
     if (pendingSubmissions?.length) throw new Error('SUBMISSION_ALREADY_PROCESSING: Your current plan submission is still being processed or awaiting approval.');
 
+    let submissionAmount = plan.is_promo_active && plan.promo_amount_monthly != null
+      ? Number(plan.promo_amount_monthly)
+      : Number(plan.amount_monthly);
+
+    // If partial coin payment with active reservation, verify and set remaining cash amount
+    if (input.coinReservationId) {
+      const { data: resData, error: resErr } = await (supabase as any)
+        .from('subscription_coin_reservations')
+        .select('*')
+        .eq('id', input.coinReservationId)
+        .eq('seller_id', seller.id)
+        .eq('plan_id', plan.id)
+        .eq('status', 'reserved')
+        .maybeSingle();
+
+      if (resErr || !resData) {
+        throw new Error('INVALID_COIN_RESERVATION: Active coin reservation not found or expired.');
+      }
+      submissionAmount = Number(resData.remaining_cash_amount);
+    }
+
     const ref = `OM-SUB-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
     const autoActivateAt = new Date(Date.now() + input.delayMinutes * 60 * 1000).toISOString();
 
@@ -282,7 +304,8 @@ export const createPaymentSubmissionFn = createServerFn({ method: 'POST' })
         plan_id: plan.id,
         account_id: input.accountId ?? null,
         proof_media_id: input.proofMediaId ?? null,
-        amount: plan.amount_monthly,
+        coin_reservation_id: input.coinReservationId ?? null,
+        amount: submissionAmount,
         currency_code: plan.currency_code,
         reference: ref,
         status: 'processing',

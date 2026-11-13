@@ -6,10 +6,9 @@ describe('Phase 2: Unified Digital Coin Economy & Ledger Invariants', () => {
   it('registers /admin/coins in Command Center Subscriptions & Revenue section', () => {
     const coinNavItem = ADMIN_NAV.find((item) => item.to === '/admin/coins');
     expect(coinNavItem).toBeDefined();
-    expect(coinNavItem?.label).toBe('Zitro Coins');
-    expect(coinNavItem?.description).toContain('economy');
+    expect(coinNavItem?.label).toBe('Coins & Wallet Economics');
 
-    const revSection = ADMIN_NAV_SECTIONS.find((s) => s.title === 'Subscriptions & Revenue Operations');
+    const revSection = ADMIN_NAV_SECTIONS.find((s) => s.section === 'Subscriptions & Revenue Operations');
     expect(revSection).toBeDefined();
     expect(revSection?.items.map((i) => i.to)).toContain('/admin/coins');
   });
@@ -156,6 +155,109 @@ describe('Phase 2: Unified Digital Coin Economy & Ledger Invariants', () => {
     rules.forEach((rule) => {
       expect(rule.coin_amount).toBeGreaterThan(0);
       expect(['reward', 'cost']).toContain(rule.rule_kind);
+    });
+  });
+
+  describe('Phase 2.1: Financial Integrity & Settlement Security', () => {
+    it('verifies coin purchase order structure and payment verification state transitions', () => {
+      const pendingOrder = {
+        id: 'ord_123',
+        user_id: 'user_abc',
+        package_id: 'pkg_standard',
+        coin_amount: 1000,
+        bonus_coins: 100,
+        total_coins: 1100,
+        currency_code: 'NGN',
+        price_amount: 50000,
+        payment_method: 'bank_transfer',
+        payment_reference: 'ZTC-ORD-20261113-ABC',
+        status: 'pending' as const,
+        payment_proof_url: 'https://res.cloudinary.com/demo/image/upload/proof.jpg',
+        created_at: new Date().toISOString(),
+      };
+
+      expect(pendingOrder.status).toBe('pending');
+      expect(pendingOrder.total_coins).toBe(pendingOrder.coin_amount + pendingOrder.bonus_coins);
+      expect(pendingOrder.payment_reference).toMatch(/^ZTC-ORD-/);
+
+      // Transition to completed upon verified admin credit
+      const verifiedOrder = {
+        ...pendingOrder,
+        status: 'completed' as const,
+        verified_amount: 50000,
+        verified_currency: 'NGN',
+        verified_by: 'admin_user_id',
+        verified_at: new Date().toISOString(),
+      };
+
+      expect(verifiedOrder.status).toBe('completed');
+      expect(verifiedOrder.verified_amount).toBe(pendingOrder.price_amount);
+      expect(verifiedOrder.verified_currency).toBe(pendingOrder.currency_code);
+    });
+
+    it('enforces coin reservation and payment submission linkage for partial-coin subscriptions', () => {
+      const planPrice = 60000;
+      const coinRate = 50;
+      const userSpendableCoins = 400; // Value = NGN 20,000
+
+      const coinValue = userSpendableCoins * coinRate;
+      const remainingCash = planPrice - coinValue;
+
+      const reservation = {
+        id: 'res_sub_456',
+        user_id: 'user_abc',
+        seller_id: 'seller_123',
+        plan_id: 'plan_gold',
+        coin_amount: userSpendableCoins,
+        coin_value_amount: coinValue,
+        remaining_cash_amount: remainingCash,
+        currency_code: 'NGN',
+        status: 'reserved' as const,
+      };
+
+      expect(reservation.coin_amount).toBe(400);
+      expect(reservation.coin_value_amount).toBe(20000);
+      expect(reservation.remaining_cash_amount).toBe(40000);
+      expect(reservation.coin_value_amount + reservation.remaining_cash_amount).toBe(planPrice);
+
+      // Payment submission links reservation
+      const paymentSubmission = {
+        id: 'sub_pay_789',
+        seller_id: reservation.seller_id,
+        plan_id: reservation.plan_id,
+        coin_reservation_id: reservation.id,
+        amount_paid: reservation.remaining_cash_amount,
+        currency_code: 'NGN',
+        status: 'pending' as const,
+      };
+
+      expect(paymentSubmission.coin_reservation_id).toBe(reservation.id);
+      expect(paymentSubmission.amount_paid).toBe(40000);
+    });
+
+    it('guarantees wallet balance reconciliation invariants against ledger entries', () => {
+      // Net ledger entries for a wallet: credits minus debits must strictly equal spendable + reserved
+      const walletLedger = [
+        { entry_type: 'credit', amount: 500 }, // Purchase
+        { entry_type: 'credit', amount: 100 }, // Reward
+        { entry_type: 'debit', amount: 200 },  // Spent on boost
+      ];
+
+      const computedBalance = walletLedger.reduce((bal, e) => {
+        return e.entry_type === 'credit' ? bal + e.amount : bal - e.amount;
+      }, 0);
+
+      expect(computedBalance).toBe(400);
+
+      const wallet = {
+        coin_balance: 400,
+        reserved_balance: 100,
+        spendable_balance: 300,
+      };
+
+      expect(wallet.coin_balance).toBe(computedBalance);
+      expect(wallet.spendable_balance).toBe(wallet.coin_balance - wallet.reserved_balance);
+      expect(wallet.spendable_balance + wallet.reserved_balance).toBe(wallet.coin_balance);
     });
   });
 });

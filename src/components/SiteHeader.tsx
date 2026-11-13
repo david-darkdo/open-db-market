@@ -67,21 +67,11 @@ export function SiteHeader() {
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
           <Link to="/" search={{ category: '' }} aria-label="Zitro Market home" className="flex min-w-0 items-center gap-2 font-display text-lg font-extrabold tracking-wide">
             <img src="/logo.png" alt="Zitro Market logo" width={34} height={34} className="size-8 shrink-0 object-contain" />
-            <span className="flex min-w-0 flex-col leading-none">
-              <span>ZITRO<span className="text-primary"> MARKET</span></span>
+            <span className="truncate whitespace-nowrap leading-none">
+              ZITRO <span className="text-primary">MARKET</span>
             </span>
           </Link>
-          <div className="flex items-center gap-1.5">
-            {user && (
-              <Link
-                to="/wallet"
-                aria-label="Zitro Coins Wallet"
-                className="flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-500 transition-colors hover:bg-amber-500/20 hover:border-amber-500/70"
-              >
-                <Coins className="size-3.5 text-amber-500" />
-                <span>{walletSummary ? walletSummary.spendable_balance.toLocaleString() : '0'}</span>
-              </Link>
-            )}
+          <div className="flex items-center gap-1">
             <button type="button" aria-label="Notifications" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
               <Bell className="size-5" />
             </button>
@@ -96,9 +86,9 @@ export function SiteHeader() {
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/70" onClick={close} />
           <div className="absolute right-0 top-0 flex h-full w-72 flex-col gap-1 border-l border-ink-border bg-ink p-5 text-ink-foreground">
             <div className="mb-4 grid min-h-12 grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <span className="flex min-w-0 items-center gap-1 font-display text-sm font-extrabold justify-self-start">
+              <span className="flex min-w-0 items-center gap-1.5 font-display text-sm font-extrabold justify-self-start">
                 <img src="/logo.png" alt="" width={28} height={28} className="size-7 shrink-0 object-contain" />
-                <span className="flex min-w-0 flex-col leading-none">ZITRO<span className="text-primary"> MARKET</span></span>
+                <span className="truncate whitespace-nowrap leading-none">ZITRO <span className="text-primary">MARKET</span></span>
               </span>
               <div className="flex justify-center items-center">
                 {activePlan?.icon_key ? (

@@ -24,10 +24,12 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SubscriptionRouteImport } from './routes/subscription'
 import { Route as SupportRouteImport } from './routes/support'
+import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAnalyticsRouteImport } from './routes/admin.analytics'
 import { Route as AdminAuditRouteImport } from './routes/admin.audit'
 import { Route as AdminBankAccountsRouteImport } from './routes/admin.bank-accounts'
+import { Route as AdminCoinsRouteImport } from './routes/admin.coins'
 import { Route as AdminPaymentsRouteImport } from './routes/admin.payments'
 import { Route as AdminPlansRouteImport } from './routes/admin.plans'
 import { Route as AdminProductArchitectureRouteImport } from './routes/admin.product-architecture'
@@ -125,6 +127,11 @@ const SupportRoute = SupportRouteImport.update({
   path: '/support',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WalletRoute = WalletRouteImport.update({
+  id: '/wallet',
+  path: '/wallet',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -143,6 +150,11 @@ const AdminAuditRoute = AdminAuditRouteImport.update({
 const AdminBankAccountsRoute = AdminBankAccountsRouteImport.update({
   id: '/bank-accounts',
   path: '/bank-accounts',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCoinsRoute = AdminCoinsRouteImport.update({
+  id: '/coins',
+  path: '/coins',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminPaymentsRoute = AdminPaymentsRouteImport.update({
@@ -273,9 +285,11 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscription': typeof SubscriptionRoute
   '/support': typeof SupportRoute
+  '/wallet': typeof WalletRoute
   '/admin/analytics': typeof AdminAnalyticsRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
+  '/admin/coins': typeof AdminCoinsRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
@@ -314,9 +328,11 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscription': typeof SubscriptionRoute
   '/support': typeof SupportRoute
+  '/wallet': typeof WalletRoute
   '/admin/analytics': typeof AdminAnalyticsRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
+  '/admin/coins': typeof AdminCoinsRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
@@ -358,9 +374,11 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/subscription': typeof SubscriptionRoute
   '/support': typeof SupportRoute
+  '/wallet': typeof WalletRoute
   '/admin/analytics': typeof AdminAnalyticsRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
+  '/admin/coins': typeof AdminCoinsRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
@@ -402,9 +420,11 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/subscription'
     | '/support'
+    | '/wallet'
     | '/admin/analytics'
     | '/admin/audit'
     | '/admin/bank-accounts'
+    | '/admin/coins'
     | '/admin/payments'
     | '/admin/plans'
     | '/admin/product-architecture'
@@ -443,9 +463,11 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/subscription'
     | '/support'
+    | '/wallet'
     | '/admin/analytics'
     | '/admin/audit'
     | '/admin/bank-accounts'
+    | '/admin/coins'
     | '/admin/payments'
     | '/admin/plans'
     | '/admin/product-architecture'
@@ -486,9 +508,11 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/subscription'
     | '/support'
+    | '/wallet'
     | '/admin/analytics'
     | '/admin/audit'
     | '/admin/bank-accounts'
+    | '/admin/coins'
     | '/admin/payments'
     | '/admin/plans'
     | '/admin/product-architecture'
@@ -530,6 +554,7 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SubscriptionRoute: typeof SubscriptionRoute
   SupportRoute: typeof SupportRoute
+  WalletRoute: typeof WalletRoute
   MediaSplatRoute: typeof MediaSplatRoute
   PSlugRoute: typeof PSlugRoute
   SSlugRoute: typeof SSlugRoute
@@ -648,6 +673,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SupportRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/wallet': {
+      id: '/wallet'
+      path: '/wallet'
+      fullPath: '/wallet'
+      preLoaderRoute: typeof WalletRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/': {
       id: '/admin/'
       path: '/'
@@ -674,6 +706,13 @@ declare module '@tanstack/react-router' {
       path: '/bank-accounts'
       fullPath: '/admin/bank-accounts'
       preLoaderRoute: typeof AdminBankAccountsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/coins': {
+      id: '/admin/coins'
+      path: '/coins'
+      fullPath: '/admin/coins'
+      preLoaderRoute: typeof AdminCoinsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/payments': {
@@ -848,6 +887,7 @@ interface AdminRouteChildren {
   AdminAnalyticsRoute: typeof AdminAnalyticsRoute
   AdminAuditRoute: typeof AdminAuditRoute
   AdminBankAccountsRoute: typeof AdminBankAccountsRoute
+  AdminCoinsRoute: typeof AdminCoinsRoute
   AdminPaymentsRoute: typeof AdminPaymentsRoute
   AdminPlansRoute: typeof AdminPlansRoute
   AdminProductArchitectureRoute: typeof AdminProductArchitectureRoute
@@ -866,6 +906,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminAnalyticsRoute: AdminAnalyticsRoute,
   AdminAuditRoute: AdminAuditRoute,
   AdminBankAccountsRoute: AdminBankAccountsRoute,
+  AdminCoinsRoute: AdminCoinsRoute,
   AdminPaymentsRoute: AdminPaymentsRoute,
   AdminPlansRoute: AdminPlansRoute,
   AdminProductArchitectureRoute: AdminProductArchitectureRoute,
@@ -908,6 +949,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   SubscriptionRoute: SubscriptionRoute,
   SupportRoute: SupportRoute,
+  WalletRoute: WalletRoute,
   MediaSplatRoute: MediaSplatRoute,
   PSlugRoute: PSlugRoute,
   SSlugRoute: SSlugRoute,

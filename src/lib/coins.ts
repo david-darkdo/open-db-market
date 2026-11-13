@@ -29,6 +29,18 @@ export interface CoinTransaction {
   created_at: string;
 }
 
+export interface CoinLedgerEntry {
+  id: string;
+  transaction_id: string;
+  account_type: string;
+  wallet_id?: string | null;
+  user_id?: string | null;
+  entry_type: 'debit' | 'credit';
+  amount: number;
+  currency_code?: string;
+  created_at: string;
+}
+
 export interface CoinPackage {
   id: string;
   title: string;
@@ -65,6 +77,37 @@ export interface CoinActivityRule {
   country_code: string;
   effective_from: string;
   effective_to?: string | null;
+}
+
+export interface CoinPurchaseOrder {
+  id: string;
+  user_id: string;
+  package_id: string;
+  coins_purchased: number;
+  bonus_coins: number;
+  total_coins: number;
+  currency_code: string;
+  price_amount: number;
+  payment_channel: string;
+  payment_reference: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled';
+  proof_media_id?: string | null;
+  verified_at?: string | null;
+  verified_by?: string | null;
+  credit_transaction_id?: string | null;
+  verification_notes?: string | null;
+  created_at: string;
+  updated_at: string;
+  package?: CoinPackage;
+  media_assets?: {
+    id: string;
+    public_url?: string;
+    storage_path?: string;
+  };
+  profiles?: {
+    display_name?: string;
+    email?: string;
+  };
 }
 
 export interface CoinOverviewMetrics {
@@ -171,50 +214,61 @@ export async function fetchActiveActivityRules(): Promise<CoinActivityRule[]> {
 }
 
 // ----------------------------------------------------
-// Coin Purchases & Checkout
+// Coin Purchases & Verification (Phase 2.1 Real Orders)
 // ----------------------------------------------------
 
 export async function createCoinPurchaseOrder(
-  userId: string,
+  _userId: string,
   pkg: CoinPackage,
-  channel: string = 'paystack'
+  channel: string = 'bank_transfer'
 ): Promise<{ orderId: string; reference: string; totalCoins: number; amount: number; currency: string }> {
-  const reference = `COIN_${Date.now()}_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-  const totalCoins = pkg.coin_amount + (pkg.bonus_coins || 0);
-
-  const { data, error } = await supabase
-    .from('coin_purchase_orders' as any)
-    .insert({
-      user_id: userId,
-      package_id: pkg.id,
-      coins_purchased: pkg.coin_amount,
-      bonus_coins: pkg.bonus_coins || 0,
-      total_coins: totalCoins,
-      currency_code: pkg.currency_code,
-      price_amount: pkg.price_amount,
-      applied_rate_snapshot: {
-        package_id: pkg.id,
-        coin_amount: pkg.coin_amount,
-        bonus_coins: pkg.bonus_coins,
-        price_amount: pkg.price_amount,
-        timestamp: new Date().toISOString(),
-      },
-      payment_channel: channel,
-      payment_reference: reference,
-      status: 'pending',
-      idempotency_key: `order_${reference}`,
-    })
-    .select('id, payment_reference')
-    .single();
+  const { data, error } = await supabase.rpc('create_coin_purchase_order' as any, {
+    p_package_id: pkg.id,
+    p_payment_channel: channel,
+  });
 
   if (error) throw error;
+  const res = data as any;
   return {
-    orderId: (data as any).id,
-    reference: (data as any).payment_reference,
-    totalCoins,
-    amount: pkg.price_amount,
-    currency: pkg.currency_code,
+    orderId: res.order_id,
+    reference: res.reference,
+    totalCoins: Number(res.total_coins),
+    amount: Number(res.price_amount),
+    currency: res.currency_code,
   };
+}
+
+export async function submitCoinPurchasePaymentProof(
+  orderId: string,
+  proofMediaId: string,
+  narration?: string
+): Promise<{ success: boolean }> {
+  const { error } = await supabase
+    .from('coin_purchase_orders' as any)
+    .update({
+      proof_media_id: proofMediaId,
+      status: 'processing',
+      verification_notes: narration || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', orderId);
+
+  if (error) throw error;
+  return { success: true };
+}
+
+export async function fetchUserCoinOrders(userId: string): Promise<CoinPurchaseOrder[]> {
+  const { data, error } = await supabase
+    .from('coin_purchase_orders' as any)
+    .select('*, coin_packages(*), media_assets:proof_media_id(*)')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('Failed to fetch user coin orders:', error);
+    return [];
+  }
+  return (data || []) as unknown as CoinPurchaseOrder[];
 }
 
 // ----------------------------------------------------
@@ -282,11 +336,11 @@ export async function releaseCoinReservation(
     console.error('Failed to release coin reservation:', error);
     return false;
   }
-  return data === true;
+  return (data as any)?.success === true || data === true;
 }
 
 // ----------------------------------------------------
-// Promotion Spending Adapter
+// Server-Enforced Activity Spending Adapter (Phase 2.1)
 // ----------------------------------------------------
 
 export async function spendCoinsOnPromotion(
@@ -296,49 +350,27 @@ export async function spendCoinsOnPromotion(
   entityType: 'product' | 'service',
   referenceTitle?: string
 ): Promise<{ success: boolean; transactionId: string; amount: number }> {
-  // 1. Get rule cost
-  const { data: rule, error: ruleErr } = await supabase
-    .from('coin_activity_rules' as any)
-    .select('coin_amount, name, is_active')
-    .eq('activity_key', activityKey)
-    .single();
-
-  if (ruleErr || !rule || !(rule as any).is_active) {
-    throw new Error('Promotion activity rule not available');
-  }
-
-  const cost = Number((rule as any).coin_amount);
-  if (cost <= 0) {
-    throw new Error('Invalid activity cost configuration');
-  }
-
-  const idempotencyKey = `promo_${entityType}_${entityId}_${Date.now()}`;
-  const ref = `Promotion: ${referenceTitle || entityId} (${entityType})`;
-
-  const { data, error } = await supabase.rpc('debit_coins' as any, {
+  const { data, error } = await supabase.rpc('spend_coins_for_activity' as any, {
     p_user_id: userId,
-    p_amount: cost,
-    p_type: 'promotion_spend',
-    p_idempotency_key: idempotencyKey,
-    p_reference: ref,
+    p_activity_key: activityKey,
+    p_target_id: entityId,
     p_metadata: {
-      activity_key: activityKey,
-      entity_id: entityId,
       entity_type: entityType,
-      title: referenceTitle,
+      reference_title: referenceTitle,
     },
   });
 
   if (error) throw error;
+  const res = data as any;
   return {
-    success: true,
-    transactionId: (data as any).id,
-    amount: cost,
+    success: res.success,
+    transactionId: res.transaction_id,
+    amount: res.coins_debited,
   };
 }
 
 // ----------------------------------------------------
-// Admin Command Center Methods
+// Admin Command Center Methods (Phase 2.1)
 // ----------------------------------------------------
 
 export async function adminFetchCoinOverview(): Promise<CoinOverviewMetrics> {
@@ -365,6 +397,46 @@ export async function adminAdjustWallet(
     success: (data as any).success,
     newBalance: (data as any).new_balance,
   };
+}
+
+export async function adminFetchCoinOrders(): Promise<CoinPurchaseOrder[]> {
+  const { data, error } = await supabase
+    .from('coin_purchase_orders' as any)
+    .select('*, coin_packages(*), media_assets:proof_media_id(*), profiles:user_id(display_name, email)')
+    .order('created_at', { ascending: false });
+
+  if (error) throw error;
+  return (data || []) as unknown as CoinPurchaseOrder[];
+}
+
+export async function adminVerifyCoinPurchaseOrder(
+  orderId: string,
+  verifiedAmount: number,
+  verifiedCurrency: string,
+  notes?: string
+): Promise<{ success: boolean; orderId: string; totalCoins: number; transactionId: string }> {
+  const { data, error } = await supabase.rpc('verify_and_credit_purchase_order' as any, {
+    p_order_id: orderId,
+    p_verified_amount: verifiedAmount,
+    p_verified_currency: verifiedCurrency,
+    p_verification_notes: notes || null,
+  });
+
+  if (error) throw error;
+  return data as any;
+}
+
+export async function adminReconcileWallets(): Promise<{
+  total_wallets_audited: number;
+  balanced_wallets_count: number;
+  mismatched_wallets_count: number;
+  has_discrepancies: boolean;
+  mismatches: any[];
+  audited_at: string;
+}> {
+  const { data, error } = await supabase.rpc('admin_reconcile_all_wallets' as any);
+  if (error) throw error;
+  return data as any;
 }
 
 export async function adminFetchAuditLogs(limit: number = 100): Promise<CoinAuditEntry[]> {

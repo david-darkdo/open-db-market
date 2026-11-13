@@ -21,6 +21,8 @@ import {
   PlusCircle,
   Sliders,
   RefreshCw,
+  ShoppingBag,
+  ShieldCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,6 +34,10 @@ import {
   adminFetchCoinOverview,
   adminAdjustWallet,
   adminFetchAuditLogs,
+  adminFetchCoinOrders,
+  adminVerifyCoinPurchaseOrder,
+  adminReconcileWallets,
+  CoinPurchaseOrder,
   CoinPackage,
   CoinCurrencyRate,
   CoinActivityRule,
@@ -45,7 +51,7 @@ export const Route = createFileRoute('/admin/coins')({
 
 function AdminCoinsPage() {
   const qc = useQueryClient();
-  const [activeTab, setActiveTab] = useState<'overview' | 'rates' | 'packages' | 'rules' | 'transactions' | 'audit'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'rates' | 'packages' | 'rules' | 'orders' | 'transactions' | 'reconciliation' | 'audit'>('overview');
 
   // Overview Query
   const { data: overview, isLoading: isOverviewLoading, refetch: refetchOverview } = useQuery({
@@ -107,6 +113,56 @@ function AdminCoinsPage() {
     queryKey: ['admin-coin-audit-logs'],
     queryFn: () => adminFetchAuditLogs(50),
   });
+
+  // Coin Purchase Orders Query
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const { data: coinOrders = [], isLoading: isOrdersLoading, refetch: refetchOrders } = useQuery({
+    queryKey: ['admin-coin-orders'],
+    queryFn: () => adminFetchCoinOrders(),
+  });
+
+  // Order Verification Modal State
+  const [verifyingOrder, setVerifyingOrder] = useState<CoinPurchaseOrder | null>(null);
+  const [verifiedAmount, setVerifiedAmount] = useState('');
+  const [verificationNotes, setVerificationNotes] = useState('');
+  const [isVerifying, setIsVerifying] = useState(false);
+
+  // Reconciliation State
+  const [reconcileReport, setReconcileReport] = useState<any | null>(null);
+  const [isReconciling, setIsReconciling] = useState(false);
+
+  const handleRunReconciliation = async () => {
+    setIsReconciling(true);
+    try {
+      const report = await adminReconcileWallets();
+      setReconcileReport(report);
+    } catch (err: any) {
+      alert(err.message || 'Failed to run ledger reconciliation');
+    } finally {
+      setIsReconciling(false);
+    }
+  };
+
+  const handleVerifyOrder = async () => {
+    if (!verifyingOrder) return;
+    setIsVerifying(true);
+    try {
+      const amt = parseFloat(verifiedAmount || String(verifyingOrder.price_amount));
+      await adminVerifyCoinPurchaseOrder(
+        verifyingOrder.id,
+        amt,
+        verifyingOrder.currency_code,
+        verificationNotes.trim() || 'Verified bank transfer payment'
+      );
+      setVerifyingOrder(null);
+      setVerificationNotes('');
+      await Promise.all([refetchOrders(), refetchOverview(), refetchTxs(), refetchAudit()]);
+    } catch (err: any) {
+      alert(err.message || 'Failed to verify and credit order');
+    } finally {
+      setIsVerifying(false);
+    }
+  };
 
   // Edit Rate Modal State
   const [editingRate, setEditingRate] = useState<CoinCurrencyRate | null>(null);
@@ -268,7 +324,7 @@ function AdminCoinsPage() {
     <div className="container mx-auto space-y-6 px-4 py-8">
       <AdminHeader
         title="Digital Coin Economy & Wallet Architecture"
-        subtitle="Manage platform utility coins, currency pricing schedules, activity costs, and immutable ledger transactions."
+        description="Manage platform utility coins, currency pricing schedules, activity costs, and immutable ledger transactions."
       />
 
       {/* Navigation Tabs */}
@@ -823,6 +879,285 @@ function AdminCoinsPage() {
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* COIN PURCHASE ORDERS TAB */}
+      {activeTab === 'orders' && (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-bold text-lg">Coin Purchase Orders & Payment Verification</h2>
+              <p className="text-xs text-muted-foreground">Inspect bank transfer receipts, confirm payments, and atomically credit user wallets.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={orderStatusFilter}
+                onChange={(e) => setOrderStatusFilter(e.target.value)}
+                className="rounded-md border bg-card px-3 py-1.5 text-xs"
+              >
+                <option value="all">All Orders</option>
+                <option value="pending">Pending</option>
+                <option value="processing">Processing (Receipt Attached)</option>
+                <option value="completed">Completed</option>
+              </select>
+              <Button variant="outline" size="sm" onClick={() => refetchOrders()} className="text-xs gap-1">
+                <RefreshCw className="h-3.5 w-3.5" /> Refresh
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border bg-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-muted/40 text-muted-foreground">
+                  <tr>
+                    <th className="p-3">Reference</th>
+                    <th className="p-3">User</th>
+                    <th className="p-3">Coins</th>
+                    <th className="p-3">Amount</th>
+                    <th className="p-3">Channel</th>
+                    <th className="p-3">Receipt</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {coinOrders
+                    .filter((ord: any) => orderStatusFilter === 'all' || ord.status === orderStatusFilter)
+                    .map((ord: any) => {
+                      const isPendingOrProcessing = ord.status === 'pending' || ord.status === 'processing';
+                      const proofUrl = ord.media_assets?.public_url || ord.media_assets?.storage_path;
+                      return (
+                        <tr key={ord.id} className="hover:bg-muted/10">
+                          <td className="p-3 font-mono font-bold text-foreground">
+                            {ord.payment_reference}
+                            <span className="block text-[10px] text-muted-foreground font-normal">
+                              {new Date(ord.created_at).toLocaleString()}
+                            </span>
+                          </td>
+                          <td className="p-3">
+                            <span className="font-semibold block">{ord.profiles?.display_name || 'User'}</span>
+                            <span className="text-[10px] text-muted-foreground">{ord.profiles?.email || ord.user_id.slice(0, 8)}</span>
+                          </td>
+                          <td className="p-3 font-bold text-amber-600">
+                            {Number(ord.total_coins).toLocaleString()} Coins
+                          </td>
+                          <td className="p-3 font-semibold">
+                            ₦{Number(ord.price_amount).toLocaleString()}
+                          </td>
+                          <td className="p-3 capitalize text-muted-foreground">{ord.payment_channel}</td>
+                          <td className="p-3">
+                            {proofUrl ? (
+                              <a
+                                href={proofUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-primary underline font-medium hover:text-primary/80 inline-flex items-center gap-1"
+                              >
+                                View Receipt ↗
+                              </a>
+                            ) : (
+                              <span className="text-muted-foreground text-[11px]">No receipt yet</span>
+                            )}
+                          </td>
+                          <td className="p-3">
+                            <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${
+                              ord.status === 'completed'
+                                ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                                : ord.status === 'processing'
+                                ? 'bg-blue-500/10 text-blue-600 border-blue-500/20'
+                                : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                            }`}>
+                              {ord.status}
+                            </span>
+                          </td>
+                          <td className="p-3 text-right">
+                            {isPendingOrProcessing ? (
+                              <Button
+                                size="sm"
+                                className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white font-bold"
+                                onClick={() => {
+                                  setVerifyingOrder(ord);
+                                  setVerifiedAmount(String(ord.price_amount));
+                                  setVerificationNotes('');
+                                }}
+                              >
+                                Verify & Credit
+                              </Button>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground font-mono">
+                                Credited ✓
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  {coinOrders.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="p-6 text-center text-muted-foreground">
+                        No coin purchase orders created yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LEDGER RECONCILIATION TAB */}
+      {activeTab === 'reconciliation' && (
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-bold text-lg">Double-Entry Ledger Integrity & Reconciliation</h2>
+              <p className="text-xs text-muted-foreground">Perform automated mathematical auditing between user wallet balances and immutable ledger entries.</p>
+            </div>
+            <Button
+              onClick={handleRunReconciliation}
+              disabled={isReconciling}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs gap-1.5 shadow-sm"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              {isReconciling ? 'Auditing Ledger...' : 'Run Global Ledger Audit'}
+            </Button>
+          </div>
+
+          {reconcileReport ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border bg-card p-4">
+                  <span className="text-xs text-muted-foreground">Total Wallets Audited</span>
+                  <p className="font-display text-2xl font-bold mt-1 text-foreground">
+                    {reconcileReport.total_wallets_audited}
+                  </p>
+                </div>
+                <div className="rounded-xl border bg-card p-4">
+                  <span className="text-xs text-muted-foreground">Balanced Wallets</span>
+                  <p className="font-display text-2xl font-bold mt-1 text-emerald-600">
+                    {reconcileReport.balanced_wallets_count}
+                  </p>
+                </div>
+                <div className="rounded-xl border bg-card p-4">
+                  <span className="text-xs text-muted-foreground">Mismatched Wallets</span>
+                  <p className="font-display text-2xl font-bold mt-1 text-red-600">
+                    {reconcileReport.mismatched_wallets_count}
+                  </p>
+                </div>
+                <div className="rounded-xl border bg-card p-4">
+                  <span className="text-xs text-muted-foreground">Integrity Status</span>
+                  <div className="mt-1">
+                    {reconcileReport.has_discrepancies ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-red-600 bg-red-500/10 px-2 py-0.5 rounded-full border border-red-500/20">
+                        Discrepancies Found
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> 100% Balanced
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {!reconcileReport.has_discrepancies && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                  <span>
+                    <strong>Ledger Audit Passed:</strong> Every single wallet in Zitro Market has been proven to match its double-entry ledger credit and debit entries with 0 discrepancies.
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-xl border bg-card p-8 text-center space-y-3">
+              <ShieldCheck className="mx-auto h-12 w-12 text-primary/40 animate-pulse" />
+              <h3 className="font-bold text-base">Ready to Reconcile All Platform Wallets</h3>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                Clicking the button above executes the server-side audit procedure <code className="bg-muted px-1 py-0.5 rounded text-[11px]">admin_reconcile_all_wallets()</code> to mathematically recalculate balances from immutable ledger entries.
+              </p>
+              <Button onClick={handleRunReconciliation} disabled={isReconciling} className="mt-2 text-xs">
+                {isReconciling ? 'Auditing Ledger...' : 'Run Global Ledger Audit Now'}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* VERIFY ORDER MODAL */}
+      {verifyingOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2">
+                <Coins className="h-5 w-5 text-amber-500" />
+                <h3 className="font-bold text-sm">Verify Coin Order Payment</h3>
+              </div>
+              <button onClick={() => setVerifyingOrder(null)} className="text-muted-foreground hover:text-foreground">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="rounded-lg border bg-secondary/30 p-3 space-y-1.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Reference:</span>
+                <span className="font-mono font-bold">{verifyingOrder.payment_reference}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Coins to Credit:</span>
+                <span className="font-bold text-amber-600">{Number(verifyingOrder.total_coins).toLocaleString()} Coins</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Order Amount:</span>
+                <span className="font-bold">₦{Number(verifyingOrder.price_amount).toLocaleString()}</span>
+              </div>
+              {verifyingOrder.verification_notes && (
+                <div className="flex justify-between border-t pt-1">
+                  <span className="text-muted-foreground">Customer Narration:</span>
+                  <span className="font-medium text-foreground">{verifyingOrder.verification_notes}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <Label className="text-xs">Verified Amount ({verifyingOrder.currency_code})</Label>
+                <Input
+                  type="number"
+                  value={verifiedAmount}
+                  onChange={(e) => setVerifiedAmount(e.target.value)}
+                  className="mt-1 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Admin Verification Notes</Label>
+                <Input
+                  placeholder="e.g. Bank transfer verified on Zenith Bank portal"
+                  value={verificationNotes}
+                  onChange={(e) => setVerificationNotes(e.target.value)}
+                  className="mt-1 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button type="button" variant="outline" size="sm" onClick={() => setVerifyingOrder(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isVerifying}
+                onClick={handleVerifyOrder}
+                className="bg-amber-600 hover:bg-amber-700 text-white font-bold"
+              >
+                {isVerifying ? 'Verifying & Crediting...' : 'Confirm & Credit Coins'}
+              </Button>
+            </div>
           </div>
         </div>
       )}

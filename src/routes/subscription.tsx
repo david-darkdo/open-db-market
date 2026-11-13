@@ -20,6 +20,7 @@ import { PlanIcon } from '@/components/PlanIcon';
 import { MetallicCardWrapper } from '@/components/MetallicPromotionRing';
 import {
   fetchWalletSummary,
+  fetchActiveCurrencyRates,
   reserveCoinsForSubscription,
   finalizeCoinSubscription,
   releaseCoinReservation,
@@ -183,6 +184,18 @@ function SubscriptionPage() {
     queryFn: () => (user?.id ? fetchWalletSummary(user.id) : null),
   });
 
+  // 5. Fetch Active Coin Currency Rates (Dynamic commercial rate)
+  const { data: currencyRates = [] } = useQuery({
+    queryKey: ['coin-currency-rates'],
+    queryFn: () => fetchActiveCurrencyRates(),
+  });
+
+  const getActiveRateForPlan = (plan: any): number => {
+    const currency = plan?.currency_code || 'NGN';
+    const match = currencyRates.find((r: any) => r.currency_code === currency);
+    return match ? Number(match.price_per_coin) : 50;
+  };
+
   const handleCloseModal = async () => {
     if (activeCoinReservation) {
       try {
@@ -209,7 +222,8 @@ function SubscriptionPage() {
       const effectiveAmount = selectedPlan.is_promo_active && selectedPlan.promo_amount_monthly != null
         ? Number(selectedPlan.promo_amount_monthly)
         : Number(selectedPlan.amount_monthly);
-      const requiredCoins = Math.ceil(effectiveAmount / 50);
+      const coinRate = getActiveRateForPlan(selectedPlan);
+      const requiredCoins = Math.ceil(effectiveAmount / coinRate);
 
       const reservation = await reserveCoinsForSubscription(
         user.id,
@@ -241,7 +255,8 @@ function SubscriptionPage() {
       const effectiveAmount = selectedPlan.is_promo_active && selectedPlan.promo_amount_monthly != null
         ? Number(selectedPlan.promo_amount_monthly)
         : Number(selectedPlan.amount_monthly);
-      const coinValue = coinsToApply * 50;
+      const coinRate = getActiveRateForPlan(selectedPlan);
+      const coinValue = coinsToApply * coinRate;
       const remainingCash = Math.max(0, effectiveAmount - coinValue);
 
       const reservation = await reserveCoinsForSubscription(
@@ -393,6 +408,7 @@ function SubscriptionPage() {
           accountId: primaryAccount.id ?? null,
           proofMediaId: proofMediaId ?? null,
           delayMinutes: 2,
+          coinReservationId: activeCoinReservation?.reservationId ?? null,
         },
       });
       setActiveSubmission(sub);
@@ -741,7 +757,7 @@ function SubscriptionPage() {
                     const effectivePrice = selectedPlan.is_promo_active && selectedPlan.promo_amount_monthly != null
                       ? Number(selectedPlan.promo_amount_monthly)
                       : Number(selectedPlan.amount_monthly);
-                    const coinRate = 50; // 50 NGN per coin
+                    const coinRate = getActiveRateForPlan(selectedPlan);
                     const requiredCoins = Math.ceil(effectivePrice / coinRate);
                     const spendableCoins = walletSummary?.spendable_balance ?? 0;
                     const canPayFull = spendableCoins >= requiredCoins;
