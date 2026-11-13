@@ -525,7 +525,7 @@ function Home() {
         <section aria-label="Verified Showrooms and Sellers" className="mt-6 border-t pt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-sm font-bold text-foreground">Verified Showrooms & Sellers</h2>
-            <Link to="/map" className="text-xs font-semibold text-primary hover:underline">
+            <Link to={"/map" as any} className="text-xs font-semibold text-primary hover:underline">
               Explore Global Map →
             </Link>
           </div>

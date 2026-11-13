@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, Copy, CreditCard, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
+import { Bell, Check, Coins, Copy, CreditCard, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useIsAdmin } from '@/lib/admin';
@@ -9,6 +9,7 @@ import { useMySeller } from '@/lib/seller';
 import { useSubscriptionState } from '@/lib/use-subscription-state';
 import { PlanIcon } from '@/components/PlanIcon';
 import { Button } from '@/components/ui/button';
+import { fetchWalletSummary } from '@/lib/coins';
 
 function useSignOut() {
   const qc = useQueryClient();
@@ -41,6 +42,12 @@ export function SiteHeader() {
   const { data: isAdmin } = useIsAdmin(user?.id);
   const { data: seller } = useMySeller(user?.id);
   const { activePlan } = useSubscriptionState(user?.id, seller?.id);
+  const { data: walletSummary } = useQuery({
+    queryKey: ['user-wallet-summary', user?.id],
+    enabled: !!user?.id,
+    queryFn: () => (user?.id ? fetchWalletSummary(user.id) : null),
+    staleTime: 30_000,
+  });
   const close = () => setOpen(false);
   const copyShowroomLink = async () => {
     const slug = seller?.store?.slug;
@@ -64,7 +71,17 @@ export function SiteHeader() {
               <span>ZITRO<span className="text-primary"> MARKET</span></span>
             </span>
           </Link>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
+            {user && (
+              <Link
+                to="/wallet"
+                aria-label="Zitro Coins Wallet"
+                className="flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-500 transition-colors hover:bg-amber-500/20 hover:border-amber-500/70"
+              >
+                <Coins className="size-3.5 text-amber-500" />
+                <span>{walletSummary ? walletSummary.spendable_balance.toLocaleString() : '0'}</span>
+              </Link>
+            )}
             <button type="button" aria-label="Notifications" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
               <Bell className="size-5" />
             </button>
@@ -112,6 +129,18 @@ export function SiteHeader() {
 
             <Link to="/subscription" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
               <CreditCard className="size-5 text-primary" />Subscriptions
+            </Link>
+
+            <Link to="/wallet" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+              <Coins className="size-5 text-amber-500" />
+              <div className="flex flex-1 items-center justify-between">
+                <span>Zitro Wallet</span>
+                {walletSummary && (
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-500">
+                    {walletSummary.spendable_balance.toLocaleString()} Coins
+                  </span>
+                )}
+              </div>
             </Link>
 
             <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">

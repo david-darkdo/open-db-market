@@ -2,7 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building, Check, CheckCircle2, Clock, Copy, CreditCard, RefreshCw, Sparkles, Store, UploadCloud, X } from 'lucide-react';
+import { Building, Check, CheckCircle2, Clock, Coins, Copy, CreditCard, RefreshCw, Sparkles, Store, UploadCloud, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useMySeller, uploadMedia, IMAGE_ACCEPT } from '@/lib/seller';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,12 @@ import { finalizeMediaUpload, signMediaUpload } from '@/lib/media.functions';
 import { PRODUCT_ENTITLEMENT_KEYS, SERVICE_ENTITLEMENT_KEYS } from '@/lib/admin';
 import { PlanIcon } from '@/components/PlanIcon';
 import { MetallicCardWrapper } from '@/components/MetallicPromotionRing';
+import {
+  fetchWalletSummary,
+  reserveCoinsForSubscription,
+  finalizeCoinSubscription,
+  releaseCoinReservation,
+} from '@/lib/coins';
 
 
 async function fetchAvailablePlans(mode: 'product' | 'service') {
@@ -130,7 +136,7 @@ function SubscriptionPage() {
   const navigate = useNavigate();
 
   const [selectedPlan, setSelectedPlan] = useState<any | null>(null);
-  const [step, setStep] = useState<'method' | 'details' | 'upload' | 'processing'>('method');
+  const [step, setStep] = useState<'method' | 'details' | 'upload' | 'processing' | 'coin_success'>('method');
   const [copied, setCopied] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
@@ -140,6 +146,16 @@ function SubscriptionPage() {
   const [activeSubmission, setActiveSubmission] = useState<any | null>(null);
   const [countdown, setCountdown] = useState<number>(120);
   const [isDraggingReceipt, setIsDraggingReceipt] = useState(false);
+
+  // Zitro Coin Payment State
+  const [coinPaying, setCoinPaying] = useState(false);
+  const [coinError, setCoinError] = useState<string | null>(null);
+  const [activeCoinReservation, setActiveCoinReservation] = useState<{
+    reservationId: string;
+    coinsApplied: number;
+    discountAmount: number;
+    remainingCash: number;
+  } | null>(null);
 
   // 1. Fetch Subscription State
   const { data: subState, refetch: refetchState, activeSubscription: activeSub, activePlan, activePlanId, isPending: subscriptionLoading, error: subscriptionError } = useSubscriptionState(user?.id, seller?.id);
@@ -159,6 +175,101 @@ function SubscriptionPage() {
     queryKey: ['receiving-bank-accounts'],
     queryFn: () => fetchReceivingAccounts(),
   });
+
+  // 4. Fetch User Wallet Summary for Coin Payments
+  const { data: walletSummary, refetch: refetchWallet } = useQuery({
+    queryKey: ['user-wallet-summary', user?.id],
+    enabled: !!user?.id,
+    queryFn: () => (user?.id ? fetchWalletSummary(user.id) : null),
+  });
+
+  const handleCloseModal = async () => {
+    if (activeCoinReservation) {
+      try {
+        await releaseCoinReservation(activeCoinReservation.reservationId, 'Modal closed by user');
+        void refetchWallet();
+      } catch (err) {
+        console.warn('Failed to release reservation on modal close:', err);
+      }
+      setActiveCoinReservation(null);
+    }
+    setSelectedPlan(null);
+    setStep('method');
+    setProofMediaId(null);
+    setProofPreview(null);
+    setActiveSubmission(null);
+    setCoinError(null);
+  };
+
+  const handlePayWithCoinsFull = async () => {
+    if (!selectedPlan || !user?.id || !seller?.id) return;
+    setCoinPaying(true);
+    setCoinError(null);
+    try {
+      const effectiveAmount = selectedPlan.is_promo_active && selectedPlan.promo_amount_monthly != null
+        ? Number(selectedPlan.promo_amount_monthly)
+        : Number(selectedPlan.amount_monthly);
+      const requiredCoins = Math.ceil(effectiveAmount / 50);
+
+      const reservation = await reserveCoinsForSubscription(
+        user.id,
+        seller.id,
+        selectedPlan.id,
+        requiredCoins,
+        effectiveAmount,
+        selectedPlan.currency_code || 'NGN',
+        0,
+        'full_coin'
+      );
+
+      await finalizeCoinSubscription(reservation.reservationId);
+      await Promise.all([refetchState(), refetchWallet()]);
+      setStep('coin_success');
+    } catch (err: any) {
+      console.error('Full coin payment failed:', err);
+      setCoinError(err?.message || 'Coin payment failed. Please check your balance or try again.');
+    } finally {
+      setCoinPaying(false);
+    }
+  };
+
+  const handleApplyCoinsPartial = async (coinsToApply: number) => {
+    if (!selectedPlan || !user?.id || !seller?.id) return;
+    setCoinPaying(true);
+    setCoinError(null);
+    try {
+      const effectiveAmount = selectedPlan.is_promo_active && selectedPlan.promo_amount_monthly != null
+        ? Number(selectedPlan.promo_amount_monthly)
+        : Number(selectedPlan.amount_monthly);
+      const coinValue = coinsToApply * 50;
+      const remainingCash = Math.max(0, effectiveAmount - coinValue);
+
+      const reservation = await reserveCoinsForSubscription(
+        user.id,
+        seller.id,
+        selectedPlan.id,
+        coinsToApply,
+        coinValue,
+        selectedPlan.currency_code || 'NGN',
+        remainingCash,
+        'partial_coin'
+      );
+
+      setActiveCoinReservation({
+        reservationId: reservation.reservationId,
+        coinsApplied: coinsToApply,
+        discountAmount: coinValue,
+        remainingCash,
+      });
+      setStep('details');
+      void refetchWallet();
+    } catch (err: any) {
+      console.error('Partial coin reservation failed:', err);
+      setCoinError(err?.message || 'Failed to apply coins.');
+    } finally {
+      setCoinPaying(false);
+    }
+  };
 
   const processingSub = subState?.processingSubmission || activeSubmission;
 
@@ -605,7 +716,7 @@ function SubscriptionPage() {
           <div className="relative w-full max-w-lg rounded-2xl border bg-card p-6 shadow-2xl">
             <button
               type="button"
-              onClick={() => setSelectedPlan(null)}
+              onClick={() => void handleCloseModal()}
               className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
               <X className="size-5" />
@@ -625,6 +736,103 @@ function SubscriptionPage() {
                 </div>
 
                 <div className="space-y-3 pt-1">
+                  {/* Zitro Coins Option */}
+                  {(() => {
+                    const effectivePrice = selectedPlan.is_promo_active && selectedPlan.promo_amount_monthly != null
+                      ? Number(selectedPlan.promo_amount_monthly)
+                      : Number(selectedPlan.amount_monthly);
+                    const coinRate = 50; // 50 NGN per coin
+                    const requiredCoins = Math.ceil(effectivePrice / coinRate);
+                    const spendableCoins = walletSummary?.spendable_balance ?? 0;
+                    const canPayFull = spendableCoins >= requiredCoins;
+                    const hasPartial = spendableCoins > 0 && spendableCoins < requiredCoins;
+
+                    return (
+                      <div className={`rounded-xl border-2 p-4 transition-all ${
+                        canPayFull
+                          ? 'border-amber-500/60 bg-amber-500/10'
+                          : hasPartial
+                          ? 'border-amber-500/30 bg-amber-500/5'
+                          : 'border-border/60 bg-secondary/20'
+                      }`}>
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className="grid size-10 place-items-center rounded-lg bg-amber-500 text-black">
+                              <Coins className="size-5" />
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <p className="font-bold text-sm">Pay with Zitro Coins</p>
+                                {canPayFull && (
+                                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-500">
+                                    Instant 0s
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                Your balance: <span className="font-semibold text-foreground">{spendableCoins.toLocaleString()} Coins</span>
+                              </p>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-mono text-sm font-extrabold text-amber-500">
+                              {requiredCoins.toLocaleString()} Coins
+                            </p>
+                            <span className="text-[10px] text-muted-foreground">(= {formatMoney(effectivePrice, selectedPlan.currency_code)})</span>
+                          </div>
+                        </div>
+
+                        {coinError && (
+                          <p className="mt-2 text-xs font-semibold text-destructive">{coinError}</p>
+                        )}
+
+                        {canPayFull ? (
+                          <div className="mt-3">
+                            <p className="text-[11px] text-muted-foreground mb-2">
+                              You have sufficient coins! Upgrade instantly without bank transfers or awaiting verification.
+                            </p>
+                            <Button
+                              className="w-full bg-amber-500 hover:bg-amber-600 text-black font-bold text-xs"
+                              disabled={coinPaying}
+                              onClick={() => void handlePayWithCoinsFull()}
+                            >
+                              {coinPaying ? (
+                                <span className="flex items-center gap-1.5"><Clock className="size-3.5 animate-spin" /> Activating Showroom…</span>
+                              ) : (
+                                <span className="flex items-center gap-1.5"><Sparkles className="size-3.5" /> Pay {requiredCoins.toLocaleString()} Coins & Activate Now</span>
+                              )}
+                            </Button>
+                          </div>
+                        ) : hasPartial ? (
+                          <div className="mt-3 space-y-2 border-t border-amber-500/20 pt-2.5">
+                            <p className="text-[11px] text-muted-foreground">
+                              You have <strong className="text-foreground">{spendableCoins.toLocaleString()} coins</strong> (worth <strong>{formatMoney(spendableCoins * coinRate, selectedPlan.currency_code)}</strong>). Apply your coins to discount your bank transfer!
+                            </p>
+                            <Button
+                              variant="outline"
+                              className="w-full border-amber-500/40 text-amber-500 hover:bg-amber-500/10 text-xs font-semibold"
+                              disabled={coinPaying}
+                              onClick={() => void handleApplyCoinsPartial(spendableCoins)}
+                            >
+                              {coinPaying ? (
+                                'Applying Coins…'
+                              ) : (
+                                `Apply ${spendableCoins.toLocaleString()} Coins (-${formatMoney(spendableCoins * coinRate, selectedPlan.currency_code)}) + Pay Remainder →`
+                              )}
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="mt-2.5 flex items-center justify-between text-[11px] text-muted-foreground border-t pt-2">
+                            <span>Need coins? Top up your Zitro Coins wallet.</span>
+                            <Link to="/wallet" className="font-bold text-amber-500 hover:underline">
+                              Top Up Coins →
+                            </Link>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Card Payment (Coming Soon) */}
                   <div className="relative rounded-xl border border-dashed border-border/80 bg-secondary/30 p-4 opacity-80">
                     <div className="flex items-center justify-between">
@@ -677,76 +885,119 @@ function SubscriptionPage() {
             )}
 
             {/* STEP 2: Bank Transfer Instructions */}
-            {step === 'details' && (
-              <div className="space-y-4">
-                <div>
-                  <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-bold uppercase text-primary">
-                    Step 2 of 3 · Bank Transfer Details
-                  </span>
-                  <h2 className="mt-1 font-display text-xl font-bold">Pay with Bank Transfer</h2>
-                  <p className="text-xs text-muted-foreground">
-                    Transfer the exact plan amount to our official receiving account below.
-                  </p>
-                </div>
+            {step === 'details' && (() => {
+              const effectiveBasePrice = selectedPlan.is_promo_active && selectedPlan.promo_amount_monthly != null
+                ? Number(selectedPlan.promo_amount_monthly)
+                : Number(selectedPlan.amount_monthly);
+              const amountToTransfer = activeCoinReservation ? activeCoinReservation.remainingCash : effectiveBasePrice;
 
-                <div className="rounded-xl border bg-secondary/30 p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b pb-2">
-                    <span className="text-xs text-muted-foreground">Plan Selected</span>
-                    <span className="font-bold">{selectedPlan.name}</span>
-                  </div>
-                  <div className="flex items-center justify-between border-b pb-2">
-                    <span className="text-xs text-muted-foreground">Amount to Transfer</span>
-                    <span className="font-mono text-lg font-extrabold text-primary">
-                      {formatMoney(Number(selectedPlan.amount_monthly), selectedPlan.currency_code)}
+              return (
+                <div className="space-y-4">
+                  <div>
+                    <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-bold uppercase text-primary">
+                      Step 2 of 3 · Bank Transfer Details
                     </span>
-                  </div>
-                  <div>
-                    <span className="text-xs text-muted-foreground">Bank Name</span>
-                    <p className="font-bold">{primaryAccount.bank_name}</p>
-                  </div>
-                  <div>
-                    <span className="text-xs text-muted-foreground">Account Name</span>
-                    <p className="font-bold">{primaryAccount.account_name}</p>
-                  </div>
-                  <div>
-                    <span className="text-xs text-muted-foreground">Account Number</span>
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xl font-black tracking-wider text-primary">
-                        {primaryAccount.account_number}
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => handleCopy(primaryAccount.account_number)}
-                        className="text-xs"
-                      >
-                        {copied ? <Check className="mr-1 size-3.5 text-primary" /> : <Copy className="mr-1 size-3.5" />}
-                        {copied ? 'Copied' : 'Copy'}
-                      </Button>
-                    </div>
-                  </div>
-                  {primaryAccount.instructions && (
-                    <p className="text-xs italic text-muted-foreground border-t pt-2">
-                      {primaryAccount.instructions}
+                    <h2 className="mt-1 font-display text-xl font-bold">Pay with Bank Transfer</h2>
+                    <p className="text-xs text-muted-foreground">
+                      Transfer the exact net amount to our official receiving account below.
                     </p>
+                  </div>
+
+                  {activeCoinReservation && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1.5 text-xs">
+                      <div className="flex items-center gap-1.5 font-bold text-amber-500">
+                        <Coins className="size-4" />
+                        <span>Zitro Coins Discount Applied (Reserved)</span>
+                      </div>
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Original Plan Price:</span>
+                        <span>{formatMoney(effectiveBasePrice, selectedPlan.currency_code)}</span>
+                      </div>
+                      <div className="flex justify-between font-semibold text-amber-500">
+                        <span>Coin Deduction ({activeCoinReservation.coinsApplied.toLocaleString()} Coins):</span>
+                        <span>-{formatMoney(activeCoinReservation.discountAmount, selectedPlan.currency_code)}</span>
+                      </div>
+                      <div className="flex justify-between font-extrabold text-foreground border-t border-amber-500/20 pt-1">
+                        <span>Remaining Amount to Transfer:</span>
+                        <span className="text-primary font-mono text-sm">{formatMoney(amountToTransfer, selectedPlan.currency_code)}</span>
+                      </div>
+                    </div>
                   )}
-                </div>
 
-                <div className="rounded-lg bg-primary/5 border border-primary/20 p-3 text-xs text-primary font-medium">
-                  Important: Please make the transfer now and save a screenshot of your successful debit or transfer receipt before clicking Next.
-                </div>
+                  <div className="rounded-xl border bg-secondary/30 p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b pb-2">
+                      <span className="text-xs text-muted-foreground">Plan Selected</span>
+                      <span className="font-bold">{selectedPlan.name}</span>
+                    </div>
+                    <div className="flex items-center justify-between border-b pb-2">
+                      <span className="text-xs text-muted-foreground">Amount to Transfer</span>
+                      <span className="font-mono text-lg font-extrabold text-primary">
+                        {formatMoney(amountToTransfer, selectedPlan.currency_code)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-xs text-muted-foreground">Bank Name</span>
+                      <p className="font-bold">{primaryAccount.bank_name}</p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-muted-foreground">Account Name</span>
+                      <p className="font-bold">{primaryAccount.account_name}</p>
+                    </div>
+                    <div>
+                      <span className="text-xs text-muted-foreground">Account Number</span>
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-xl font-black tracking-wider text-primary">
+                          {primaryAccount.account_number}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => handleCopy(primaryAccount.account_number)}
+                          className="text-xs"
+                        >
+                          {copied ? <Check className="mr-1 size-3.5 text-primary" /> : <Copy className="mr-1 size-3.5" />}
+                          {copied ? 'Copied' : 'Copy'}
+                        </Button>
+                      </div>
+                    </div>
+                    {primaryAccount.instructions && (
+                      <p className="text-xs italic text-muted-foreground border-t pt-2">
+                        {primaryAccount.instructions}
+                      </p>
+                    )}
+                  </div>
 
-                <div className="flex gap-2">
-                  <Button variant="outline" className="w-1/3 text-xs" onClick={() => setStep('method')}>
-                    ← Back
-                  </Button>
-                  <Button className="w-2/3 text-xs" onClick={() => setStep('upload')}>
-                    Next: Upload Transfer Receipt →
-                  </Button>
+                  <div className="rounded-lg bg-primary/5 border border-primary/20 p-3 text-xs text-primary font-medium">
+                    Important: Please make the transfer of {formatMoney(amountToTransfer, selectedPlan.currency_code)} now and save a screenshot of your successful debit or transfer receipt before clicking Next.
+                  </div>
+
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      className="w-1/3 text-xs"
+                      onClick={async () => {
+                        if (activeCoinReservation) {
+                          try {
+                            await releaseCoinReservation(activeCoinReservation.reservationId, 'User changed payment method');
+                            void refetchWallet();
+                          } catch (err) {
+                            console.warn('Failed to release reservation:', err);
+                          }
+                          setActiveCoinReservation(null);
+                        }
+                        setStep('method');
+                      }}
+                    >
+                      ← Back
+                    </Button>
+                    <Button className="w-2/3 text-xs" onClick={() => setStep('upload')}>
+                      Next: Upload Transfer Receipt →
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* STEP 3: Upload Payment Proof */}
             {step === 'upload' && (
@@ -884,6 +1135,54 @@ function SubscriptionPage() {
                   }}
                 >
                   Return to Subscription Dashboard
+                </Button>
+              </div>
+            )}
+
+            {/* STEP 4: Instant Coin Success Screen */}
+            {step === 'coin_success' && (
+              <div className="text-center space-y-4 py-4">
+                <div className="mx-auto grid size-16 place-items-center rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/30">
+                  <Sparkles className="size-8 animate-pulse text-amber-500" />
+                </div>
+                <div>
+                  <h2 className="font-display text-2xl font-extrabold text-foreground">Showroom Plan Activated!</h2>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Your subscription to <span className="font-bold text-foreground">{selectedPlan.name}</span> has been instantly activated using Zitro Coins.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border bg-secondary/30 p-4 text-left text-xs space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Activated Plan:</span>
+                    <span className="font-bold">{selectedPlan.name}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Payment Method:</span>
+                    <span className="font-semibold text-amber-500">Zitro Coins (Instant 0s)</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Status:</span>
+                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-600">
+                      ACTIVE
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t pt-2">
+                    <span className="text-muted-foreground">Validity:</span>
+                    <span className="font-semibold">30 Days</span>
+                  </div>
+                </div>
+
+                <Button
+                  className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-bold"
+                  onClick={() => {
+                    setSelectedPlan(null);
+                    setStep('method');
+                    void refetchState();
+                    void refetchWallet();
+                  }}
+                >
+                  Done & Return to Showroom
                 </Button>
               </div>
             )}
