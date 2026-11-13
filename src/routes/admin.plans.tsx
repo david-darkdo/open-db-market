@@ -589,6 +589,18 @@ function PlansPage() {
                       value={d.limits[k.key] ?? ''}
                       onChange={e => setD({ ...d, limits: { ...d.limits, [k.key]: e.target.value } })}
                     />
+                    {k.key === 'max_categories' && (
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">Top-level product categories seller can publish in.</p>
+                    )}
+                    {k.key === 'max_subcategories' && (
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">Distinct product subcategories seller can publish across.</p>
+                    )}
+                    {k.key === 'max_service_categories' && (
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">Top-level service categories seller can offer.</p>
+                    )}
+                    {k.key === 'max_service_subcategories' && (
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">Distinct service subcategories seller can offer.</p>
+                    )}
                   </div>
                 ))}
               </div>

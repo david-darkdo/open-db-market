@@ -307,6 +307,24 @@ function ServiceWizard({
     },
   });
 
+  // Subcategory Usage Query
+  const { data: subcatUsage } = useQuery({
+    queryKey: ['seller-subcategory-usage', seller.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_seller_subcategory_usage' as any, { p_seller_id: seller.id });
+      if (error) return null;
+      return data as {
+        mode: string;
+        key: string;
+        limit: number;
+        used_count: number;
+        used_subcategory_ids: string[];
+        remaining: number;
+        is_at_limit: boolean;
+      };
+    },
+  });
+
   // Taxonomy queries
   const { data: tax } = useQuery({
     queryKey: ['service-taxonomy', seller.id],
@@ -428,6 +446,15 @@ function ServiceWizard({
       const isCurrentServiceCat = service?.category_id === categoryId;
       if (catUsage.is_at_limit && !isUsed && !isCurrentServiceCat) {
         setError(`Your service plan allows up to ${catUsage.limit} distinct categories. You are currently offering services in ${catUsage.used_count} categories. Upgrade your plan to offer services in new categories.`);
+        return null;
+      }
+    }
+
+    if (subcategoryId && subcatUsage && subcatUsage.limit > 0) {
+      const isUsedSub = Boolean(subcatUsage?.used_subcategory_ids?.includes(subcategoryId));
+      const isCurrentServiceSub = service?.subcategory_id === subcategoryId;
+      if (subcatUsage.is_at_limit && !isUsedSub && !isCurrentServiceSub) {
+        setError(`Your service plan allows up to ${subcatUsage.limit} distinct subcategories. You are currently offering services in ${subcatUsage.used_count} subcategories. Upgrade your plan to offer services in new subcategories.`);
         return null;
       }
     }
@@ -746,6 +773,17 @@ function ServiceWizard({
             </div>
           )}
 
+          {subcatUsage && subcatUsage.limit > 0 && categoryId && (
+            <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
+              <span className="font-semibold text-foreground">
+                Service Subcategory Allowance: <span className="text-primary font-bold">{subcatUsage.used_count}</span> of <span className="text-primary font-bold">{subcatUsage.limit}</span> subcategories used
+              </span>
+              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${subcatUsage.is_at_limit ? 'bg-amber-500/10 text-amber-600 border border-amber-500/30' : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/30'}`}>
+                {subcatUsage.is_at_limit ? 'Subcategory Limit Reached' : `${subcatUsage.remaining} remaining`}
+              </span>
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <Label htmlFor="srv-category" className="text-xs font-bold">
@@ -785,11 +823,15 @@ function ServiceWizard({
                 disabled={!subcategories.length}
               >
                 <option value="">General / None</option>
-                {subcategories.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
+                {subcategories.map((s) => {
+                  const isUsed = Boolean(subcatUsage?.used_subcategory_ids?.includes(s.id));
+                  const isBlocked = Boolean(subcatUsage?.is_at_limit && !isUsed && subcategoryId !== s.id && service?.subcategory_id !== s.id);
+                  return (
+                    <option key={s.id} value={s.id} disabled={isBlocked}>
+                      {s.name}{isUsed ? ' ✓ (Active)' : isBlocked ? ' (Limit reached)' : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>

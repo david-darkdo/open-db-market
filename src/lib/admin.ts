@@ -102,6 +102,7 @@ export const ENTITLEMENT_KEYS = [
 export const PRODUCT_ENTITLEMENT_KEYS = [
   { key: 'max_active_listings', label: 'Maximum active products', enforced: true },
   { key: 'max_categories', label: 'Maximum product categories', enforced: true },
+  { key: 'max_subcategories', label: 'Maximum product subcategories', enforced: true },
   { key: 'max_images_per_listing', label: 'Images per product', enforced: true },
   { key: 'max_videos_per_listing', label: 'Videos per product', enforced: true },
   { key: 'auto_refresh_interval_hours', label: 'Auto-refresh interval (hours)', enforced: true },
@@ -112,6 +113,7 @@ export const PRODUCT_ENTITLEMENT_KEYS = [
 export const SERVICE_ENTITLEMENT_KEYS = [
   { key: 'max_active_services', label: 'Maximum active services', enforced: true },
   { key: 'max_service_categories', label: 'Maximum service categories', enforced: true },
+  { key: 'max_service_subcategories', label: 'Maximum service subcategories', enforced: true },
   { key: 'max_service_images', label: 'Images per service portfolio', enforced: true },
   { key: 'max_service_videos', label: 'Videos per service portfolio', enforced: true },
   { key: 'auto_refresh_interval_hours', label: 'Auto-refresh interval (hours)', enforced: true },

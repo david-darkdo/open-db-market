@@ -149,6 +149,23 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
     },
   });
 
+  const { data: subcatUsage } = useQuery({
+    queryKey: ['seller-subcategory-usage', seller.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_seller_subcategory_usage' as any, { p_seller_id: seller.id });
+      if (error) return null;
+      return data as {
+        mode: string;
+        key: string;
+        limit: number;
+        used_count: number;
+        used_subcategory_ids: string[];
+        remaining: number;
+        is_at_limit: boolean;
+      };
+    },
+  });
+
   const mediaKey = ['editor-media', current?.id];
   const { data: media = [] } = useQuery({ queryKey: mediaKey, enabled: !!current, queryFn: async () => { const r = await supabase.from('listing_media').select('id,role,position,media_id,media_assets(storage_path,resource_type,mime_type)').eq('listing_id', current?.id ?? '').order('position'); if (r.error) throw r.error; const urls = await signedUrls((r.data ?? []).map(m => (m.media_assets as any)?.storage_path ?? '')); return (r.data ?? []).map(m => ({ ...m, url: urls[(m.media_assets as any)?.storage_path ?? ''] })); } });
 
@@ -256,6 +273,13 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
         const isCurrentListingCat = listing?.category_id === category;
         if (catUsage.is_at_limit && !isAlreadyUsed && !isCurrentListingCat) {
           e['category'] = `Your plan allows up to ${catUsage.limit} distinct categories. You are currently using ${catUsage.used_count}. Upgrade your plan to post in new categories.`;
+        }
+      }
+      if (sub && subcatUsage && subcatUsage.limit > 0) {
+        const isAlreadyUsedSub = (subcatUsage.used_subcategory_ids || []).includes(sub);
+        const isCurrentListingSub = listing?.subcategory_id === sub;
+        if (subcatUsage.is_at_limit && !isAlreadyUsedSub && !isCurrentListingSub) {
+          e['subcategory'] = `Your plan allows up to ${subcatUsage.limit} distinct subcategories. You are currently using ${subcatUsage.used_count}. Upgrade your plan to post in new subcategories.`;
         }
       }
     }
@@ -447,7 +471,39 @@ export function ListingWizard({ seller, listing, onSaved, onBack }: { seller: My
         </select>
         <Err m={errs['category']} />
       </div>
-      <div><Label htmlFor="w-sub">Subcategory{requiresSubcategory && <span className="text-primary"> *</span>}</Label><select id="w-sub" className={selectClass} value={sub} aria-invalid={!!errs['subcategory']} disabled={!category || isTaxonomyLoading} onChange={e => handleSubcategoryChange(e.target.value)}><option value="">Select subcategory</option>{categorySubs.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select><Err m={errs['subcategory']} /></div>
+      {subcatUsage && subcatUsage.limit > 0 && category && (
+        <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
+          <span className="font-semibold text-foreground">
+            Subcategory Allowance: <span className="text-primary font-bold">{subcatUsage.used_count}</span> of <span className="text-primary font-bold">{subcatUsage.limit}</span> subcategories used
+          </span>
+          <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${subcatUsage.is_at_limit ? 'bg-amber-500/10 text-amber-600 border border-amber-500/30' : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/30'}`}>
+            {subcatUsage.is_at_limit ? 'Plan Limit Reached' : `${subcatUsage.remaining} remaining`}
+          </span>
+        </div>
+      )}
+      <div>
+        <Label htmlFor="w-sub">Subcategory{requiresSubcategory && <span className="text-primary"> *</span>}</Label>
+        <select
+          id="w-sub"
+          className={selectClass}
+          value={sub}
+          aria-invalid={!!errs['subcategory']}
+          disabled={!category || isTaxonomyLoading}
+          onChange={e => handleSubcategoryChange(e.target.value)}
+        >
+          <option value="">Select subcategory</option>
+          {categorySubs.map(s => {
+            const isUsed = Boolean(subcatUsage?.used_subcategory_ids?.includes(s.id));
+            const isBlocked = Boolean(subcatUsage?.is_at_limit && !isUsed && sub !== s.id && listing?.subcategory_id !== s.id);
+            return (
+              <option key={s.id} value={s.id} disabled={isBlocked}>
+                {s.name}{isUsed ? ' ✓ (In Your Plan)' : isBlocked ? ' (Limit reached)' : ''}
+              </option>
+            );
+          })}
+        </select>
+        <Err m={errs['subcategory']} />
+      </div>
       <div><Label htmlFor="w-family">Product family{requiresFamily && <span className="text-primary"> *</span>}</Label><select id="w-family" className={selectClass} value={family} aria-invalid={!!errs['family']} disabled={!category || isTaxonomyLoading || (categorySubs.length > 0 && !sub)} onChange={e => handleFamilyChange(e.target.value)}><option value="">Select product family</option>{families.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select><Err m={errs['family']} /><p className="mt-1 text-xs text-muted-foreground">Products in the same family appear together as related products and load family-specific technical specifications.</p></div>
       {isTaxonomyLoading && category && (
         <p className="text-xs text-muted-foreground">Loading specifications for selected category…</p>
