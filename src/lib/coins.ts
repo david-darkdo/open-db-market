@@ -312,6 +312,9 @@ export async function finalizeCoinSubscription(
 
   if (error) throw error;
   const res = data as any;
+  if (!res.success) {
+    throw new Error(res.error || res.message || 'Failed to finalize coin subscription');
+  }
   return {
     success: res.success,
     subscriptionId: res.subscription_id,
