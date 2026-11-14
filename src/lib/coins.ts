@@ -243,15 +243,11 @@ export async function submitCoinPurchasePaymentProof(
   proofMediaId: string,
   narration?: string
 ): Promise<{ success: boolean }> {
-  const { error } = await supabase
-    .from('coin_purchase_orders' as any)
-    .update({
-      proof_media_id: proofMediaId,
-      status: 'processing',
-      verification_notes: narration || null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', orderId);
+  const { error } = await supabase.rpc('submit_coin_purchase_proof' as any, {
+    p_order_id: orderId,
+    p_proof_media_id: proofMediaId,
+    p_customer_narration: narration || null,
+  });
 
   if (error) throw error;
   return { success: true };

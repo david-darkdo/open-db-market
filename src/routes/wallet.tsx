@@ -36,6 +36,7 @@ import {
   CoinPurchaseOrder,
   WalletSummary,
 } from '@/lib/coins';
+import { getReceivingAccountsFn } from '@/lib/subscription.functions';
 import { uploadMedia, IMAGE_ACCEPT } from '@/lib/seller';
 
 export const Route = createFileRoute('/wallet')({
@@ -102,11 +103,44 @@ function WalletPage() {
     queryFn: () => fetchUserCoinOrders(userId!),
   });
 
-  const primaryRate = currencyRates[0]?.price_per_coin ?? 50;
+  // Receiving Bank Accounts Query
+  const { data: receivingAccounts = [] } = useQuery({
+    queryKey: ['receiving-bank-accounts-wallet'],
+    queryFn: async () => {
+      try {
+        const accs = await getReceivingAccountsFn({ data: { currencyCode: 'NGN' } });
+        if (Array.isArray(accs) && accs.length > 0) return accs;
+      } catch (err) {
+        console.warn('[wallet] getReceivingAccountsFn fallback to client:', err);
+      }
+      try {
+        const { data, error } = await (supabase as any)
+          .from('receiving_bank_accounts')
+          .select('*')
+          .eq('is_active', true)
+          .eq('currency_code', 'NGN')
+          .order('sort_order', { ascending: true });
+        if (error) throw error;
+        return Array.isArray(data) ? data : [];
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const activeBankAccount = receivingAccounts[0] || null;
+
+  // Strict active currency rate check - NO silent fallback to 50
+  const activeRateObj = currencyRates.find((r: any) => r.currency_code === 'NGN') ?? currencyRates[0];
+  const primaryRate = activeRateObj && Number(activeRateObj.price_per_coin) > 0 ? Number(activeRateObj.price_per_coin) : null;
 
   const handleStartPurchase = async (pkg: CoinPackage) => {
     if (!userId) {
       alert('Please sign in to buy coins.');
+      return;
+    }
+    if (!primaryRate) {
+      alert('Coin purchases are temporarily unavailable as active currency rates are not configured.');
       return;
     }
     setSelectedPkg(pkg);
@@ -203,7 +237,7 @@ function WalletPage() {
                 <Sparkles className="h-3 w-3" /> Zitro Digital Coin
               </span>
               <span className="text-xs text-muted-foreground font-medium">
-                Official Commercial Rate: ₦{primaryRate} / Coin
+                {primaryRate ? `Official Commercial Rate: ₦${primaryRate} / Coin` : 'Official Commercial Rate: Unavailable'}
               </span>
             </div>
             <h1 className="font-display text-3xl font-extrabold sm:text-4xl text-foreground">
@@ -258,6 +292,12 @@ function WalletPage() {
       </div>
 
       {/* FEEDBACK BANNERS */}
+      {!primaryRate && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+          <Info className="h-4 w-4 shrink-0 text-amber-600" />
+          <span>Coin purchases are temporarily unavailable as active currency exchange rates are being updated. Direct subscriptions remain accessible.</span>
+        </div>
+      )}
       {orderSuccessMessage && (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-700 dark:text-emerald-300 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -309,11 +349,11 @@ function WalletPage() {
                   <p className="font-display text-lg font-bold">₦{Number(pkg.price_amount).toLocaleString()}</p>
                   <Button
                     onClick={() => handleStartPurchase(pkg)}
-                    disabled={isCreatingOrder}
+                    disabled={isCreatingOrder || !primaryRate}
                     className={`w-full text-xs font-semibold ${isPopular ? 'bg-amber-600 hover:bg-amber-700 text-white' : ''}`}
                     variant={isPopular ? 'default' : 'outline'}
                   >
-                    {isCreatingOrder && selectedPkg?.id === pkg.id ? 'Creating Order...' : 'Buy Package'}
+                    {isCreatingOrder && selectedPkg?.id === pkg.id ? 'Creating Order...' : !primaryRate ? 'Rate Unavailable' : 'Buy Package'}
                   </Button>
                 </div>
               </div>
@@ -512,32 +552,41 @@ function WalletPage() {
 
               {/* Bank Account Details */}
               <div className="rounded-xl border bg-secondary/30 p-4 space-y-3 text-xs">
-                <p className="font-bold text-foreground">Official Corporate Bank Account:</p>
-                <div className="space-y-1.5 font-mono text-[11px]">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground font-sans">Bank Name:</span>
-                    <span className="font-bold text-foreground">Zenith Bank</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground font-sans">Account Name:</span>
-                    <span className="font-bold text-foreground">Zitro Market Global Ventures</span>
-                  </div>
-                  <div className="flex justify-between items-center bg-card p-2 rounded border">
-                    <span className="text-muted-foreground font-sans">Account Number:</span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-base text-foreground tracking-wider">1012345678</span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs gap-1"
-                        onClick={() => handleCopyText('1012345678', 'account')}
-                      >
-                        {copiedAccount ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
-                        {copiedAccount ? 'Copied' : 'Copy'}
-                      </Button>
+                <p className="font-bold text-foreground">Official Receiving Bank Account:</p>
+                {activeBankAccount ? (
+                  <div className="space-y-1.5 font-mono text-[11px]">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground font-sans">Bank Name:</span>
+                      <span className="font-bold text-foreground">{activeBankAccount.bank_name}</span>
                     </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground font-sans">Account Name:</span>
+                      <span className="font-bold text-foreground">{activeBankAccount.account_name}</span>
+                    </div>
+                    <div className="flex justify-between items-center bg-card p-2 rounded border">
+                      <span className="text-muted-foreground font-sans">Account Number:</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-base text-foreground tracking-wider">{activeBankAccount.account_number}</span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs gap-1"
+                          onClick={() => handleCopyText(activeBankAccount.account_number, 'account')}
+                        >
+                          {copiedAccount ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+                          {copiedAccount ? 'Copied' : 'Copy'}
+                        </Button>
+                      </div>
+                    </div>
+                    {activeBankAccount.instructions && (
+                      <p className="text-[10px] text-muted-foreground font-sans pt-1 italic">{activeBankAccount.instructions}</p>
+                    )}
                   </div>
-                </div>
+                ) : (
+                  <div className="p-3 text-center text-muted-foreground bg-muted/30 rounded border">
+                    No active receiving bank account configured. Please contact financial operations.
+                  </div>
+                )}
                 <p className="text-[11px] text-muted-foreground">
                   * Important: Include <strong>{activeOrder.reference}</strong> in your transfer narration.
                 </p>

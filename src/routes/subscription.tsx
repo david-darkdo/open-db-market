@@ -190,10 +190,10 @@ function SubscriptionPage() {
     queryFn: () => fetchActiveCurrencyRates(),
   });
 
-  const getActiveRateForPlan = (plan: any): number => {
+  const getActiveRateForPlan = (plan: any): number | null => {
     const currency = plan?.currency_code || 'NGN';
     const match = currencyRates.find((r: any) => r.currency_code === currency);
-    return match ? Number(match.price_per_coin) : 50;
+    return match && Number(match.price_per_coin) > 0 ? Number(match.price_per_coin) : null;
   };
 
   const handleCloseModal = async () => {
@@ -223,6 +223,11 @@ function SubscriptionPage() {
         ? Number(selectedPlan.promo_amount_monthly)
         : Number(selectedPlan.amount_monthly);
       const coinRate = getActiveRateForPlan(selectedPlan);
+      if (!coinRate || coinRate <= 0) {
+        setCoinError('Coin payments are currently unavailable because no active currency exchange rate is configured.');
+        setCoinPaying(false);
+        return;
+      }
       const requiredCoins = Math.ceil(effectiveAmount / coinRate);
 
       const reservation = await reserveCoinsForSubscription(
@@ -256,6 +261,11 @@ function SubscriptionPage() {
         ? Number(selectedPlan.promo_amount_monthly)
         : Number(selectedPlan.amount_monthly);
       const coinRate = getActiveRateForPlan(selectedPlan);
+      if (!coinRate || coinRate <= 0) {
+        setCoinError('Coin payments are currently unavailable because no active currency exchange rate is configured.');
+        setCoinPaying(false);
+        return;
+      }
       const coinValue = coinsToApply * coinRate;
       const remainingCash = Math.max(0, effectiveAmount - coinValue);
 
@@ -758,6 +768,16 @@ function SubscriptionPage() {
                       ? Number(selectedPlan.promo_amount_monthly)
                       : Number(selectedPlan.amount_monthly);
                     const coinRate = getActiveRateForPlan(selectedPlan);
+                    if (!coinRate || coinRate <= 0) {
+                      return (
+                        <div className="rounded-xl border border-dashed border-border/60 bg-secondary/10 p-4 text-center">
+                          <p className="font-semibold text-xs text-foreground">Coin Payments Temporarily Unavailable</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">
+                            Active exchange rates for {selectedPlan.currency_code || 'NGN'} are currently undergoing updates. Please proceed with Direct Bank Transfer below.
+                          </p>
+                        </div>
+                      );
+                    }
                     const requiredCoins = Math.ceil(effectivePrice / coinRate);
                     const spendableCoins = walletSummary?.spendable_balance ?? 0;
                     const canPayFull = spendableCoins >= requiredCoins;

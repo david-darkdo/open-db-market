@@ -85,20 +85,37 @@ export function SiteHeader() {
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/70" onClick={close} />
           <div className="absolute right-0 top-0 flex h-full w-72 flex-col gap-1 border-l border-ink-border bg-ink p-5 text-ink-foreground">
-            <div className="mb-4 grid min-h-12 grid-cols-[1fr_auto_1fr] items-center gap-2">
-              <span className="flex min-w-0 items-center gap-1.5 font-display text-sm font-extrabold justify-self-start">
-                <img src="/logo.png" alt="" width={28} height={28} className="size-7 shrink-0 object-contain" />
-                <span className="truncate whitespace-nowrap leading-none">ZITRO <span className="text-primary">MARKET</span></span>
-              </span>
-              <div className="flex justify-center items-center">
+            <div className="mb-4 flex min-h-12 items-center justify-between gap-2 border-b border-ink-border/50 pb-3">
+              {/* Col 1: Brand with logo + stacked ZITRO / MARKET */}
+              <div className="flex shrink-0 items-center gap-2">
+                <img src="/logo.png" alt="Zitro Market" width={28} height={28} className="size-7 shrink-0 object-contain" />
+                <div className="flex flex-col font-display font-extrabold leading-tight">
+                  <span className="text-xs tracking-wide text-foreground">ZITRO</span>
+                  <span className="text-[10px] tracking-wider text-primary">MARKET</span>
+                </div>
+              </div>
+
+              {/* Col 2: Independent Center Active Subscription Badge */}
+              <div className="flex flex-1 items-center justify-center px-1">
                 {activePlan?.icon_key ? (
-                  <span aria-label="Active subscription plan" className="flex shrink-0 flex-col items-center gap-0.5 text-success">
-                    <PlanIcon iconKey={activePlan.icon_key} className="size-7" />
-                    <span className="text-[9px] font-extrabold tracking-wider">ACTIVE</span>
-                  </span>
+                  <div aria-label="Active subscription plan" className="flex shrink-0 flex-col items-center gap-0.5 text-success">
+                    <PlanIcon iconKey={activePlan.icon_key} className="size-6 text-success" />
+                    <span className="text-[8px] font-black tracking-widest leading-none">ACTIVE</span>
+                  </div>
                 ) : null}
               </div>
-              <Button type="button" variant="ghost" size="icon" aria-label="Close menu" onClick={close} className="size-9 justify-self-end rounded-full hover:text-primary"><X className="size-5" /></Button>
+
+              {/* Col 3: Independent Close Button */}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close menu"
+                onClick={close}
+                className="size-9 shrink-0 rounded-full hover:bg-secondary hover:text-primary"
+              >
+                <X className="size-5" />
+              </Button>
             </div>
 
             {/* Profile Navigation for both product merchants and service providers */}

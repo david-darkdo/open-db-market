@@ -320,14 +320,13 @@ function Home() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-12">
-      {/* Brand Positioning Statement */}
-      <div className="pt-3 pb-1 text-center">
-        <p className="text-xs sm:text-sm font-medium text-muted-foreground max-w-2xl mx-auto tracking-tight">
-          A world of products, services and possibilities — discover businesses, explore showrooms and connect with independent sellers on Zitro Market.
-        </p>
-      </div>
-      {/* Moving Category Navigation Sections */}
-      <div className="pt-2 space-y-1">
+      {/* Brand Positioning Statement (Preserved for accessibility & SEO indexing, hidden from visible layout) */}
+      <h1 className="sr-only">
+        Zitro Market — A world of products, services and possibilities — discover businesses, explore showrooms and connect with independent sellers.
+      </h1>
+
+      {/* Moving Category Navigation Sections directly below header */}
+      <div className="pt-1 space-y-1">
         {/* Product categories marquee: Right-to-Left (rtl) */}
         <CategoryCarousel
           allLabel="All Products"
