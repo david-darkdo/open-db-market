@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, Coins, Copy, CreditCard, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
+import { Bell, Check, Coins, Copy, CreditCard, Gift, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useIsAdmin } from '@/lib/admin';
@@ -84,7 +84,7 @@ export function SiteHeader() {
       {open && (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
           <button type="button" aria-label="Close menu" className="absolute inset-0 bg-ink/70" onClick={close} />
-          <div className="absolute right-0 top-0 flex h-full w-72 flex-col gap-1 border-l border-ink-border bg-ink p-5 text-ink-foreground">
+          <div className="absolute right-0 top-0 flex h-full w-72 flex-col gap-1 overflow-y-auto border-l border-ink-border bg-ink p-5 text-ink-foreground">
             <div className="mb-4 flex min-h-12 items-center justify-between gap-2 border-b border-ink-border/50 pb-3">
               {/* Col 1: Brand with logo + stacked ZITRO / MARKET */}
               <div className="flex shrink-0 items-center gap-2">
@@ -148,6 +148,10 @@ export function SiteHeader() {
                   </span>
                 )}
               </div>
+            </Link>
+
+            <Link to="/referrals" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+              <Gift className="size-5 text-primary" />Referrals & Rewards
             </Link>
 
             <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">

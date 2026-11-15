@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { syncPendingReferralAttribution } from '@/lib/referrals';
 import { toast } from 'sonner';
 
 export const Route = createFileRoute('/auth/callback')({
@@ -19,6 +20,7 @@ function AuthCallbackPage() {
         if (sessionErr) throw sessionErr;
 
         if (data.session) {
+          await syncPendingReferralAttribution(data.session.user?.id);
           toast.success('Email verified successfully!');
           navigate({ to: '/', search: { category: '' }, replace: true });
           return;
@@ -28,8 +30,9 @@ function AuthCallbackPage() {
         const params = new URLSearchParams(window.location.search);
         const code = params.get('code');
         if (code) {
-          const { error: exchangeErr } = await supabase.auth.exchangeCodeForSession(code);
+          const { data: exData, error: exchangeErr } = await supabase.auth.exchangeCodeForSession(code);
           if (exchangeErr) throw exchangeErr;
+          await syncPendingReferralAttribution(exData?.session?.user?.id);
           toast.success('Account verified!');
           navigate({ to: '/', search: { category: '' }, replace: true });
           return;
@@ -39,11 +42,12 @@ function AuthCallbackPage() {
         const tokenHash = params.get('token_hash');
         const type = params.get('type');
         if (tokenHash && type) {
-          const { error: otpErr } = await supabase.auth.verifyOtp({
+          const { data: otpData, error: otpErr } = await supabase.auth.verifyOtp({
             token_hash: tokenHash,
             type: type as any,
           });
           if (otpErr) throw otpErr;
+          await syncPendingReferralAttribution(otpData?.user?.id);
           toast.success('Account verified!');
           navigate({ to: '/', search: { category: '' }, replace: true });
           return;

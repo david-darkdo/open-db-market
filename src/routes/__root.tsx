@@ -16,6 +16,8 @@ import { SiteHeader, BottomNav } from "@/components/SiteHeader";
 import { AuthProvider } from "@/lib/auth";
 import { Toaster } from "@/components/ui/sonner";
 import { initTheme } from "@/lib/theme";
+import { captureReferralFromCurrentUrl, syncPendingReferralAttribution } from "@/lib/referrals";
+import { supabase } from "@/integrations/supabase/client";
 
 function NotFoundComponent() {
   return (
@@ -136,17 +138,45 @@ function RootComponent() {
   const router = useRouter();
   useEffect(() => {
     initTheme();
+    void captureReferralFromCurrentUrl();
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
     }
   }, []);
 
   return (
-    <QueryClientProvider client={queryClient}><AuthProvider onChange={(ev) => { router.invalidate(); if (ev !== "SIGNED_OUT") queryClient.invalidateQueries(); }}>
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground">Skip to content</a>
-      <SiteHeader />
-      <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0"><Suspense fallback={null}><Outlet /></Suspense></div>
-      <BottomNav /><Toaster />
-    </AuthProvider></QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider
+        onChange={(ev) => {
+          router.invalidate();
+          if (ev !== "SIGNED_OUT") {
+            queryClient.invalidateQueries();
+            supabase.auth
+              .getUser()
+              .then(({ data }) => {
+                if (data?.user?.id) {
+                  void syncPendingReferralAttribution(data.user.id);
+                }
+              })
+              .catch(() => {});
+          }
+        }}
+      >
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground"
+        >
+          Skip to content
+        </a>
+        <SiteHeader />
+        <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0">
+          <Suspense fallback={null}>
+            <Outlet />
+          </Suspense>
+        </div>
+        <BottomNav />
+        <Toaster />
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }

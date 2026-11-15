@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { AlertCircle, BarChart3, BadgeCheck, CheckCircle2, Circle, Layers, Pencil, Store } from 'lucide-react';
+import { AlertCircle, BarChart3, BadgeCheck, CheckCircle2, Circle, Gift, Layers, Pencil, Store } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { evaluateBusinessProfileCompletion } from '@/lib/format';
@@ -128,14 +128,22 @@ function SellerCentre() {
           </button>
         </div>
 
-        {seller.store?.slug && (
+        <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link to="/s/$slug" params={{ slug: seller.store.slug }}>
-              <Store className="size-3.5" />
-              <span>View Public Showroom</span>
+            <Link to="/referrals">
+              <Gift className="size-3.5 text-primary" />
+              <span>Onboarding & Referrals</span>
             </Link>
           </Button>
-        )}
+          {seller.store?.slug && (
+            <Button asChild variant="outline" size="sm">
+              <Link to="/s/$slug" params={{ slug: seller.store.slug }}>
+                <Store className="size-3.5" />
+                <span>View Public Showroom</span>
+              </Link>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Private Business Profile Status & Completion Panel (Seller Centre only, never shown publicly) */}

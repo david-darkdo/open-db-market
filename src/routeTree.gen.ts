@@ -17,6 +17,7 @@ import { Route as CartRouteImport } from './routes/cart'
 import { Route as CreateRouteImport } from './routes/create'
 import { Route as IndexnowDottxtRouteImport } from './routes/indexnow[.]txt'
 import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as ReferralsRouteImport } from './routes/referrals'
 import { Route as SavedRouteImport } from './routes/saved'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as ServicesRouteImport } from './routes/services'
@@ -34,6 +35,7 @@ import { Route as AdminPaymentsRouteImport } from './routes/admin.payments'
 import { Route as AdminPlansRouteImport } from './routes/admin.plans'
 import { Route as AdminProductArchitectureRouteImport } from './routes/admin.product-architecture'
 import { Route as AdminProductListingsRouteImport } from './routes/admin.product-listings'
+import { Route as AdminReferralsRouteImport } from './routes/admin.referrals'
 import { Route as AdminSeoRouteImport } from './routes/admin.seo'
 import { Route as AdminServiceArchitectureRouteImport } from './routes/admin.service-architecture'
 import { Route as AdminServiceListingsRouteImport } from './routes/admin.service-listings'
@@ -90,6 +92,11 @@ const IndexnowDottxtRoute = IndexnowDottxtRouteImport.update({
 const ProfileRoute = ProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReferralsRoute = ReferralsRouteImport.update({
+  id: '/referrals',
+  path: '/referrals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SavedRoute = SavedRouteImport.update({
@@ -176,6 +183,11 @@ const AdminProductArchitectureRoute =
 const AdminProductListingsRoute = AdminProductListingsRouteImport.update({
   id: '/product-listings',
   path: '/product-listings',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminReferralsRoute = AdminReferralsRouteImport.update({
+  id: '/referrals',
+  path: '/referrals',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminSeoRoute = AdminSeoRouteImport.update({
@@ -278,6 +290,7 @@ export interface FileRoutesByFullPath {
   '/create': typeof CreateRoute
   '/indexnow.txt': typeof IndexnowDottxtRoute
   '/profile': typeof ProfileRoute
+  '/referrals': typeof ReferralsRoute
   '/saved': typeof SavedRoute
   '/search': typeof SearchRoute
   '/services': typeof ServicesRoute
@@ -294,6 +307,7 @@ export interface FileRoutesByFullPath {
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
   '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/referrals': typeof AdminReferralsRoute
   '/admin/seo': typeof AdminSeoRoute
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
   '/admin/service-listings': typeof AdminServiceListingsRoute
@@ -321,6 +335,7 @@ export interface FileRoutesByTo {
   '/create': typeof CreateRoute
   '/indexnow.txt': typeof IndexnowDottxtRoute
   '/profile': typeof ProfileRoute
+  '/referrals': typeof ReferralsRoute
   '/saved': typeof SavedRoute
   '/search': typeof SearchRoute
   '/services': typeof ServicesRoute
@@ -337,6 +352,7 @@ export interface FileRoutesByTo {
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
   '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/referrals': typeof AdminReferralsRoute
   '/admin/seo': typeof AdminSeoRoute
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
   '/admin/service-listings': typeof AdminServiceListingsRoute
@@ -367,6 +383,7 @@ export interface FileRoutesById {
   '/create': typeof CreateRoute
   '/indexnow.txt': typeof IndexnowDottxtRoute
   '/profile': typeof ProfileRoute
+  '/referrals': typeof ReferralsRoute
   '/saved': typeof SavedRoute
   '/search': typeof SearchRoute
   '/services': typeof ServicesRoute
@@ -383,6 +400,7 @@ export interface FileRoutesById {
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
   '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/referrals': typeof AdminReferralsRoute
   '/admin/seo': typeof AdminSeoRoute
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
   '/admin/service-listings': typeof AdminServiceListingsRoute
@@ -413,6 +431,7 @@ export interface FileRouteTypes {
     | '/create'
     | '/indexnow.txt'
     | '/profile'
+    | '/referrals'
     | '/saved'
     | '/search'
     | '/services'
@@ -429,6 +448,7 @@ export interface FileRouteTypes {
     | '/admin/plans'
     | '/admin/product-architecture'
     | '/admin/product-listings'
+    | '/admin/referrals'
     | '/admin/seo'
     | '/admin/service-architecture'
     | '/admin/service-listings'
@@ -456,6 +476,7 @@ export interface FileRouteTypes {
     | '/create'
     | '/indexnow.txt'
     | '/profile'
+    | '/referrals'
     | '/saved'
     | '/search'
     | '/services'
@@ -472,6 +493,7 @@ export interface FileRouteTypes {
     | '/admin/plans'
     | '/admin/product-architecture'
     | '/admin/product-listings'
+    | '/admin/referrals'
     | '/admin/seo'
     | '/admin/service-architecture'
     | '/admin/service-listings'
@@ -501,6 +523,7 @@ export interface FileRouteTypes {
     | '/create'
     | '/indexnow.txt'
     | '/profile'
+    | '/referrals'
     | '/saved'
     | '/search'
     | '/services'
@@ -517,6 +540,7 @@ export interface FileRouteTypes {
     | '/admin/plans'
     | '/admin/product-architecture'
     | '/admin/product-listings'
+    | '/admin/referrals'
     | '/admin/seo'
     | '/admin/service-architecture'
     | '/admin/service-listings'
@@ -547,6 +571,7 @@ export interface RootRouteChildren {
   CreateRoute: typeof CreateRoute
   IndexnowDottxtRoute: typeof IndexnowDottxtRoute
   ProfileRoute: typeof ProfileRoute
+  ReferralsRoute: typeof ReferralsRoute
   SavedRoute: typeof SavedRoute
   SearchRoute: typeof SearchRoute
   ServicesRoute: typeof ServicesRoute
@@ -622,6 +647,13 @@ declare module '@tanstack/react-router' {
       path: '/profile'
       fullPath: '/profile'
       preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/referrals': {
+      id: '/referrals'
+      path: '/referrals'
+      fullPath: '/referrals'
+      preLoaderRoute: typeof ReferralsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/saved': {
@@ -741,6 +773,13 @@ declare module '@tanstack/react-router' {
       path: '/product-listings'
       fullPath: '/admin/product-listings'
       preLoaderRoute: typeof AdminProductListingsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/referrals': {
+      id: '/admin/referrals'
+      path: '/referrals'
+      fullPath: '/admin/referrals'
+      preLoaderRoute: typeof AdminReferralsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/seo': {
@@ -892,6 +931,7 @@ interface AdminRouteChildren {
   AdminPlansRoute: typeof AdminPlansRoute
   AdminProductArchitectureRoute: typeof AdminProductArchitectureRoute
   AdminProductListingsRoute: typeof AdminProductListingsRoute
+  AdminReferralsRoute: typeof AdminReferralsRoute
   AdminSeoRoute: typeof AdminSeoRoute
   AdminServiceArchitectureRoute: typeof AdminServiceArchitectureRoute
   AdminServiceListingsRoute: typeof AdminServiceListingsRoute
@@ -911,6 +951,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminPlansRoute: AdminPlansRoute,
   AdminProductArchitectureRoute: AdminProductArchitectureRoute,
   AdminProductListingsRoute: AdminProductListingsRoute,
+  AdminReferralsRoute: AdminReferralsRoute,
   AdminSeoRoute: AdminSeoRoute,
   AdminServiceArchitectureRoute: AdminServiceArchitectureRoute,
   AdminServiceListingsRoute: AdminServiceListingsRoute,
@@ -942,6 +983,7 @@ const rootRouteChildren: RootRouteChildren = {
   CreateRoute: CreateRoute,
   IndexnowDottxtRoute: IndexnowDottxtRoute,
   ProfileRoute: ProfileRoute,
+  ReferralsRoute: ReferralsRoute,
   SavedRoute: SavedRoute,
   SearchRoute: SearchRoute,
   ServicesRoute: ServicesRoute,

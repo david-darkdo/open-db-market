@@ -1,6 +1,6 @@
-import { createFileRoute, Link, useNavigate, Navigate } from '@tanstack/react-router';
+import { createFileRoute, useNavigate, Navigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff, CheckCircle2, RotateCw, Mail } from 'lucide-react';
+import { Eye, EyeOff, CheckCircle2, RotateCw, Mail, Gift, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
@@ -8,15 +8,28 @@ import { pageHead } from '@/lib/seo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  captureReferralFromCurrentUrl,
+  getStoredReferralAttribution,
+  normalizeReferralCodeInput,
+  storeReferralAttribution,
+  syncPendingReferralAttribution,
+  validateReferralCode,
+} from '@/lib/referrals';
 
 export const Route = createFileRoute('/auth')({
-  validateSearch: (s: Record<string, unknown>): { redirect?: string } => (typeof s['redirect'] === 'string' ? { redirect: s['redirect'] } : {}),
+  validateSearch: (s: Record<string, unknown>): { redirect?: string; ref?: string } => {
+    const out: { redirect?: string; ref?: string } = {};
+    if (typeof s['redirect'] === 'string' && s['redirect']) out.redirect = s['redirect'];
+    if (typeof s['ref'] === 'string' && s['ref']) out.ref = normalizeReferralCodeInput(s['ref']);
+    return out;
+  },
   head: () => pageHead('Sign in', 'Sign in or create your Zitro Market account to save items and sell.', { noindex: true }),
   component: AuthPage,
 });
 
 function AuthPage() {
-  const { redirect } = Route.useSearch();
+  const { redirect, ref: urlRef } = Route.useSearch();
   const { user } = useAuth();
   const navigate = useNavigate();
   const postAuthTarget = (redirect && redirect.startsWith('/') && !redirect.startsWith('//')) ? redirect : '/';
@@ -29,7 +42,7 @@ function AuthPage() {
     }
   };
 
-  const [mode, setMode] = useState<'in' | 'up' | 'confirm_sent' | 'code'>('in');
+  const [mode, setMode] = useState<'in' | 'up' | 'confirm_sent' | 'code'>(() => (urlRef ? 'up' : 'in'));
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -42,6 +55,46 @@ function AuthPage() {
   const [info, setInfo] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
 
+  // Referral attribution state
+  const [referralInput, setReferralInput] = useState('');
+  const [referralMethod, setReferralMethod] = useState<'link' | 'manual_code'>('manual_code');
+  const [referrerDisplayName, setReferrerDisplayName] = useState<string | null>(null);
+  const [referralError, setReferralError] = useState('');
+  const [validatingRef, setValidatingRef] = useState(false);
+
+  // Capture referral code from URL or localStorage on mount
+  useEffect(() => {
+    async function initReferral() {
+      const captured = await captureReferralFromCurrentUrl();
+      const effectiveCode = normalizeReferralCodeInput(urlRef || captured?.code || '');
+      if (effectiveCode) {
+        const method = urlRef ? 'link' : (captured?.method ?? 'link');
+        setReferralInput(effectiveCode);
+        setReferralMethod(method);
+        if (urlRef) {
+          setMode('up');
+        }
+        try {
+          setValidatingRef(true);
+          const v = await validateReferralCode(effectiveCode);
+          if (v.valid) {
+            setReferrerDisplayName(v.referrer_display_name ?? 'Zitro Market Member');
+            setReferralError('');
+            storeReferralAttribution(v.code || effectiveCode, method, '/auth');
+          } else {
+            setReferrerDisplayName(null);
+            setReferralError(v.message || 'Referral code is not active.');
+          }
+        } catch {
+          // Non-blocking
+        } finally {
+          setValidatingRef(false);
+        }
+      }
+    }
+    void initReferral();
+  }, [urlRef]);
+
   // 60-second cooldown timer for resend OTP
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -53,14 +106,16 @@ function AuthPage() {
 
   // Check URL hash/search for verification tokens on mount and listen for real-time auth events
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session) {
+        await syncPendingReferralAttribution(session.user?.id);
         postAuthNavigate();
       }
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (session && (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'TOKEN_REFRESHED')) {
+        await syncPendingReferralAttribution(session.user?.id);
         postAuthNavigate();
       }
     });
@@ -70,10 +125,36 @@ function AuthPage() {
     };
   }, []);
 
+  async function handleCheckManualReferralCode(rawVal: string) {
+    const clean = normalizeReferralCodeInput(rawVal);
+    setReferralInput(clean);
+    setReferralMethod('manual_code');
+    setReferralError('');
+    setReferrerDisplayName(null);
+    if (!clean) return;
+    if (clean.length < 4) return;
+    try {
+      setValidatingRef(true);
+      const v = await validateReferralCode(clean);
+      if (v.valid) {
+        setReferrerDisplayName(v.referrer_display_name ?? 'Zitro Market Member');
+        storeReferralAttribution(v.code || clean, 'manual_code', '/auth');
+      } else {
+        setReferralError(v.message || 'Invalid referral code.');
+      }
+    } catch {
+      // ignore
+    } finally {
+      setValidatingRef(false);
+    }
+  }
+
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setErr('');
     setInfo('');
+
+    const cleanReferral = normalizeReferralCodeInput(referralInput || getStoredReferralAttribution()?.code || '');
 
     if (mode === 'up') {
       const trimmedName = name.trim();
@@ -89,6 +170,18 @@ function AuthPage() {
         setErr('Passwords do not match. Please verify both passwords.');
         return;
       }
+      if (cleanReferral) {
+        try {
+          const check = await validateReferralCode(cleanReferral);
+          if (!check.valid) {
+            setErr(check.message || 'The referral code entered is invalid or inactive. Please check the code or clear it to continue.');
+            return;
+          }
+          storeReferralAttribution(check.code || cleanReferral, referralMethod, '/auth');
+        } catch {
+          // Allow server trigger to handle validation if offline
+        }
+      }
     }
 
     setBusy(true);
@@ -103,17 +196,26 @@ function AuthPage() {
             data: {
               display_name: name.trim(),
               full_name: name.trim(),
+              ...(cleanReferral
+                ? {
+                    referral_code: cleanReferral,
+                    referral_method: referralMethod,
+                  }
+                : {}),
             },
           },
         });
         if (error) throw error;
 
-        // If email confirmation is required, show clean confirmation message
         if (!data.session) {
           setMode('confirm_sent');
           setInfo('Please check your email and click the confirmation link to verify your account.');
           setResendCooldown(60);
           return;
+        }
+
+        if (data.session?.user?.id) {
+          await syncPendingReferralAttribution(data.session.user.id);
         }
 
         toast.success('Account created successfully');
@@ -132,6 +234,9 @@ function AuthPage() {
             return;
           }
           throw error;
+        }
+        if (data.session?.user?.id) {
+          await syncPendingReferralAttribution(data.session.user.id);
         }
       }
       toast.success('Signed in successfully');
@@ -156,7 +261,6 @@ function AuthPage() {
     }
 
     try {
-      // Strictly use signup verification
       const { data, error } = await supabase.auth.verifyOtp({
         email: email.trim(),
         token,
@@ -177,13 +281,15 @@ function AuthPage() {
         return;
       }
 
-      // Best effort profile name persistence
-      if (data?.user && name.trim()) {
-        try {
-          await supabase.from('profiles').upsert({ id: data.user.id, display_name: name.trim() });
-        } catch {
-          // Non-blocking
+      if (data?.user) {
+        if (name.trim()) {
+          try {
+            await supabase.from('profiles').upsert({ id: data.user.id, display_name: name.trim() });
+          } catch {
+            // Non-blocking
+          }
         }
+        await syncPendingReferralAttribution(data.user.id);
       }
 
       toast.success('Email verified successfully!');
@@ -210,7 +316,6 @@ function AuthPage() {
       });
 
       if (error) {
-        // Fallback to email_change if signup type is not active
         const fb = await supabase.auth.resend({
           type: 'email_change',
           email: email.trim(),
@@ -250,6 +355,15 @@ function AuthPage() {
           ? 'Enter the 6-digit numerical code sent to your email to verify your account.'
           : 'Browse freely as a guest. An account lets you open a seller showroom, manage listings, and save items.'}
       </p>
+
+      {referrerDisplayName && mode === 'up' && (
+        <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+          <Gift className="size-4 shrink-0 text-emerald-500" />
+          <span>
+            Invited by <strong className="font-extrabold">{referrerDisplayName}</strong> ({referralInput})
+          </span>
+        </div>
+      )}
 
       {mode === 'confirm_sent' ? (
         <div className="mt-8 space-y-6">
@@ -418,31 +532,54 @@ function AuthPage() {
           </div>
 
           {mode === 'up' && (
-            <div>
-              <Label htmlFor="confirm-password">Confirm Password</Label>
-              <div className="relative">
-                <Input
-                  id="confirm-password"
-                  name="confirmPassword"
-                  type={showConfirmPassword ? 'text' : 'password'}
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={e => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                  onClick={() => setShowConfirmPassword(p => !p)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
+            <>
+              <div>
+                <Label htmlFor="confirm-password">Confirm Password</Label>
+                <div className="relative">
+                  <Input
+                    id="confirm-password"
+                    name="confirmPassword"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    onClick={() => setShowConfirmPassword(p => !p)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                </div>
               </div>
-            </div>
+
+              <div>
+                <Label htmlFor="referral-code" className="flex items-center justify-between">
+                  <span>Referral Code (Optional)</span>
+                  {validatingRef && <span className="text-[11px] text-muted-foreground">Checking code…</span>}
+                </Label>
+                <Input
+                  id="referral-code"
+                  name="referralCode"
+                  value={referralInput}
+                  onChange={e => void handleCheckManualReferralCode(e.target.value)}
+                  placeholder="e.g. ZM-8K4P9X"
+                  className="font-mono uppercase"
+                />
+                {referralError && (
+                  <p className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+                    <AlertCircle className="size-3.5 shrink-0" />
+                    <span>{referralError}</span>
+                  </p>
+                )}
+              </div>
+            </>
           )}
 
           {err && <p role="alert" className="text-sm font-medium text-destructive">{err}</p>}

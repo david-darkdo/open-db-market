@@ -48,6 +48,7 @@ export const ADMIN_NAV_SECTIONS = [
       { to: '/admin/plans', label: 'Subscription Plans' },
       { to: '/admin/bank-accounts', label: 'Receiving Accounts' },
       { to: '/admin/coins', label: 'Coins & Wallet Economics' },
+      { to: '/admin/referrals', label: 'Referrals & Onboarding' },
     ],
   },
   {
@@ -80,6 +81,7 @@ export const ADMIN_NAV = [
   { to: '/admin/plans', label: 'Subscription Plans' },
   { to: '/admin/bank-accounts', label: 'Receiving Accounts' },
   { to: '/admin/coins', label: 'Coins & Wallet Economics' },
+  { to: '/admin/referrals', label: 'Referrals & Onboarding' },
   { to: '/admin/verification', label: 'Verification Queue' },
   { to: '/admin/support', label: 'Support & Knowledge Base' },
   { to: '/admin/audit', label: 'Activity & Audit Log' },
