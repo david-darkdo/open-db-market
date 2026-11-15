@@ -448,3 +448,70 @@ export async function adminFetchAuditLogs(limit: number = 100): Promise<CoinAudi
   if (error) throw error;
   return (data || []) as unknown as CoinAuditEntry[];
 }
+
+const TX_TYPE_LABELS: Record<string, string> = {
+  purchase: 'Coin Top-Up',
+  coin_purchase: 'Coin Top-Up',
+  reward: 'Platform Reward',
+  onboarding_reward: 'Onboarding Milestone Reward',
+  referral_reward: 'Referral Reward',
+  gift_sent: 'Coin Gift Sent',
+  gift_received: 'Coin Gift Received',
+  transfer_sent: 'Coin Transfer Sent',
+  transfer_received: 'Coin Transfer Received',
+  spend: 'Wallet Spend',
+  subscription_reward: 'Subscription Bonus Coins',
+  subscription_payment: 'Subscription Coin Payment',
+  subscription_partial_payment: 'Subscription Coin Discount',
+  promotion_spend: 'Listing Promotion',
+  subscription_discount: 'Subscription Discount',
+  listing_promotion: 'Listing Promotion',
+  refund: 'Coin Refund',
+  reversal: 'Transaction Reversal',
+  admin_adjustment: 'Admin Adjustment',
+};
+
+const ALWAYS_CREDIT_TYPES = new Set([
+  'purchase',
+  'coin_purchase',
+  'reward',
+  'subscription_reward',
+  'onboarding_reward',
+  'referral_reward',
+  'gift_received',
+  'transfer_received',
+  'refund',
+  'admin_adjustment',
+]);
+
+export function describeCoinTransaction(
+  tx: Pick<CoinTransaction, 'transaction_type' | 'user_id' | 'beneficiary_user_id' | 'reference' | 'metadata' | 'status'>,
+  currentUserId?: string
+): { label: string; isCredit: boolean; detail: string } {
+  const meta = (tx.metadata || {}) as Record<string, any>;
+  const label =
+    TX_TYPE_LABELS[tx.transaction_type] ||
+    tx.transaction_type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+  let isCredit = ALWAYS_CREDIT_TYPES.has(tx.transaction_type);
+  if (tx.transaction_type === 'reversal') {
+    isCredit =
+      meta.direction === 'credit' ||
+      (Boolean(currentUserId) && tx.beneficiary_user_id === currentUserId && tx.user_id !== currentUserId);
+  } else if (tx.transaction_type === 'admin_adjustment' && meta.direction === 'debit') {
+    isCredit = false;
+  }
+
+  const note = typeof meta.note === 'string' && meta.note.trim() ? `"${meta.note.trim()}"` : null;
+  const targetName =
+    typeof meta.recipient_display_name === 'string' && tx.transaction_type === 'gift_sent'
+      ? `To ${meta.recipient_display_name}`
+      : typeof meta.sender_display_name === 'string' && tx.transaction_type === 'gift_received'
+        ? `From ${meta.sender_display_name}`
+        : null;
+
+  const parts = [targetName, note, tx.reference].filter((v): v is string => Boolean(v && v.trim()));
+  const detail = parts.length > 0 ? parts.join(' • ') : '—';
+
+  return { label, isCredit, detail };
+}

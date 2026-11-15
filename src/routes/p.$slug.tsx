@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductLike } from '@/components/ProductLike';
+import { ListingCommentsSection } from '@/components/ListingCommentsSection';
 import { useMySeller } from '@/lib/seller';
 import { useAuth } from '@/lib/auth';
 
@@ -222,6 +223,14 @@ function Product() {
           )}
         </div>
       </div>
+
+      <ListingCommentsSection
+        entityType="product"
+        entityId={l.id}
+        listingTitle={l.title}
+        redirectPath={`/p/${slug}`}
+      />
+
       {data.related.length > 0 && (
         <section className="mt-12">
           <h2 className="mb-5 font-display text-xl font-bold">More from this seller's {((data.listing as any).catalogue_family?.name) ?? data.listing.family?.name ?? 'collection'}</h2>

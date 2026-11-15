@@ -10,6 +10,7 @@ import { useSubscriptionState } from '@/lib/use-subscription-state';
 import { PlanIcon } from '@/components/PlanIcon';
 import { Button } from '@/components/ui/button';
 import { fetchWalletSummary } from '@/lib/coins';
+import { NotificationBellMenu } from '@/components/NotificationBellMenu';
 
 function useSignOut() {
   const qc = useQueryClient();
@@ -72,9 +73,7 @@ export function SiteHeader() {
             </span>
           </Link>
           <div className="flex items-center gap-1">
-            <button type="button" aria-label="Notifications" className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
-              <Bell className="size-5" />
-            </button>
+            <NotificationBellMenu />
             <button type="button" aria-label="Open menu" aria-expanded={open} onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-full text-ink-foreground/80 hover:text-primary">
               <Menu className="size-6" />
             </button>
@@ -148,6 +147,10 @@ export function SiteHeader() {
                   </span>
                 )}
               </div>
+            </Link>
+
+            <Link to="/activity" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+              <Bell className="size-5 text-primary" />Activity & Notifications
             </Link>
 
             <Link to="/referrals" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">

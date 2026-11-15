@@ -404,7 +404,7 @@ function AdminReferralsPage() {
                       Active Commercial Reward Configuration
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      All rules default to disabled (0 Coins) until activated by the Product Owner.
+                      Configure coin reward amounts, activation status, and review gates. Live amounts remain preserved across platform updates.
                     </p>
                   </div>
                   <Button size="sm" variant="outline" onClick={() => setActiveTab('rules')}>

@@ -11,6 +11,7 @@ import { buildServiceJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { ListingMediaGallery, type MediaGalleryItem } from '@/components/ListingMediaGallery';
+import { ListingCommentsSection } from '@/components/ListingCommentsSection';
 
 const serviceQuery = (slug: string) =>
   queryOptions({
@@ -242,6 +243,13 @@ function ServiceDetailPage() {
           )}
         </div>
       </div>
+
+      <ListingCommentsSection
+        entityType="service"
+        entityId={s.id}
+        listingTitle={s.title}
+        redirectPath={`/service/${slug}`}
+      />
     </main>
   );
 }

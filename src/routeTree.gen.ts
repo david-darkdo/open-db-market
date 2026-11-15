@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CartRouteImport } from './routes/cart'
@@ -31,6 +32,7 @@ import { Route as AdminAnalyticsRouteImport } from './routes/admin.analytics'
 import { Route as AdminAuditRouteImport } from './routes/admin.audit'
 import { Route as AdminBankAccountsRouteImport } from './routes/admin.bank-accounts'
 import { Route as AdminCoinsRouteImport } from './routes/admin.coins'
+import { Route as AdminModerationRouteImport } from './routes/admin.moderation'
 import { Route as AdminPaymentsRouteImport } from './routes/admin.payments'
 import { Route as AdminPlansRouteImport } from './routes/admin.plans'
 import { Route as AdminProductArchitectureRouteImport } from './routes/admin.product-architecture'
@@ -62,6 +64,11 @@ const IndexRoute = IndexRouteImport.update({
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ActivityRoute = ActivityRouteImport.update({
+  id: '/activity',
+  path: '/activity',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -162,6 +169,11 @@ const AdminBankAccountsRoute = AdminBankAccountsRouteImport.update({
 const AdminCoinsRoute = AdminCoinsRouteImport.update({
   id: '/coins',
   path: '/coins',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminModerationRoute = AdminModerationRouteImport.update({
+  id: '/moderation',
+  path: '/moderation',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminPaymentsRoute = AdminPaymentsRouteImport.update({
@@ -284,6 +296,7 @@ const CCategorySubRoute = CCategorySubRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/activity': typeof ActivityRoute
   '/admin': typeof AdminRouteWithChildren
   '/auth': typeof AuthRouteWithChildren
   '/cart': typeof CartRoute
@@ -303,6 +316,7 @@ export interface FileRoutesByFullPath {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
@@ -330,6 +344,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/activity': typeof ActivityRoute
   '/auth': typeof AuthRouteWithChildren
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
@@ -348,6 +363,7 @@ export interface FileRoutesByTo {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
@@ -377,6 +393,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/activity': typeof ActivityRoute
   '/admin': typeof AdminRouteWithChildren
   '/auth': typeof AuthRouteWithChildren
   '/cart': typeof CartRoute
@@ -396,6 +413,7 @@ export interface FileRoutesById {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
@@ -425,6 +443,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/activity'
     | '/admin'
     | '/auth'
     | '/cart'
@@ -444,6 +463,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/moderation'
     | '/admin/payments'
     | '/admin/plans'
     | '/admin/product-architecture'
@@ -471,6 +491,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/activity'
     | '/auth'
     | '/cart'
     | '/create'
@@ -489,6 +510,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/moderation'
     | '/admin/payments'
     | '/admin/plans'
     | '/admin/product-architecture'
@@ -517,6 +539,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_authenticated'
+    | '/activity'
     | '/admin'
     | '/auth'
     | '/cart'
@@ -536,6 +559,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/moderation'
     | '/admin/payments'
     | '/admin/plans'
     | '/admin/product-architecture'
@@ -565,6 +589,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  ActivityRoute: typeof ActivityRoute
   AdminRoute: typeof AdminRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
   CartRoute: typeof CartRoute
@@ -605,6 +630,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/activity': {
+      id: '/activity'
+      path: '/activity'
+      fullPath: '/activity'
+      preLoaderRoute: typeof ActivityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -745,6 +777,13 @@ declare module '@tanstack/react-router' {
       path: '/coins'
       fullPath: '/admin/coins'
       preLoaderRoute: typeof AdminCoinsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/moderation': {
+      id: '/admin/moderation'
+      path: '/moderation'
+      fullPath: '/admin/moderation'
+      preLoaderRoute: typeof AdminModerationRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/payments': {
@@ -927,6 +966,7 @@ interface AdminRouteChildren {
   AdminAuditRoute: typeof AdminAuditRoute
   AdminBankAccountsRoute: typeof AdminBankAccountsRoute
   AdminCoinsRoute: typeof AdminCoinsRoute
+  AdminModerationRoute: typeof AdminModerationRoute
   AdminPaymentsRoute: typeof AdminPaymentsRoute
   AdminPlansRoute: typeof AdminPlansRoute
   AdminProductArchitectureRoute: typeof AdminProductArchitectureRoute
@@ -947,6 +987,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminAuditRoute: AdminAuditRoute,
   AdminBankAccountsRoute: AdminBankAccountsRoute,
   AdminCoinsRoute: AdminCoinsRoute,
+  AdminModerationRoute: AdminModerationRoute,
   AdminPaymentsRoute: AdminPaymentsRoute,
   AdminPlansRoute: AdminPlansRoute,
   AdminProductArchitectureRoute: AdminProductArchitectureRoute,
@@ -977,6 +1018,7 @@ const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  ActivityRoute: ActivityRoute,
   AdminRoute: AdminRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
   CartRoute: CartRoute,

@@ -175,9 +175,11 @@ function ReferralsPage() {
   const milestoneMap = new Map(
     (my_onboarding.milestones || []).map((m) => [m.milestone_key, m])
   );
-  const isProfileComplete = ['completed', 'reward_pending', 'rewarded', 'under_review'].includes(
-    milestoneMap.get('profile_completed')?.status ?? ''
-  );
+  const isProfileComplete =
+    Boolean(my_onboarding.profile_completed_ok) ||
+    ['completed', 'reward_pending', 'rewarded', 'under_review'].includes(
+      milestoneMap.get('profile_completed')?.status ?? ''
+    );
   const isSixProductsComplete = ['completed', 'reward_pending', 'rewarded', 'under_review'].includes(
     milestoneMap.get('onboarding_6_products')?.status ?? ''
   );
@@ -207,9 +209,10 @@ function ReferralsPage() {
     {
       step: 2,
       key: 'profile_completed',
-      title: 'Complete your business profile & showroom',
-      description:
-        'Provide your business name, description, niche category, location, and WhatsApp contact so buyers can trust and reach you.',
+      title: 'Complete your profile & seller details',
+      description: my_onboarding.has_display_name === false
+        ? 'Add your display name in your account profile plus your business name, WhatsApp number, category, and location in Seller Studio.'
+        : 'Ensure your account name, business description, niche category, location, and WhatsApp contact are complete so buyers trust and reach you.',
       completed: isProfileComplete,
       actionLabel: my_onboarding.has_seller ? 'Review Business Profile' : 'Open Seller Showroom',
       actionTo: '/sell',
@@ -442,13 +445,13 @@ function ReferralsPage() {
 
           <div className="rounded-xl border bg-card p-4 shadow-2xs">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-[11px] font-bold uppercase">Pending Review</span>
+              <span className="text-[11px] font-bold uppercase">Pending / Under Review</span>
               <Clock className="size-4 text-muted-foreground" />
             </div>
             <p className="mt-2 font-display text-2xl font-black text-foreground">
               {stats.pending_rewards_coins.toLocaleString()}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">Coins awaiting review</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Awaiting approval or settlement</p>
           </div>
         </div>
       </section>
@@ -699,8 +702,15 @@ function ReferralsPage() {
                     <td className="py-3 pr-4 text-muted-foreground whitespace-nowrap">
                       {new Date(rw.created_at).toLocaleDateString()}
                     </td>
-                    <td className="py-3 px-3 font-semibold text-foreground">
-                      {formatMilestoneLabel(rw.milestone_key)}
+                    <td className="py-3 px-3">
+                      <p className="font-semibold text-foreground">
+                        {rw.rule_name || formatMilestoneLabel(rw.milestone_key)}
+                      </p>
+                      {rw.referred_display_name && (
+                        <p className="text-[10px] text-muted-foreground">
+                          For: {rw.referred_display_name}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 px-3 capitalize text-muted-foreground">
                       {rw.recipient_role.replace('_', ' ')}
@@ -717,6 +727,9 @@ function ReferralsPage() {
                       >
                         {rw.status.replace('_', ' ')}
                       </span>
+                      {rw.status_explanation && (
+                        <p className="mt-0.5 text-[10px] text-muted-foreground">{rw.status_explanation}</p>
+                      )}
                       {rw.reversal_reason && (
                         <p className="mt-0.5 text-[10px] text-destructive">Reason: {rw.reversal_reason}</p>
                       )}

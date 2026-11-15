@@ -79,6 +79,9 @@ export interface UserReferralRewardRecord {
   created_at: string;
   settled_at: string | null;
   reversed_at: string | null;
+  referred_display_name?: string | null;
+  rule_name?: string | null;
+  status_explanation?: string | null;
 }
 
 export interface OnboardingMilestoneItem {
@@ -96,6 +99,8 @@ export interface UserOnboardingJourney {
   attributed_at: string | null;
   has_seller: boolean;
   seller_mode: 'product' | 'service' | null;
+  has_display_name?: boolean;
+  profile_completed_ok?: boolean;
   published_products_count: number;
   product_threshold: number;
   free_plan_limit: number;

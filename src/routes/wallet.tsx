@@ -19,6 +19,7 @@ import {
   UploadCloud,
   X,
   FileText,
+  Bell,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { pageHead } from '@/lib/seo';
@@ -31,6 +32,7 @@ import {
   fetchUserCoinOrders,
   createCoinPurchaseOrder,
   submitCoinPurchasePaymentProof,
+  describeCoinTransaction,
   CoinPackage,
   CoinTransaction,
   CoinPurchaseOrder,
@@ -259,6 +261,11 @@ function WalletPage() {
                 <CreditCard className="h-4 w-4" /> Use on Subscriptions
               </Button>
             </Link>
+            <Link to="/activity">
+              <Button variant="outline" className="border-amber-500/30 hover:bg-amber-500/10 gap-1.5">
+                <Bell className="h-4 w-4" /> Activity &amp; Gifts
+              </Button>
+            </Link>
           </div>
         </div>
 
@@ -472,25 +479,31 @@ function WalletPage() {
               </thead>
               <tbody className="divide-y">
                 {transactions.map((tx) => {
-                  const isCredit = ['purchase', 'coin_purchase', 'reward', 'onboarding_reward', 'referral_reward', 'gift_received', 'admin_adjustment'].includes(tx.transaction_type);
+                  const info = describeCoinTransaction(tx, userId);
+                  const statusTone =
+                    tx.status === 'reversed' || tx.status === 'failed' || tx.status === 'cancelled'
+                      ? 'bg-destructive/10 text-destructive'
+                      : tx.status === 'pending'
+                        ? 'bg-amber-500/15 text-amber-600'
+                        : 'bg-emerald-500/10 text-emerald-600';
                   return (
                     <tr key={tx.id} className="hover:bg-muted/10">
                       <td className="p-3 text-muted-foreground whitespace-nowrap">
                         {new Date(tx.created_at).toLocaleDateString()} {new Date(tx.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </td>
                       <td className="p-3 font-semibold">
-                        {tx.transaction_type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                        {info.label}
                       </td>
                       <td className="p-3 font-display font-bold">
-                        <span className={isCredit ? 'text-emerald-600' : 'text-purple-600'}>
-                          {isCredit ? '+' : '-'}{tx.amount.toLocaleString()} Coins
+                        <span className={info.isCredit ? 'text-emerald-600' : 'text-purple-600'}>
+                          {info.isCredit ? '+' : '-'}{tx.amount.toLocaleString()} Coins
                         </span>
                       </td>
-                      <td className="p-3 text-muted-foreground max-w-xs truncate">
-                        {tx.reference || '—'}
+                      <td className="p-3 text-muted-foreground max-w-xs truncate" title={info.detail}>
+                        {info.detail}
                       </td>
                       <td className="p-3 text-right">
-                        <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${statusTone}`}>
                           {tx.status}
                         </span>
                       </td>
