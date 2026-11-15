@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 
 export type SocialEntityType = 'product' | 'service';
+export type GiftContext = 'listing_comment' | 'comment_reply' | 'seller_listing';
 export type CommentReportReason =
   | 'spam'
   | 'harassment'
@@ -8,6 +9,36 @@ export type CommentReportReason =
   | 'inappropriate'
   | 'misleading'
   | 'other';
+
+export interface ListingConversationContext {
+  found: boolean;
+  entity_type: SocialEntityType;
+  entity_id: string;
+  slug: string;
+  title: string;
+  amount: number | null;
+  currency_code: string;
+  price_unit: string | null;
+  is_starting_price: boolean;
+  city: string | null;
+  state: string | null;
+  primary_image_path: string | null;
+  listing_path: string;
+  conversation_path: string;
+  seller: {
+    seller_id: string;
+    display_name: string;
+    storefront_slug: string | null;
+    avatar_path: string | null;
+    is_verified: boolean;
+  };
+  is_viewer_seller: boolean;
+  can_gift_seller: boolean;
+  comments_count: number;
+  top_level_count: number;
+  seller_gift_count: number;
+  seller_gift_coins_total: number;
+}
 
 export interface ListingCommentReply {
   id: string;
@@ -50,7 +81,10 @@ export interface SendCoinGiftResult {
   success: boolean;
   idempotent: boolean;
   gift_id: string;
-  comment_id: string;
+  gift_context?: GiftContext;
+  comment_id: string | null;
+  entity_type?: SocialEntityType;
+  entity_id?: string;
   coin_amount: number;
   sender_transaction_id: string;
   sender_spendable_balance: number;
@@ -63,6 +97,10 @@ export interface AdminSocialModerationSummary {
   open_reports: number;
   total_gifts_count: number;
   total_gifts_coins: number;
+  seller_gifts_count?: number;
+  seller_gifts_coins?: number;
+  comment_gifts_count?: number;
+  comment_gifts_coins?: number;
   flagged_or_reversed_gifts: number;
   notification_failures_or_skips: number;
 }
@@ -105,10 +143,10 @@ export interface AdminSocialModerationOverview {
   }>;
   gifts: Array<{
     id: string;
-    gift_context: 'listing_comment' | 'comment_reply';
+    gift_context: GiftContext;
     entity_type: SocialEntityType;
     entity_id: string;
-    comment_id: string;
+    comment_id: string | null;
     coin_amount: number;
     note: string | null;
     status: 'completed' | 'flagged' | 'reversed';
@@ -120,6 +158,7 @@ export interface AdminSocialModerationOverview {
     sender_name: string;
     recipient_name: string;
     listing_title: string;
+    conversation_path?: string;
     pair_24h_count: number;
   }>;
   notification_logs: Array<{
@@ -165,7 +204,15 @@ export function mapSocialRpcError(err: unknown, fallback = 'Action could not be 
     case 'INSUFFICIENT_COINS':
       return `${detail}. Top up Zitro Coins in your Wallet first.`;
     case 'SELF_GIFT_FORBIDDEN':
-      return 'You cannot send a coin gift to your own comment.';
+      return detail.toLowerCase().includes('yourself')
+        ? detail
+        : 'You cannot send a coin gift to your own comment.';
+    case 'IDEMPOTENCY_MISMATCH':
+      return 'That gift attempt could not be reused with new details. Please review and try again.';
+    case 'SENDER_WALLET_INACTIVE':
+    case 'RECIPIENT_WALLET_INACTIVE':
+    case 'LISTING_UNAVAILABLE':
+      return detail;
     case 'NESTED_REPLY_FORBIDDEN':
       return 'Replies are grouped one level beneath each comment.';
     case 'RATE_LIMIT_EXCEEDED':
@@ -267,6 +314,48 @@ export async function reportListingComment(params: {
   return (data ?? {}) as { already_reported?: boolean };
 }
 
+export async function fetchListingConversationContext(params: {
+  entityType: SocialEntityType;
+  slug: string;
+}): Promise<ListingConversationContext> {
+  const { data, error } = await (supabase as any).rpc('get_listing_conversation_context', {
+    p_entity_type: params.entityType,
+    p_slug: params.slug,
+  });
+  if (error) throw new Error(mapSocialRpcError(error, 'Failed to load conversation'));
+
+  const raw = (data ?? {}) as any;
+  return {
+    found: Boolean(raw.found),
+    entity_type: raw.entity_type ?? params.entityType,
+    entity_id: raw.entity_id ?? '',
+    slug: raw.slug ?? params.slug,
+    title: raw.title ?? '',
+    amount: raw.amount != null ? Number(raw.amount) : null,
+    currency_code: raw.currency_code ?? 'NGN',
+    price_unit: raw.price_unit ?? null,
+    is_starting_price: Boolean(raw.is_starting_price),
+    city: raw.city ?? null,
+    state: raw.state ?? null,
+    primary_image_path: raw.primary_image_path ?? null,
+    listing_path: raw.listing_path ?? (params.entityType === 'product' ? `/p/${params.slug}` : `/service/${params.slug}`),
+    conversation_path: raw.conversation_path ?? `/conversation/${params.entityType}/${params.slug}`,
+    seller: {
+      seller_id: raw.seller?.seller_id ?? '',
+      display_name: raw.seller?.display_name ?? 'Zitro Seller',
+      storefront_slug: raw.seller?.storefront_slug ?? null,
+      avatar_path: raw.seller?.avatar_path ?? null,
+      is_verified: Boolean(raw.seller?.is_verified),
+    },
+    is_viewer_seller: Boolean(raw.is_viewer_seller),
+    can_gift_seller: Boolean(raw.can_gift_seller),
+    comments_count: Number(raw.comments_count ?? 0),
+    top_level_count: Number(raw.top_level_count ?? 0),
+    seller_gift_count: Number(raw.seller_gift_count ?? 0),
+    seller_gift_coins_total: Number(raw.seller_gift_coins_total ?? 0),
+  };
+}
+
 export async function sendCommentCoinGift(params: {
   commentId: string;
   coinAmount: number;
@@ -283,11 +372,30 @@ export async function sendCommentCoinGift(params: {
   return data as SendCoinGiftResult;
 }
 
-export function generateGiftIdempotencyKey(commentId: string): string {
+export async function sendSellerCoinGift(params: {
+  entityType: SocialEntityType;
+  entityId: string;
+  coinAmount: number;
+  idempotencyKey: string;
+  note?: string;
+}): Promise<SendCoinGiftResult> {
+  const { data, error } = await (supabase as any).rpc('send_seller_coin_gift', {
+    p_entity_type: params.entityType,
+    p_entity_id: params.entityId,
+    p_coin_amount: params.coinAmount,
+    p_idempotency_key: params.idempotencyKey,
+    p_note: params.note?.trim() || null,
+  });
+  if (error) throw new Error(mapSocialRpcError(error, 'Coin gift could not be sent'));
+  return data as SendCoinGiftResult;
+}
+
+export function generateGiftIdempotencyKey(targetId: string, prefix: 'gift' | 'seller' = 'gift'): string {
+  const cleanId = targetId.slice(0, 8) || 'target';
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `gift_${commentId.slice(0, 8)}_${crypto.randomUUID()}`;
+    return `${prefix}_${cleanId}_${crypto.randomUUID()}`;
   }
-  return `gift_${commentId.slice(0, 8)}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${cleanId}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export async function adminFetchSocialModerationOverview(params?: {

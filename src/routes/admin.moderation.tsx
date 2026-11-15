@@ -42,8 +42,21 @@ export const Route = createFileRoute('/admin/moderation')({
 });
 
 function AdminModerationPage() {
+function splitActionLink(url?: string | null): { to: string; search?: Record<string, string> } {
+  const safe = url || '/activity';
+  const [to, queryString] = safe.split('?');
+  if (!queryString) return { to };
+  const params = new URLSearchParams(queryString);
+  const search: Record<string, string> = {};
+  params.forEach((v, k) => {
+    search[k] = v;
+  });
+  return { to, search };
+}
+
   const [activeTab, setActiveTab] = useState<'reports' | 'comments' | 'gifts' | 'notifications' | 'audit'>('reports');
   const [search, setSearch] = useState('');
+  const [giftContextFilter, setGiftContextFilter] = useState<'all' | 'seller_listing' | 'comment'>('all');
 
   // Modal state for moderation / reversal
   const [modalAction, setModalAction] = useState<{
@@ -164,7 +177,7 @@ function AdminModerationPage() {
               {summary.total_gifts_coins.toLocaleString()} Coins
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Across {summary.total_gifts_count} gifts ({summary.flagged_or_reversed_gifts} reversed)
+              {summary.total_gifts_count} total ({summary.seller_gifts_count ?? 0} seller · {summary.comment_gifts_count ?? 0} comment · {summary.flagged_or_reversed_gifts} reversed)
             </p>
           </div>
           <div className="rounded-2xl border bg-card p-4 shadow-2xs">
@@ -243,7 +256,7 @@ function AdminModerationPage() {
                           </span>
                         </div>
                         <Link
-                          to={r.listing_path as any}
+                          {...(splitActionLink(r.listing_path) as any)}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
                         >
                           <span>{r.listing_title}</span>
@@ -329,7 +342,7 @@ function AdminModerationPage() {
                         <tr key={c.id} className="hover:bg-secondary/20">
                           <td className="py-3 pr-3">
                             <div className="font-bold text-foreground">{c.author_name}</div>
-                            <Link to={c.listing_path as any} className="text-[11px] text-primary hover:underline">
+                            <Link {...(splitActionLink(c.listing_path) as any)} className="text-[11px] text-primary hover:underline">
                               {c.listing_title} ({c.entity_type})
                             </Link>
                           </td>
@@ -424,12 +437,38 @@ function AdminModerationPage() {
             </div>
           )}
 
-          {activeTab === 'gifts' && (
+          {activeTab === 'gifts' && (() => {
+            const visibleGifts = gifts.filter((g) => {
+              if (giftContextFilter === 'seller_listing') return g.gift_context === 'seller_listing';
+              if (giftContextFilter === 'comment') return g.gift_context !== 'seller_listing';
+              return true;
+            });
+            return (
             <div className="rounded-2xl border bg-card p-5 space-y-4">
-              <h2 className="font-display text-lg font-extrabold">Coin Gifts &amp; Transfer Abuse Watch</h2>
-              {gifts.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-extrabold">Coin Gifts &amp; Transfer Abuse Watch</h2>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: 'all', label: `All (${gifts.length})` },
+                    { id: 'seller_listing', label: `Seller Gifts (${gifts.filter((g) => g.gift_context === 'seller_listing').length})` },
+                    { id: 'comment', label: `Comment Gifts (${gifts.filter((g) => g.gift_context !== 'seller_listing').length})` },
+                  ].map((opt) => (
+                    <Button
+                      key={opt.id}
+                      type="button"
+                      size="sm"
+                      variant={giftContextFilter === opt.id ? 'default' : 'outline'}
+                      onClick={() => setGiftContextFilter(opt.id as 'all' | 'seller_listing' | 'comment')}
+                      className="h-7 text-[11px] font-bold"
+                    >
+                      {opt.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              {visibleGifts.length === 0 ? (
                 <div className="rounded-xl border border-dashed py-10 text-center text-xs text-muted-foreground">
-                  No coin gifts have been sent yet.
+                  No matching coin gifts have been recorded yet.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -437,6 +476,7 @@ function AdminModerationPage() {
                     <thead>
                       <tr className="border-b text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                         <th className="pb-3 pr-3">Date</th>
+                        <th className="pb-3 px-3">Type</th>
                         <th className="pb-3 px-3">Sender &rarr; Recipient</th>
                         <th className="pb-3 px-3">Listing Context</th>
                         <th className="pb-3 px-3">Amount</th>
@@ -446,10 +486,23 @@ function AdminModerationPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {gifts.map((g) => (
+                      {visibleGifts.map((g) => {
+                        const isSellerGift = g.gift_context === 'seller_listing';
+                        return (
                         <tr key={g.id} className="hover:bg-secondary/20">
                           <td className="py-3 pr-3 text-muted-foreground whitespace-nowrap">
                             {new Date(g.created_at).toLocaleString()}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                isSellerGift
+                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                  : 'bg-primary/15 text-primary'
+                              }`}
+                            >
+                              {isSellerGift ? 'Seller Gift' : 'Comment Gift'}
+                            </span>
                           </td>
                           <td className="py-3 px-3">
                             <span className="font-bold text-foreground">{g.sender_name}</span>{' '}
@@ -457,7 +510,19 @@ function AdminModerationPage() {
                             <span className="font-bold text-foreground">{g.recipient_name}</span>
                             {g.note && <div className="text-[11px] italic text-muted-foreground">&ldquo;{g.note}&rdquo;</div>}
                           </td>
-                          <td className="py-3 px-3 text-muted-foreground">{g.listing_title}</td>
+                          <td className="py-3 px-3 text-muted-foreground">
+                            {g.conversation_path ? (
+                              <Link
+                                {...(splitActionLink(g.conversation_path) as any)}
+                                className="inline-flex items-center gap-1 text-primary hover:underline"
+                              >
+                                <span>{g.listing_title}</span>
+                                <ExternalLink className="size-3" />
+                              </Link>
+                            ) : (
+                              g.listing_title
+                            )}
+                          </td>
                           <td className="py-3 px-3 font-mono font-extrabold text-amber-500">
                             {g.coin_amount.toLocaleString()}
                           </td>
@@ -496,7 +561,7 @@ function AdminModerationPage() {
                                     kind: 'gift',
                                     id: g.id,
                                     action: 'reverse',
-                                    title: 'Reverse Coin Gift',
+                                    title: isSellerGift ? 'Reverse Seller Coin Gift' : 'Reverse Coin Gift',
                                     subtitle: `${g.coin_amount} Coins from ${g.sender_name} to ${g.recipient_name}`,
                                   });
                                   setReasonInput('');
@@ -508,13 +573,15 @@ function AdminModerationPage() {
                             )}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               )}
             </div>
-          )}
+            );
+          })()}
 
           {activeTab === 'notifications' && (
             <div className="rounded-2xl border bg-card p-5 space-y-4">

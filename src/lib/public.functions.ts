@@ -989,3 +989,28 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
       return null;
     }
   });
+
+export const getListingConversationFn = createServerFn({ method: "GET" })
+  .inputValidator((i: { entityType: string; slug: string }) => i)
+  .handler(async ({ data }) => {
+    if (data.entityType !== "product" && data.entityType !== "service") {
+      return { found: false as const };
+    }
+    try {
+      const sb = await db();
+      const { data: rpcData, error } = await (sb as any).rpc(
+        "get_listing_conversation_context",
+        {
+          p_entity_type: data.entityType,
+          p_slug: data.slug,
+        }
+      );
+      if (error || !rpcData?.found) {
+        return { found: false as const };
+      }
+      return rpcData as { found: true; [key: string]: any };
+    } catch (err) {
+      console.error("getListingConversationFn error:", err);
+      return { found: false as const };
+    }
+  });

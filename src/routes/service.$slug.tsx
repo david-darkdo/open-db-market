@@ -1,4 +1,4 @@
-import { createFileRoute, Link, notFound } from '@tanstack/react-router';
+import { createFileRoute, Link, notFound, useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
@@ -88,9 +88,24 @@ export const Route = createFileRoute('/service/$slug')({
 
 function ServiceDetailPage() {
   const { slug } = Route.useParams();
+  const navigate = useNavigate();
   const { data } = useSuspenseQuery(serviceQuery(slug));
   const { user, loading: authLoading } = useAuth();
   const { data: mySeller, isLoading: sellerLoading } = useMySeller(user?.id);
+
+  // Forward legacy Phase 4 ?comment= deep links directly into Dedicated Conversation Page
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const commentId = new URLSearchParams(window.location.search).get('comment');
+    if (commentId) {
+      void navigate({
+        to: '/conversation/$entityType/$slug',
+        params: { entityType: 'service', slug },
+        search: { comment: commentId },
+        replace: true,
+      });
+    }
+  }, [slug, navigate]);
 
   const s = data.service;
   const store = data.store;
@@ -247,6 +262,7 @@ function ServiceDetailPage() {
       <ListingCommentsSection
         entityType="service"
         entityId={s.id}
+        listingSlug={slug}
         listingTitle={s.title}
         redirectPath={`/service/${slug}`}
       />

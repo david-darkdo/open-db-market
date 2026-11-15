@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -136,6 +137,8 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const isConversationRoute = pathname.startsWith("/conversation/");
   useEffect(() => {
     initTheme();
     void captureReferralFromCurrentUrl();
@@ -169,7 +172,7 @@ function RootComponent() {
           Skip to content
         </a>
         <SiteHeader />
-        <div id="main-content" tabIndex={-1} className="pb-16 md:pb-0">
+        <div id="main-content" tabIndex={-1} className={isConversationRoute ? "" : "pb-16 md:pb-0"}>
           <Suspense fallback={null}>
             <Outlet />
           </Suspense>

@@ -489,9 +489,24 @@ export function describeCoinTransaction(
   currentUserId?: string
 ): { label: string; isCredit: boolean; detail: string } {
   const meta = (tx.metadata || {}) as Record<string, any>;
-  const label =
+  const giftContext = typeof meta.gift_context === 'string' ? meta.gift_context : null;
+  let label =
     TX_TYPE_LABELS[tx.transaction_type] ||
     tx.transaction_type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+  if (tx.transaction_type === 'gift_sent') {
+    if (giftContext === 'seller_listing') {
+      label = 'Gift Sent to Seller';
+    } else if (giftContext === 'listing_comment' || giftContext === 'comment_reply') {
+      label = 'Gift Sent to Commenter';
+    }
+  } else if (tx.transaction_type === 'gift_received') {
+    if (giftContext === 'seller_listing') {
+      label = 'Seller Gift Received';
+    } else if (giftContext === 'listing_comment' || giftContext === 'comment_reply') {
+      label = 'Comment Gift Received';
+    }
+  }
 
   let isCredit = ALWAYS_CREDIT_TYPES.has(tx.transaction_type);
   if (tx.transaction_type === 'reversal') {

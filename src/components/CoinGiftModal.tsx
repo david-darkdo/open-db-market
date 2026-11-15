@@ -3,11 +3,13 @@ import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
+  BadgeCheck,
   CheckCircle2,
   Coins,
   Gift,
   ShieldCheck,
   Sparkles,
+  Store,
   Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -30,24 +32,54 @@ import { publicMediaUrl } from '@/lib/format';
 import {
   generateGiftIdempotencyKey,
   sendCommentCoinGift,
+  sendSellerCoinGift,
   type ListingCommentReply,
+  type SocialEntityType,
 } from '@/lib/social';
 
 const PRESET_AMOUNTS = [10, 25, 50, 100, 250, 500];
+
+export type CoinGiftTarget =
+  | {
+      mode: 'comment';
+      comment: ListingCommentReply;
+    }
+  | {
+      mode: 'seller';
+      entityType: SocialEntityType;
+      entityId: string;
+      slug: string;
+      sellerName: string;
+      sellerAvatarPath: string | null;
+      sellerStorefrontSlug: string | null;
+      isVerifiedSeller: boolean;
+    };
 
 export function CoinGiftModal({
   open,
   onOpenChange,
   targetComment,
+  giftTarget,
   listingTitle,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  targetComment: ListingCommentReply | null;
+  targetComment?: ListingCommentReply | null;
+  giftTarget?: CoinGiftTarget | null;
   listingTitle: string;
 }) {
   const { user } = useAuth();
   const qc = useQueryClient();
+
+  const resolvedTarget: CoinGiftTarget | null =
+    giftTarget ?? (targetComment ? { mode: 'comment', comment: targetComment } : null);
+
+  const targetIdentityKey =
+    resolvedTarget?.mode === 'seller'
+      ? `seller:${resolvedTarget.entityType}:${resolvedTarget.entityId}`
+      : resolvedTarget?.mode === 'comment'
+        ? `comment:${resolvedTarget.comment.id}`
+        : '';
 
   const [amountInput, setAmountInput] = useState('50');
   const [note, setNote] = useState('');
@@ -63,25 +95,59 @@ export function CoinGiftModal({
     queryFn: () => fetchWalletSummary(user!.id),
   });
 
+  const makeFreshKey = (target: CoinGiftTarget | null): string => {
+    if (!target) return '';
+    return target.mode === 'seller'
+      ? generateGiftIdempotencyKey(target.entityId, 'seller')
+      : generateGiftIdempotencyKey(target.comment.id, 'gift');
+  };
+
   useEffect(() => {
-    if (open && targetComment) {
+    if (open && resolvedTarget) {
       setStep('compose');
       setAmountInput('50');
       setNote('');
       setError('');
       setBusy(false);
       setSentCoins(0);
-      setIdempotencyKey(generateGiftIdempotencyKey(targetComment.id));
+      setIdempotencyKey(makeFreshKey(resolvedTarget));
     }
-  }, [open, targetComment?.id]);
+  }, [open, targetIdentityKey]);
 
-  if (!targetComment) return null;
+  if (!resolvedTarget) return null;
+
+  const isSellerMode = resolvedTarget.mode === 'seller';
+  const recipientName = isSellerMode
+    ? resolvedTarget.sellerName
+    : resolvedTarget.comment.author_display_name;
+  const recipientAvatarPath = isSellerMode
+    ? resolvedTarget.sellerAvatarPath
+    : resolvedTarget.comment.author_avatar_path;
+  const isSellerBadge = isSellerMode || resolvedTarget.comment.is_listing_seller;
+  const isVerifiedBadge = isSellerMode
+    ? resolvedTarget.isVerifiedSeller
+    : resolvedTarget.comment.is_verified_seller;
+  const entityType = isSellerMode
+    ? resolvedTarget.entityType
+    : resolvedTarget.comment.entity_type;
+  const entityId = isSellerMode
+    ? resolvedTarget.entityId
+    : resolvedTarget.comment.entity_id;
 
   const parsedAmount = Math.floor(Number(amountInput) || 0);
   const spendable = wallet?.spendable_balance ?? 0;
   const remainingAfterGift = spendable - parsedAmount;
   const insufficient = parsedAmount > 0 && parsedAmount > spendable;
-  const avatarSrc = publicMediaUrl(targetComment.author_avatar_path, 'thumb');
+  const avatarSrc = publicMediaUrl(recipientAvatarPath, 'thumb');
+
+  const updateAmount = (nextVal: string) => {
+    setAmountInput(nextVal);
+    if (error) {
+      setError('');
+      // Rotate key after an error before starting a new gift attempt
+      setIdempotencyKey(makeFreshKey(resolvedTarget));
+    }
+  };
 
   const handleContinue = () => {
     setError('');
@@ -93,6 +159,9 @@ export function CoinGiftModal({
       setError(`Your spendable balance is ${spendable.toLocaleString()} Coins. Top up in Wallet first.`);
       return;
     }
+    if (!idempotencyKey) {
+      setIdempotencyKey(makeFreshKey(resolvedTarget));
+    }
     setStep('confirm');
   };
 
@@ -101,20 +170,31 @@ export function CoinGiftModal({
     setError('');
     setBusy(true);
     try {
-      const key = idempotencyKey || generateGiftIdempotencyKey(targetComment.id);
-      const res = await sendCommentCoinGift({
-        commentId: targetComment.id,
-        coinAmount: parsedAmount,
-        idempotencyKey: key,
-        note: note.trim() || undefined,
-      });
+      const key = idempotencyKey || makeFreshKey(resolvedTarget);
+      if (!idempotencyKey) setIdempotencyKey(key);
+
+      const res = isSellerMode
+        ? await sendSellerCoinGift({
+            entityType: resolvedTarget.entityType,
+            entityId: resolvedTarget.entityId,
+            coinAmount: parsedAmount,
+            idempotencyKey: key,
+            note: note.trim() || undefined,
+          })
+        : await sendCommentCoinGift({
+            commentId: resolvedTarget.comment.id,
+            coinAmount: parsedAmount,
+            idempotencyKey: key,
+            note: note.trim() || undefined,
+          });
 
       setSentCoins(res.coin_amount);
       setStep('success');
-      toast.success(`Sent ${res.coin_amount.toLocaleString()} Zitro Coins to ${targetComment.author_display_name}!`);
+      toast.success(`Sent ${res.coin_amount.toLocaleString()} Zitro Coins to ${recipientName}!`);
 
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ['listing-comments', targetComment.entity_type, targetComment.entity_id] }),
+        qc.invalidateQueries({ queryKey: ['listing-comments', entityType, entityId] }),
+        qc.invalidateQueries({ queryKey: ['listing-conversation-context', entityType] }),
         qc.invalidateQueries({ queryKey: ['user-wallet'] }),
         qc.invalidateQueries({ queryKey: ['user-coin-transactions'] }),
         qc.invalidateQueries({ queryKey: ['notifications-unread'] }),
@@ -137,39 +217,45 @@ export function CoinGiftModal({
             <span className="grid size-8 place-items-center rounded-full bg-amber-500/15 text-amber-500">
               <Gift className="size-4" />
             </span>
-            <span>Send Zitro Coin Gift</span>
+            <span>{isSellerMode ? 'Gift Zitro Coins to Seller' : 'Send Zitro Coin Gift'}</span>
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Show appreciation directly to {targetComment.author_display_name} using your unified Zitro Coin wallet.
+            {isSellerMode
+              ? `Show direct appreciation to ${recipientName} for this listing using your unified Zitro Coin wallet.`
+              : `Show appreciation directly to ${recipientName} using your unified Zitro Coin wallet.`}
           </DialogDescription>
         </DialogHeader>
 
-        {/* Recipient Summary Card (Strict Privacy: NEVER exposes recipient's balance) */}
+        {/* Recipient Summary Card (Strict Privacy: NEVER exposes recipient's wallet balance) */}
         <div className="rounded-xl border bg-secondary/35 p-3.5 space-y-2">
           <div className="flex items-center gap-2.5">
             <Avatar className="size-9 border">
-              {avatarSrc ? <AvatarImage src={avatarSrc} alt={targetComment.author_display_name} /> : null}
+              {avatarSrc ? <AvatarImage src={avatarSrc} alt={recipientName} /> : null}
               <AvatarFallback className="text-xs font-bold">
-                {targetComment.author_display_name.slice(0, 2).toUpperCase()}
+                {recipientName.slice(0, 2).toUpperCase()}
               </AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-foreground">
-                {targetComment.author_display_name}
-              </p>
-              <p className="truncate text-[11px] text-muted-foreground">
-                On {listingTitle}
-              </p>
+              <div className="flex items-center gap-1 min-w-0">
+                <p className="truncate text-sm font-bold text-foreground">{recipientName}</p>
+                {isVerifiedBadge && (
+                  <BadgeCheck className="size-3.5 text-primary shrink-0" aria-label="Verified seller" />
+                )}
+              </div>
+              <p className="truncate text-[11px] text-muted-foreground">On {listingTitle}</p>
             </div>
-            {targetComment.is_listing_seller && (
-              <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
-                Seller
+            {isSellerBadge && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary shrink-0">
+                {isSellerMode && <Store className="size-2.5" />}
+                <span>{isSellerMode ? 'Listing Seller' : 'Seller'}</span>
               </span>
             )}
           </div>
-          <p className="line-clamp-2 rounded-lg bg-background/70 px-2.5 py-2 text-xs text-muted-foreground italic">
-            &ldquo;{targetComment.body}&rdquo;
-          </p>
+          {!isSellerMode && (
+            <p className="line-clamp-2 rounded-lg bg-background/70 px-2.5 py-2 text-xs text-muted-foreground italic">
+              &ldquo;{resolvedTarget.comment.body}&rdquo;
+            </p>
+          )}
         </div>
 
         {step === 'compose' && (
@@ -195,10 +281,7 @@ export function CoinGiftModal({
                     <button
                       key={amt}
                       type="button"
-                      onClick={() => {
-                        setAmountInput(String(amt));
-                        setError('');
-                      }}
+                      onClick={() => updateAmount(String(amt))}
                       className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-extrabold transition ${
                         selected
                           ? 'border-amber-500 bg-amber-500 text-amber-950 shadow-xs'
@@ -225,10 +308,7 @@ export function CoinGiftModal({
                     max={50000}
                     step={1}
                     value={amountInput}
-                    onChange={(e) => {
-                      setAmountInput(e.target.value);
-                      setError('');
-                    }}
+                    onChange={(e) => updateAmount(e.target.value)}
                     className="pl-9 font-mono font-bold"
                   />
                 </div>
@@ -249,7 +329,9 @@ export function CoinGiftModal({
                 maxLength={200}
                 rows={2}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Thank you for the helpful info!"
+                placeholder={
+                  isSellerMode ? 'Appreciate the quality service and quick responses!' : 'Thank you for the helpful info!'
+                }
                 className="resize-none text-xs"
               />
             </div>
@@ -295,7 +377,10 @@ export function CoinGiftModal({
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-2.5 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Recipient</span>
-                <span className="font-bold text-foreground">{targetComment.author_display_name}</span>
+                <span className="font-bold text-foreground">
+                  {recipientName}
+                  {isSellerMode ? ' (Seller)' : ''}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Gift Amount</span>
@@ -330,7 +415,17 @@ export function CoinGiftModal({
             )}
 
             <DialogFooter className="gap-2 sm:gap-2">
-              <Button type="button" variant="outline" onClick={() => setStep('compose')} disabled={busy}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setStep('compose');
+                  setError('');
+                  // Ensure modifying amount/details after going back issues a fresh idempotency key
+                  setIdempotencyKey(makeFreshKey(resolvedTarget));
+                }}
+                disabled={busy}
+              >
                 Back
               </Button>
               <Button
@@ -358,7 +453,7 @@ export function CoinGiftModal({
               </h3>
               <p className="mt-1 text-xs text-muted-foreground">
                 <strong className="text-foreground">{sentCoins.toLocaleString()} Zitro Coins</strong> were credited to{' '}
-                <strong className="text-foreground">{targetComment.author_display_name}</strong> and recorded in your wallet ledger.
+                <strong className="text-foreground">{recipientName}</strong> and recorded in your wallet ledger.
               </p>
             </div>
             <div className="flex justify-center gap-2 pt-2">

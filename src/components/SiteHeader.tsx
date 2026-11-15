@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, Coins, Copy, CreditCard, Gift, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
@@ -194,9 +194,11 @@ export function SiteHeader() {
 }
 
 export function BottomNav() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { user } = useAuth();
   const { data: cartCount } = useCartCount(user?.id);
   const { data: seller } = useMySeller(user?.id);
+  if (pathname.startsWith('/conversation/')) return null;
   const item = 'flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold text-ink-muted [&.active]:text-primary';
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-ink-border bg-ink pb-[env(safe-area-inset-bottom)]">

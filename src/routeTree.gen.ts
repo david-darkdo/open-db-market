@@ -56,6 +56,7 @@ import { Route as AuthenticatedSellIndexRouteImport } from './routes/_authentica
 import { Route as ApiCronSeoDispatchRouteImport } from './routes/api.cron.seo-dispatch'
 import { Route as CCategoryIndexRouteImport } from './routes/c.$category.index'
 import { Route as CCategorySubRouteImport } from './routes/c.$category.$sub'
+import { Route as ConversationEntityTypeSlugRouteImport } from './routes/conversation.$entityType.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -293,6 +294,12 @@ const CCategorySubRoute = CCategorySubRouteImport.update({
   path: '/c/$category/$sub',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConversationEntityTypeSlugRoute =
+  ConversationEntityTypeSlugRouteImport.update({
+    id: '/conversation/$entityType/$slug',
+    path: '/conversation/$entityType/$slug',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -339,6 +346,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AdminIndexRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
   '/c/$category/$sub': typeof CCategorySubRoute
+  '/conversation/$entityType/$slug': typeof ConversationEntityTypeSlugRoute
   '/sell/': typeof AuthenticatedSellIndexRoute
   '/c/$category/': typeof CCategoryIndexRoute
 }
@@ -386,6 +394,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminIndexRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
   '/c/$category/$sub': typeof CCategorySubRoute
+  '/conversation/$entityType/$slug': typeof ConversationEntityTypeSlugRoute
   '/sell': typeof AuthenticatedSellIndexRoute
   '/c/$category': typeof CCategoryIndexRoute
 }
@@ -436,6 +445,7 @@ export interface FileRoutesById {
   '/admin/': typeof AdminIndexRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
   '/c/$category/$sub': typeof CCategorySubRoute
+  '/conversation/$entityType/$slug': typeof ConversationEntityTypeSlugRoute
   '/_authenticated/sell/': typeof AuthenticatedSellIndexRoute
   '/c/$category/': typeof CCategoryIndexRoute
 }
@@ -486,6 +496,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/api/cron/seo-dispatch'
     | '/c/$category/$sub'
+    | '/conversation/$entityType/$slug'
     | '/sell/'
     | '/c/$category/'
   fileRoutesByTo: FileRoutesByTo
@@ -533,6 +544,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/api/cron/seo-dispatch'
     | '/c/$category/$sub'
+    | '/conversation/$entityType/$slug'
     | '/sell'
     | '/c/$category'
   id:
@@ -582,6 +594,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/api/cron/seo-dispatch'
     | '/c/$category/$sub'
+    | '/conversation/$entityType/$slug'
     | '/_authenticated/sell/'
     | '/c/$category/'
   fileRoutesById: FileRoutesById
@@ -613,6 +626,7 @@ export interface RootRouteChildren {
   SupportChatRoute: typeof SupportChatRoute
   ApiCronSeoDispatchRoute: typeof ApiCronSeoDispatchRoute
   CCategorySubRoute: typeof CCategorySubRoute
+  ConversationEntityTypeSlugRoute: typeof ConversationEntityTypeSlugRoute
   CCategoryIndexRoute: typeof CCategoryIndexRoute
 }
 
@@ -947,6 +961,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CCategorySubRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/conversation/$entityType/$slug': {
+      id: '/conversation/$entityType/$slug'
+      path: '/conversation/$entityType/$slug'
+      fullPath: '/conversation/$entityType/$slug'
+      preLoaderRoute: typeof ConversationEntityTypeSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -1042,6 +1063,7 @@ const rootRouteChildren: RootRouteChildren = {
   SupportChatRoute: SupportChatRoute,
   ApiCronSeoDispatchRoute: ApiCronSeoDispatchRoute,
   CCategorySubRoute: CCategorySubRoute,
+  ConversationEntityTypeSlugRoute: ConversationEntityTypeSlugRoute,
   CCategoryIndexRoute: CCategoryIndexRoute,
 }
 export const routeTree = rootRouteImport

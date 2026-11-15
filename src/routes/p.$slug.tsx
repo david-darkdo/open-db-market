@@ -1,4 +1,4 @@
-import { createFileRoute, Link, notFound } from '@tanstack/react-router';
+import { createFileRoute, Link, notFound, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, Calendar, Heart, MapPin, ShoppingCart } from 'lucide-react';
 import { useState, useEffect } from 'react';
@@ -83,6 +83,7 @@ export const Route = createFileRoute('/p/$slug')({
 
 function Product() {
   const { slug } = Route.useParams();
+  const navigate = useNavigate();
   const { data } = useSuspenseQuery(productQuery(slug));
   const { user, loading: authLoading } = useAuth();
   const { data: seller, isLoading: sellerLoading } = useMySeller(user?.id);
@@ -93,6 +94,20 @@ function Product() {
   const isOwner = seller?.id === l.seller_id;
   const tenureLabel = businessTenureLabel((data.store as { created_at?: string | null } | null)?.created_at);
   const locationText = [l.city, l.state].filter(Boolean).join(', ');
+
+  // Forward legacy Phase 4 ?comment= deep links directly into Dedicated Conversation Page
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const commentId = new URLSearchParams(window.location.search).get('comment');
+    if (commentId) {
+      void navigate({
+        to: '/conversation/$entityType/$slug',
+        params: { entityType: 'product', slug },
+        search: { comment: commentId },
+        replace: true,
+      });
+    }
+  }, [slug, navigate]);
 
   useEffect(() => {
     if (authLoading || (user && sellerLoading)) return;
@@ -227,6 +242,7 @@ function Product() {
       <ListingCommentsSection
         entityType="product"
         entityId={l.id}
+        listingSlug={slug}
         listingTitle={l.title}
         redirectPath={`/p/${slug}`}
       />
