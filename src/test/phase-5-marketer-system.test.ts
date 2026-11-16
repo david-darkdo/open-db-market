@@ -160,6 +160,9 @@ describe('Phase 5 — Marketer Acquisition, Performance CRM & Admin Command Cent
       expect(buildMarketerAcquisitionLink('MKT-123456')).toContain(
         '/auth?mkt=MKT-123456'
       );
+      expect(readRepoFile('src/lib/marketers.ts')).not.toMatch(
+        /\.rpc\([\s\S]{0,180}\)\s*\.catch\(/
+      );
     });
 
     it('covers all 9 CRM stages, all 9 earning states, and all 3 milestones', () => {

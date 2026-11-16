@@ -197,7 +197,7 @@ function MarketerDashboardPage() {
 
   if (!user) {
     return (
-      <main className="mx-auto max-w-md px-5 py-20 text-center">
+      <main className="mx-auto w-full max-w-md px-5 py-20 text-center">
         <div className="mx-auto grid size-14 place-items-center rounded-full bg-primary/10 text-primary">
           <Briefcase className="size-7" />
         </div>
@@ -214,7 +214,7 @@ function MarketerDashboardPage() {
 
   if (!access?.is_marketer) {
     return (
-      <main className="mx-auto max-w-lg px-5 py-20 text-center">
+      <main className="mx-auto w-full max-w-lg px-5 py-20 text-center">
         <div className="mx-auto grid size-14 place-items-center rounded-full bg-amber-500/10 text-amber-600">
           <ShieldAlert className="size-7" />
         </div>

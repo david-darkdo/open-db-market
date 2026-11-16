@@ -651,13 +651,15 @@ export async function recordMarketerVisit(
   const clean = normalizeMarketerCodeInput(code);
   if (!clean) return;
   const sessionKey = getOrCreateMarketerSessionId();
-  await (supabase as any)
-    .rpc('record_marketer_link_visit', {
+  try {
+    await (supabase as any).rpc('record_marketer_link_visit', {
       p_code: clean,
       p_landing_path: landingPath.slice(0, 120),
       p_session_key: sessionKey,
-    })
-    .catch(() => {});
+    });
+  } catch {
+    // non-blocking telemetry
+  }
 }
 
 export async function captureMarketerFromCurrentUrl(): Promise<StoredMarketerCapture | null> {
