@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { useEffect, useMemo, useRef } from 'react';
 import { createFileRoute, Link, stripSearchParams, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { Loader2, MapPin } from 'lucide-react';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { CategoryCarousel } from '@/components/CategoryCarousel';
@@ -14,17 +14,41 @@ type FeedMode = 'product' | 'service';
 
 const FEED_PAGE_SIZE = 24;
 
-const productFeedFirstPageQuery = (category: string, sub: string) =>
+const productFeedFirstPageQuery = (category: string, sub: string, country: string, state: string, city: string) =>
   queryOptions({
-    queryKey: ['public-feed-products-first', category, sub],
-    queryFn: () => searchListingsFn({ data: { category, subcategory: sub, page: 1, limit: FEED_PAGE_SIZE } }),
+    queryKey: ['public-feed-products-first', category, sub, country, state, city],
+    queryFn: () =>
+      searchListingsFn({
+        data: {
+          category,
+          subcategory: sub,
+          country_code: country || undefined,
+          state: state || undefined,
+          city: city || undefined,
+          page: 1,
+          limit: FEED_PAGE_SIZE,
+          seed: `feed-prod-${category || 'all'}-${sub || 'all'}-${country || 'all'}`,
+        },
+      }),
     staleTime: 30_000,
   });
 
-const serviceFeedFirstPageQuery = (category: string, sub: string) =>
+const serviceFeedFirstPageQuery = (category: string, sub: string, country: string, state: string, city: string) =>
   queryOptions({
-    queryKey: ['public-feed-services-first', category, sub],
-    queryFn: () => getServicesMarketplaceFn({ data: { category, subcategory: sub, page: 1, limit: FEED_PAGE_SIZE } }),
+    queryKey: ['public-feed-services-first', category, sub, country, state, city],
+    queryFn: () =>
+      getServicesMarketplaceFn({
+        data: {
+          category,
+          subcategory: sub,
+          country_code: country || undefined,
+          state: state || undefined,
+          city: city || undefined,
+          page: 1,
+          limit: FEED_PAGE_SIZE,
+          seed: `feed-svc-${category || 'all'}-${sub || 'all'}-${country || 'all'}`,
+        },
+      }),
     staleTime: 30_000,
   });
 
@@ -71,22 +95,43 @@ export const Route = createFileRoute('/')({
     mode: z.enum(['product', 'service']).default('product').catch('product'),
     category: z.string().default('').catch(''),
     sub: z.string().default('').catch(''),
+    country: z.string().default('').catch(''),
+    state: z.string().default('').catch(''),
+    city: z.string().default('').catch(''),
   }),
   // Strip default filter values so "/" is served directly (no redirect to
   // "/?mode=product&category=&sub=") and filter links stay clean.
-  search: { middlewares: [stripSearchParams({ mode: 'product' as FeedMode, category: '', sub: '' })] },
+  search: {
+    middlewares: [
+      stripSearchParams({
+        mode: 'product' as FeedMode,
+        category: '',
+        sub: '',
+        country: '',
+        state: '',
+        city: '',
+      }),
+    ],
+  },
   loaderDeps: ({ search }) => ({
     mode: search.mode,
     category: search.category,
     sub: search.sub,
+    country: search.country,
+    state: search.state,
+    city: search.city,
   }),
   loader: async ({ context, deps }) => {
     const taxonomy = await context.queryClient.ensureQueryData(taxonomyQuery);
     if (deps.mode === 'service') {
-      const services = await context.queryClient.ensureQueryData(serviceFeedFirstPageQuery(deps.category, deps.sub));
+      const services = await context.queryClient.ensureQueryData(
+        serviceFeedFirstPageQuery(deps.category, deps.sub, deps.country, deps.state, deps.city)
+      );
       return { taxonomy, mode: deps.mode, services, products: { rows: [], total: 0, hasMore: false } };
     }
-    const products = await context.queryClient.ensureQueryData(productFeedFirstPageQuery(deps.category, deps.sub));
+    const products = await context.queryClient.ensureQueryData(
+      productFeedFirstPageQuery(deps.category, deps.sub, deps.country, deps.state, deps.city)
+    );
     return { taxonomy, mode: deps.mode, products, services: { items: [], total: 0, hasMore: false } };
   },
   pendingComponent: HomeSkeleton,
@@ -94,7 +139,7 @@ export const Route = createFileRoute('/')({
   notFoundComponent: () => <p className="p-10 text-center text-muted-foreground">Page not found.</p>,
   head: ({ match }) => {
     const s = match.search;
-    const filtered = s.mode === 'service' || !!s.category || !!s.sub;
+    const filtered = s.mode === 'service' || !!s.category || !!s.sub || !!s.country;
     return buildSeoHead({
       title: 'Zitro Market | Discover Products, Services & Businesses Worldwide',
       description: 'Discover products, services and trusted businesses on Zitro Market. Explore independent sellers, specialist providers and showrooms across Nigeria, Africa and worldwide.',
@@ -110,7 +155,7 @@ export const Route = createFileRoute('/')({
 });
 
 function Home() {
-  const { mode, category, sub } = Route.useSearch();
+  const { mode, category, sub, country, state, city } = Route.useSearch();
   const loaderData = Route.useLoaderData();
   const navigate = useNavigate();
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
@@ -118,7 +163,7 @@ function Home() {
   const { data: taxData } = useQuery({ ...taxonomyQuery, initialData: loaderData?.taxonomy });
 
   const productInfinite = useInfiniteQuery({
-    queryKey: ['public-feed-products-infinite', category, sub],
+    queryKey: ['public-feed-products-infinite', category, sub, country, state, city],
     enabled: mode === 'product',
     initialPageParam: 1,
     initialData: () =>
@@ -133,9 +178,12 @@ function Home() {
         data: {
           category,
           subcategory: sub,
+          country_code: country || undefined,
+          state: state || undefined,
+          city: city || undefined,
           page: Number(pageParam) || 1,
           limit: FEED_PAGE_SIZE,
-          seed: `feed-prod-${category || 'all'}-${sub || 'all'}`,
+          seed: `feed-prod-${category || 'all'}-${sub || 'all'}-${country || 'all'}`,
         },
       }),
     getNextPageParam: (lastPage, allPages) => {
@@ -152,7 +200,7 @@ function Home() {
   });
 
   const serviceInfinite = useInfiniteQuery({
-    queryKey: ['public-feed-services-infinite', category, sub],
+    queryKey: ['public-feed-services-infinite', category, sub, country, state, city],
     enabled: mode === 'service',
     initialPageParam: 1,
     initialData: () =>
@@ -167,9 +215,12 @@ function Home() {
         data: {
           category,
           subcategory: sub,
+          country_code: country || undefined,
+          state: state || undefined,
+          city: city || undefined,
           page: Number(pageParam) || 1,
           limit: FEED_PAGE_SIZE,
-          seed: `feed-svc-${category || 'all'}-${sub || 'all'}`,
+          seed: `feed-svc-${category || 'all'}-${sub || 'all'}-${country || 'all'}`,
         },
       }),
     getNextPageParam: (lastPage, allPages) => {
@@ -291,6 +342,9 @@ function Home() {
         mode: targetMode,
         category: nextCat,
         sub: '',
+        country,
+        state,
+        city,
       },
     });
   };
@@ -302,6 +356,9 @@ function Home() {
         mode: targetMode,
         category: '',
         sub: '',
+        country,
+        state,
+        city,
       },
     });
   };
@@ -314,6 +371,9 @@ function Home() {
         mode,
         category,
         sub: isSame ? '' : subSlug,
+        country,
+        state,
+        city,
       },
     });
   };
@@ -324,6 +384,50 @@ function Home() {
       <h1 className="sr-only">
         Zitro Market — A world of products, services and possibilities — discover businesses, explore showrooms and connect with independent sellers.
       </h1>
+
+      {/* Global / Country Location Quick Filter Bar */}
+      <div className="flex items-center justify-between gap-2 pt-2 pb-1 overflow-x-auto scrollbar-none text-xs">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <MapPin className="size-3.5 text-primary shrink-0" />
+          <span className="font-semibold text-foreground">Discovery Region:</span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {[
+            { code: '', label: 'Worldwide' },
+            { code: 'NG', label: 'Nigeria 🇳🇬' },
+            { code: 'CN', label: 'China 🇨🇳' },
+            { code: 'DE', label: 'Germany 🇩🇪' },
+            { code: 'AE', label: 'UAE 🇦🇪' },
+            { code: 'TR', label: 'Turkey 🇹🇷' },
+          ].map((loc) => {
+            const isSelected = country === loc.code;
+            return (
+              <button
+                key={loc.code || 'worldwide'}
+                type="button"
+                onClick={() => {
+                  void navigate({
+                    to: '/',
+                    search: (prev) => ({
+                      ...prev,
+                      country: loc.code,
+                      state: '',
+                      city: '',
+                    }),
+                  });
+                }}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                  isSelected
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'bg-secondary/70 text-muted-foreground hover:bg-secondary hover:text-foreground'
+                }`}
+              >
+                {loc.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Moving Category Navigation Sections directly below header */}
       <div className="pt-1 space-y-1">
@@ -341,11 +445,14 @@ function Home() {
               mode: 'product',
               category: mode === 'product' && category === catSlug ? '' : catSlug,
               sub: '',
+              country,
+              state,
+              city,
             },
           })}
           allLink={{
             to: '/',
-            search: { mode: 'product', category: '', sub: '' },
+            search: { mode: 'product', category: '', sub: '', country, state, city },
           }}
           label="Product categories"
         />
@@ -364,11 +471,14 @@ function Home() {
               mode: 'service',
               category: mode === 'service' && category === catSlug ? '' : catSlug,
               sub: '',
+              country,
+              state,
+              city,
             },
           })}
           allLink={{
             to: '/',
-            search: { mode: 'service', category: '', sub: '' },
+            search: { mode: 'service', category: '', sub: '', country, state, city },
           }}
           label="Service categories"
         />

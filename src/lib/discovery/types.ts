@@ -8,6 +8,9 @@ export interface DiversifiableItem {
   freshnessTimestamp?: string | null;
   publishedAt?: string | null;
   isVerifiedSeller?: boolean;
+  locationTier?: number | null;
+  distanceKm?: number | null;
+  planWeight?: number | null;
 }
 
 export interface DiscoveryCandidate {
@@ -27,6 +30,8 @@ export interface DiscoveryCandidate {
   baseScore?: number | null;
   qualityScore?: number | null;
   isVerifiedSeller?: boolean | null;
+  location_tier?: number | null;
+  distance_km?: number | null;
 }
 
 export interface DiversificationConfig {
@@ -60,6 +65,14 @@ export interface DiscoveryCursorPayload {
   seenIds: string[];
 }
 
+export interface ParsedSearchLocationHint {
+  matchedText: string;
+  countryCode?: string;
+  countryName?: string;
+  stateName?: string;
+  cityName?: string;
+}
+
 export interface NormalizedSearchQuery {
   raw: string;
   normalized: string;
@@ -70,5 +83,25 @@ export interface NormalizedSearchQuery {
   expandedTerms: string[];
   expandedQuery: string;
   inferredLocation: string | null;
+  parsedLocationHint: ParsedSearchLocationHint | null;
+  inferredEntityTab: 'products' | 'services' | 'providers' | 'showrooms' | null;
   hasMeasurement: boolean;
+}
+
+export interface CategorySectionQuota {
+  categoryKey: string;
+  total: number;
+  topCount: number;
+  middleCount: number;
+  extendedCount: number;
+}
+
+export interface ThreeSectionAllocationResult<T> {
+  stream: T[];
+  sections: {
+    top: T[];
+    middle: T[];
+    extended: T[];
+  };
+  quotas: CategorySectionQuota[];
 }

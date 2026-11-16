@@ -5,6 +5,7 @@ import { searchRpcArgs, type SearchInput } from "./search-input";
 import {
   diversifyMarketplaceStream,
   normalizeMarketplaceSearchQuery,
+  allocateThreeSectionDiscoveryPool,
 } from "./discovery";
 export type { SearchInput } from "./search-input";
 
@@ -20,6 +21,92 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       const sb = await db();
       const pageSize = Math.max(1, Math.min(data?.limit ?? 24, 60));
       const page = Math.max(1, Math.floor(data?.page ?? 1));
+
+      // Discovery candidate pool with 30% / 30% / 40% cohort distribution when no search query
+      if (!data?.q?.trim()) {
+        const { data: candidates, error: candError } = await (sb as any).rpc("get_discovery_feed_candidates_v2", {
+          p_mode: "product",
+          p_category: data?.category || null,
+          p_subcategory: data?.subcategory || null,
+          p_country_code: data?.country_code || null,
+          p_state: data?.state || null,
+          p_city: data?.city || null,
+          p_user_lat: data?.user_lat ?? null,
+          p_user_lng: data?.user_lng ?? null,
+          p_explicit_country: data?.country_code || null,
+          p_explicit_city: data?.city || null,
+          p_limit: 300,
+          p_offset: 0,
+        });
+
+        if (!candError && candidates && candidates.length > 0) {
+          const rawCand = candidates as any[];
+          const allocation = allocateThreeSectionDiscoveryPool(
+            rawCand,
+            (item) => ({
+              id: item.id,
+              sellerKey: item.seller_slug || item.seller_id || item.seller_name || "seller",
+              categoryKey: item.category_name || item.category_slug || "category",
+              subcategoryKey: item.subcategory_name || item.subcategory_slug || null,
+              baseScore: Number(item.base_score ?? 1),
+              qualityScore: Number(item.quality_score ?? 6),
+              freshnessTimestamp: item.last_discovery_refresh_at ?? item.published_at,
+              publishedAt: item.published_at,
+              isVerifiedSeller: Boolean(item.seller_verified),
+              locationTier: item.location_tier !== null ? Number(item.location_tier) : null,
+              distanceKm: item.distance_km !== null ? Number(item.distance_km) : null,
+            }),
+            {
+              seed: data?.seed?.trim() || "zitro-product-discovery",
+              sellerCooldownTarget: 10,
+              maxPerSellerInShortWindow: 2,
+              categoryCooldownTarget: 6,
+              maxPerCategoryInWindow: 2,
+            }
+          );
+
+          const formatted = allocation.stream.map((r: any) => ({
+            id: r.id,
+            listing_id: r.id,
+            slug: r.slug,
+            title: r.title,
+            amount: r.amount,
+            currency_code: r.currency_code || "NGN",
+            price_unit: r.price_unit,
+            is_starting_price: r.is_starting_price,
+            city: r.city,
+            state: r.state,
+            country_code: r.country_code,
+            seller_id: r.seller_id,
+            seller_name: r.seller_name,
+            seller_slug: r.seller_slug,
+            seller_verified: r.seller_verified,
+            seller_avatar_path: r.seller_avatar_path,
+            seller_plan_name: r.seller_plan_name,
+            seller_plan_icon_key: r.seller_plan_icon_key,
+            primary_path: r.primary_media_path,
+            category_name: r.category_name,
+            subcategory_name: r.subcategory_name,
+            published_at: r.published_at,
+            last_discovery_refresh_at: r.last_discovery_refresh_at,
+            quality_score: r.quality_score ?? 6,
+            location_tier: r.location_tier,
+            distance_km: r.distance_km,
+          }));
+
+          const total = Number(rawCand[0]?.total_candidates ?? formatted.length);
+          const startIndex = (page - 1) * pageSize;
+          const pagedRows = formatted.slice(startIndex, startIndex + pageSize);
+          const hasMore = startIndex + pagedRows.length < total && pagedRows.length > 0;
+
+          return {
+            rows: pagedRows,
+            total,
+            hasMore,
+          };
+        }
+      }
+
       // Fetch a 120-item super-window so the diversification engine can enforce
       // round-robin category rotation and 10-seller cooldown across pages seamlessly.
       const windowSize = 120;
@@ -560,19 +647,7 @@ export const getOwnerInactiveShowroomListingsFn = createServerFn({ method: "GET"
   });
 
 export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
-  .inputValidator(
-    (i?: {
-      q?: string;
-      category?: string;
-      subcategory?: string;
-      city?: string;
-      state?: string;
-      limit?: number;
-      offset?: number;
-      page?: number;
-      seed?: string;
-    }) => i ?? {}
-  )
+  .inputValidator((i?: SearchInput) => i ?? {})
   .handler(async ({ data }) => {
     try {
       const sb = await db();
@@ -601,6 +676,101 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
       // If search query is provided, use search_directory (p_kind = 'service') for FTS + trigram + synonym matching
       const matchedServiceScores = new Map<string, number>();
       const rawQ = data?.q?.trim() ?? "";
+
+      // Discovery candidate pool with 30% / 30% / 40% cohort distribution when no search query
+      if (!rawQ) {
+        const { data: candidates, error: candError } = await (sb as any).rpc("get_discovery_feed_candidates_v2", {
+          p_mode: "service",
+          p_category: data?.category || null,
+          p_subcategory: data?.subcategory || null,
+          p_country_code: (data as any)?.country_code || null,
+          p_state: data?.state || null,
+          p_city: data?.city || null,
+          p_user_lat: (data as any)?.user_lat ?? null,
+          p_user_lng: (data as any)?.user_lng ?? null,
+          p_explicit_country: (data as any)?.country_code || null,
+          p_explicit_city: data?.city || null,
+          p_limit: 300,
+          p_offset: 0,
+        });
+
+        if (!candError && candidates && candidates.length > 0) {
+          const rawCand = candidates as any[];
+          const allocation = allocateThreeSectionDiscoveryPool(
+            rawCand,
+            (item) => ({
+              id: item.id,
+              sellerKey: item.seller_slug || item.seller_id || item.seller_name || "seller",
+              categoryKey: item.category_name || item.category_slug || "category",
+              subcategoryKey: item.subcategory_name || item.subcategory_slug || null,
+              baseScore: Number(item.base_score ?? 1),
+              qualityScore: Number(item.quality_score ?? 6),
+              freshnessTimestamp: item.last_discovery_refresh_at ?? item.published_at,
+              publishedAt: item.published_at,
+              isVerifiedSeller: Boolean(item.seller_verified),
+              locationTier: item.location_tier !== null ? Number(item.location_tier) : null,
+              distanceKm: item.distance_km !== null ? Number(item.distance_km) : null,
+            }),
+            {
+              seed: data?.seed?.trim() || "zitro-services-discovery",
+              sellerCooldownTarget: 10,
+              maxPerSellerInShortWindow: 2,
+              categoryCooldownTarget: 6,
+              maxPerCategoryInWindow: 2,
+            }
+          );
+
+          const formatted = allocation.stream.map((r: any) => ({
+            id: r.id,
+            slug: r.slug,
+            title: r.title,
+            description: r.description,
+            amount: r.amount,
+            currency_code: r.currency_code || "NGN",
+            price_unit: r.price_unit,
+            is_starting_price: r.is_starting_price,
+            city: r.city,
+            state: r.state,
+            country_code: r.country_code,
+            primary_media_path: r.primary_media_path,
+            category_name: r.category_name,
+            seller_id: r.seller_id,
+            seller_name: r.seller_name,
+            seller_slug: r.seller_slug,
+            seller_avatar_path: r.seller_avatar_path,
+            seller_verified: r.seller_verified,
+            seller_plan_name: r.seller_plan_name,
+            seller_plan_icon_key: r.seller_plan_icon_key,
+            published_at: r.published_at,
+            last_discovery_refresh_at: r.last_discovery_refresh_at,
+            quality_score: r.quality_score ?? 6,
+            location_tier: r.location_tier,
+            distance_km: r.distance_km,
+            store: {
+              display_name: r.seller_name,
+              slug: r.seller_slug,
+              city: r.city,
+              state: r.state,
+              avatar: r.seller_avatar_path ? { storage_path: r.seller_avatar_path } : null,
+            },
+            seller: {
+              id: r.seller_id,
+              is_verified: r.seller_verified,
+            },
+          }));
+
+          const total = Number(rawCand[0]?.total_candidates ?? formatted.length);
+          const startIndex = offset;
+          const pagedItems = formatted.slice(startIndex, startIndex + pageSize);
+          const hasMore = startIndex + pagedItems.length < total && pagedItems.length > 0;
+
+          return {
+            items: pagedItems,
+            total,
+            hasMore,
+          };
+        }
+      }
       if (rawQ) {
         const normQ = normalizeMarketplaceSearchQuery(rawQ);
         const { data: dirRows } = await sb.rpc("search_directory", {

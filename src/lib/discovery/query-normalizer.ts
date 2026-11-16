@@ -1,4 +1,4 @@
-import type { NormalizedSearchQuery } from './types';
+import type { NormalizedSearchQuery, ParsedSearchLocationHint } from './types';
 
 /**
  * Comprehensive marketplace concept & alternative-name dictionary.
@@ -63,41 +63,138 @@ export const MARKETPLACE_CONCEPT_SYNONYMS: Record<string, string[]> = {
   solidas: ['solidas tiles and marble', 'tiles', 'marble', 'doors', 'security door'],
 };
 
-const KNOWN_LOCATIONS = [
-  'abuja',
-  'lagos',
-  'port harcourt',
-  'kano',
-  'ibadan',
-  'enugu',
-  'aba',
-  'onitsha',
-  'owerri',
-  'asaba',
-  'benin',
-  'uyo',
-  'calabar',
-  'jos',
-  'kaduna',
-  'warri',
-  'dei-dei',
-  'deidei',
-  'dei dei',
-  'wuse',
-  'gwarinpa',
-  'maitama',
-  'garki',
-  'kubwa',
-  'lugbe',
-  'jabi',
-  'utako',
-  'lekki',
-  'ikeja',
-  'victoria island',
-  'surulere',
-  'alaba',
-  'trade fair',
+export interface KnownLocationDef {
+  key: string;
+  countryCode: string;
+  countryName: string;
+  stateName?: string;
+  cityName?: string;
+}
+
+export const KNOWN_LOCATION_DEFINITIONS: KnownLocationDef[] = [
+  // International Sovereign Countries
+  { key: 'china', countryCode: 'CN', countryName: 'China' },
+  { key: 'germany', countryCode: 'DE', countryName: 'Germany' },
+  { key: 'united arab emirates', countryCode: 'AE', countryName: 'United Arab Emirates' },
+  { key: 'uae', countryCode: 'AE', countryName: 'United Arab Emirates' },
+  { key: 'turkey', countryCode: 'TR', countryName: 'Turkey' },
+  { key: 'turkiye', countryCode: 'TR', countryName: 'Turkey' },
+  { key: 'south africa', countryCode: 'ZA', countryName: 'South Africa' },
+  { key: 'france', countryCode: 'FR', countryName: 'France' },
+  { key: 'canada', countryCode: 'CA', countryName: 'Canada' },
+  { key: 'united kingdom', countryCode: 'GB', countryName: 'United Kingdom' },
+  { key: 'uk', countryCode: 'GB', countryName: 'United Kingdom' },
+  { key: 'united states', countryCode: 'US', countryName: 'United States' },
+  { key: 'usa', countryCode: 'US', countryName: 'United States' },
+  { key: 'ghana', countryCode: 'GH', countryName: 'Ghana' },
+  { key: 'kenya', countryCode: 'KE', countryName: 'Kenya' },
+  { key: 'nigeria', countryCode: 'NG', countryName: 'Nigeria' },
+  { key: 'italy', countryCode: 'IT', countryName: 'Italy' },
+  { key: 'spain', countryCode: 'ES', countryName: 'Spain' },
+  { key: 'india', countryCode: 'IN', countryName: 'India' },
+
+  // International Commercial Cities (from migration 0056)
+  { key: 'berlin', countryCode: 'DE', countryName: 'Germany', stateName: 'Berlin', cityName: 'Berlin' },
+  { key: 'munich', countryCode: 'DE', countryName: 'Germany', stateName: 'Bavaria', cityName: 'Munich' },
+  { key: 'frankfurt', countryCode: 'DE', countryName: 'Germany', stateName: 'Hesse', cityName: 'Frankfurt' },
+  { key: 'cologne', countryCode: 'DE', countryName: 'Germany', stateName: 'North Rhine-Westphalia', cityName: 'Cologne' },
+  { key: 'hamburg', countryCode: 'DE', countryName: 'Germany', stateName: 'Hamburg', cityName: 'Hamburg' },
+  { key: 'dusseldorf', countryCode: 'DE', countryName: 'Germany', stateName: 'North Rhine-Westphalia', cityName: 'Dusseldorf' },
+
+  { key: 'dubai', countryCode: 'AE', countryName: 'United Arab Emirates', stateName: 'Dubai', cityName: 'Dubai' },
+  { key: 'abu dhabi', countryCode: 'AE', countryName: 'United Arab Emirates', stateName: 'Abu Dhabi', cityName: 'Abu Dhabi' },
+  { key: 'sharjah', countryCode: 'AE', countryName: 'United Arab Emirates', stateName: 'Sharjah', cityName: 'Sharjah' },
+
+  { key: 'istanbul', countryCode: 'TR', countryName: 'Turkey', stateName: 'Istanbul', cityName: 'Istanbul' },
+  { key: 'ankara', countryCode: 'TR', countryName: 'Turkey', stateName: 'Ankara', cityName: 'Ankara' },
+  { key: 'izmir', countryCode: 'TR', countryName: 'Turkey', stateName: 'Izmir', cityName: 'Izmir' },
+
+  { key: 'johannesburg', countryCode: 'ZA', countryName: 'South Africa', stateName: 'Gauteng', cityName: 'Johannesburg' },
+  { key: 'pretoria', countryCode: 'ZA', countryName: 'South Africa', stateName: 'Gauteng', cityName: 'Pretoria' },
+  { key: 'cape town', countryCode: 'ZA', countryName: 'South Africa', stateName: 'Western Cape', cityName: 'Cape Town' },
+  { key: 'durban', countryCode: 'ZA', countryName: 'South Africa', stateName: 'KwaZulu-Natal', cityName: 'Durban' },
+
+  { key: 'paris', countryCode: 'FR', countryName: 'France', stateName: 'Ile-de-France', cityName: 'Paris' },
+  { key: 'lyon', countryCode: 'FR', countryName: 'France', stateName: 'Auvergne-Rhone-Alpes', cityName: 'Lyon' },
+  { key: 'marseille', countryCode: 'FR', countryName: 'France', stateName: 'Provence-Alpes-Cote d Azur', cityName: 'Marseille' },
+
+  { key: 'toronto', countryCode: 'CA', countryName: 'Canada', stateName: 'Ontario', cityName: 'Toronto' },
+  { key: 'vancouver', countryCode: 'CA', countryName: 'Canada', stateName: 'British Columbia', cityName: 'Vancouver' },
+  { key: 'montreal', countryCode: 'CA', countryName: 'Canada', stateName: 'Quebec', cityName: 'Montreal' },
+
+  { key: 'london', countryCode: 'GB', countryName: 'United Kingdom', stateName: 'England', cityName: 'London' },
+  { key: 'guangzhou', countryCode: 'CN', countryName: 'China', stateName: 'Guangdong', cityName: 'Guangzhou' },
+  { key: 'shenzhen', countryCode: 'CN', countryName: 'China', stateName: 'Guangdong', cityName: 'Shenzhen' },
+  { key: 'shanghai', countryCode: 'CN', countryName: 'China', stateName: 'Shanghai', cityName: 'Shanghai' },
+  { key: 'foshan', countryCode: 'CN', countryName: 'China', stateName: 'Guangdong', cityName: 'Foshan' },
+  { key: 'yiwu', countryCode: 'CN', countryName: 'China', stateName: 'Zhejiang', cityName: 'Yiwu' },
+
+  // Nigeria Cities & Districts
+  { key: 'abuja', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'fct', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'dei-dei', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Dei-Dei' },
+  { key: 'deidei', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Dei-Dei' },
+  { key: 'dei dei', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Dei-Dei' },
+  { key: 'wuse', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'gwarinpa', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'maitama', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'garki', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'kubwa', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'lugbe', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'jabi', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'utako', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+  { key: 'asokoro', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Federal Capital Territory', cityName: 'Abuja' },
+
+  { key: 'lagos', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Lagos', cityName: 'Lagos' },
+  { key: 'ikeja', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Lagos', cityName: 'Ikeja' },
+  { key: 'lekki', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Lagos', cityName: 'Lekki' },
+  { key: 'victoria island', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Lagos', cityName: 'Victoria Island' },
+  { key: 'surulere', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Lagos', cityName: 'Surulere' },
+  { key: 'alaba', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Lagos', cityName: 'Alaba' },
+  { key: 'trade fair', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Lagos', cityName: 'Trade Fair' },
+  { key: 'yaba', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Lagos', cityName: 'Yaba' },
+
+  { key: 'port harcourt', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Rivers', cityName: 'Port Harcourt' },
+  { key: 'kano', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Kano', cityName: 'Kano' },
+  { key: 'ibadan', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Oyo', cityName: 'Ibadan' },
+  { key: 'enugu', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Enugu', cityName: 'Enugu' },
+  { key: 'aba', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Abia', cityName: 'Aba' },
+  { key: 'onitsha', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Anambra', cityName: 'Onitsha' },
+  { key: 'owerri', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Imo', cityName: 'Owerri' },
+  { key: 'asaba', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Delta', cityName: 'Asaba' },
+  { key: 'warri', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Delta', cityName: 'Warri' },
+  { key: 'benin', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Edo', cityName: 'Benin City' },
+  { key: 'benin city', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Edo', cityName: 'Benin City' },
+  { key: 'uyo', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Akwa Ibom', cityName: 'Uyo' },
+  { key: 'calabar', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Cross River', cityName: 'Calabar' },
+  { key: 'jos', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Plateau', cityName: 'Jos' },
+  { key: 'kaduna', countryCode: 'NG', countryName: 'Nigeria', stateName: 'Kaduna', cityName: 'Kaduna' },
 ];
+
+const KNOWN_LOCATIONS = KNOWN_LOCATION_DEFINITIONS.map((def) => def.key);
+
+export const SERVICE_INTENT_KEYWORDS = new Set([
+  'plumber', 'plumbing', 'electrician', 'electrical', 'painter', 'painting',
+  'carpenter', 'carpentry', 'tiler', 'tiling', 'installer', 'installation',
+  'repair', 'repairing', 'mechanic', 'welder', 'welding', 'builder',
+  'mason', 'masonry', 'contractor', 'ac repair', 'air conditioning repair',
+  'cleaning', 'cleaner', 'interior design', 'interior designer', 'decorating',
+  'solar installer', 'solar installation', 'cctv installation', 'service', 'services'
+]);
+
+export const PROVIDER_INTENT_KEYWORDS = new Set([
+  'provider', 'providers', 'artisan', 'artisans', 'technician', 'technicians',
+  'handyman', 'handymen', 'specialist', 'specialists', 'engineer', 'engineers',
+  'expert', 'experts', 'consultant', 'consultants'
+]);
+
+export const SHOWROOM_INTENT_KEYWORDS = new Set([
+  'showroom', 'showrooms', 'store', 'stores', 'shop', 'shops',
+  'depot', 'depots', 'warehouse', 'warehouses', 'distributor', 'distributors',
+  'supplier', 'suppliers', 'wholesaler', 'wholesalers', 'merchant', 'merchants',
+  'dealer', 'dealers', 'oniks', 'solidas'
+]);
+
 
 const STOP_WORDS = new Set([
   'in',
@@ -306,6 +403,8 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
       expandedTerms: [],
       expandedQuery: '',
       inferredLocation: null,
+      parsedLocationHint: null,
+      inferredEntityTab: null,
       hasMeasurement: false,
     };
   }
@@ -327,20 +426,53 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
   }
 
   // Stage B: Contextual Measurement & Dimension Parser
-  const { dimensions, canonicalDimension, normalizedText } = parseContextualMeasurements(unicodeClean);
+  const { dimensions, canonicalDimension, normalizedText: dimParsedText } = parseContextualMeasurements(unicodeClean);
 
-  // Detect known location mentions in the query (e.g. "tiles in abuja", "sink dei-dei")
+  // Detect explicit location mentions (e.g. "electric motorcycle in china", "tiles in abuja", "sink dei-dei")
   let inferredLocation: string | null = null;
-  for (const loc of KNOWN_LOCATIONS) {
-    const locRegex = new RegExp(`\\b${loc.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`, 'i');
-    if (locRegex.test(unicodeClean)) {
-      inferredLocation = loc === 'deidei' || loc === 'dei dei' ? 'Dei-Dei' : loc;
+  let parsedLocationHint: ParsedSearchLocationHint | null = null;
+  let textWithoutLocation = dimParsedText;
+
+  // Sort definitions longest first so "trade fair" matches before "fair", "abu dhabi" before "abu"
+  const sortedLocationDefs = [...KNOWN_LOCATION_DEFINITIONS].sort((a, b) => b.key.length - a.key.length);
+
+  for (const loc of sortedLocationDefs) {
+    const escaped = loc.key.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+    // Check prepositional match first: "in china", "near maitama", "from germany"
+    const prepRegex = new RegExp(`\\b(?:in|at|near|around|from|to)\\s+${escaped}\\b`, 'i');
+    const directRegex = new RegExp(`\\b${escaped}\\b`, 'i');
+
+    if (prepRegex.test(textWithoutLocation)) {
+      parsedLocationHint = {
+        matchedText: loc.key,
+        countryCode: loc.countryCode,
+        countryName: loc.countryName,
+        stateName: loc.stateName,
+        cityName: loc.cityName,
+      };
+      inferredLocation = loc.cityName || loc.countryName;
+      textWithoutLocation = textWithoutLocation.replace(prepRegex, ' ').replace(/\s+/g, ' ').trim();
+      break;
+    } else if (directRegex.test(textWithoutLocation)) {
+      parsedLocationHint = {
+        matchedText: loc.key,
+        countryCode: loc.countryCode,
+        countryName: loc.countryName,
+        stateName: loc.stateName,
+        cityName: loc.cityName,
+      };
+      inferredLocation = loc.cityName || loc.countryName;
+      // If location is at end of query (e.g. "tiles abuja"), strip it from textWithoutLocation
+      const endRegex = new RegExp(`\\s+${escaped}$`, 'i');
+      if (endRegex.test(textWithoutLocation)) {
+        textWithoutLocation = textWithoutLocation.replace(endRegex, '').trim();
+      }
       break;
     }
   }
 
   // Remove conversational filler words while preserving dimensions and meaningful tokens
-  const rawTokens = normalizedText
+  const rawTokens = (textWithoutLocation || dimParsedText)
     .replace(/[^a-z0-9-]+/g, ' ')
     .split(/\s+/)
     .map((t) => t.trim())
@@ -356,7 +488,21 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
   }
 
   const tokens = Array.from(tokensSet);
-  const cleanedQuery = rawTokens.join(' ') || unicodeClean;
+  const cleanedQuery = rawTokens.join(' ') || textWithoutLocation || unicodeClean;
+
+  // Infer entity search tab intent (e.g. "plumber in maitama" -> 'services', "oniks showroom" -> 'showrooms')
+  let inferredEntityTab: 'products' | 'services' | 'providers' | 'showrooms' | null = null;
+  const wordsInClean = unicodeClean.split(/\s+/);
+  if (wordsInClean.some((w) => SHOWROOM_INTENT_KEYWORDS.has(w))) {
+    inferredEntityTab = 'showrooms';
+  } else if (wordsInClean.some((w) => PROVIDER_INTENT_KEYWORDS.has(w))) {
+    inferredEntityTab = 'providers';
+  } else if (
+    wordsInClean.some((w) => SERVICE_INTENT_KEYWORDS.has(w)) ||
+    [...SERVICE_INTENT_KEYWORDS].some((kw) => kw.includes(' ') && unicodeClean.includes(kw))
+  ) {
+    inferredEntityTab = 'services';
+  }
 
   // Stage D & E: Concept Synonym & Typo-Tolerant Vocabulary Expansion
   const expandedSet = new Set<string>();
@@ -420,6 +566,8 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
     expandedTerms,
     expandedQuery,
     inferredLocation,
+    parsedLocationHint,
+    inferredEntityTab,
     hasMeasurement: dimensions.length > 0,
   };
 }

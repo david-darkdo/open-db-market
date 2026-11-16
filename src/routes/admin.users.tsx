@@ -1,7 +1,22 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, ExternalLink, HeadphonesIcon, ShieldCheck } from 'lucide-react';
+import {
+  BadgeCheck,
+  Building2,
+  Calendar,
+  ExternalLink,
+  Eye,
+  HeadphonesIcon,
+  Layers,
+  MapPin,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  User,
+  Wrench,
+} from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,9 +25,12 @@ import { PAGE_SIZE, fmtDate } from '@/lib/admin';
 import { parseDbError } from '@/lib/db-errors';
 import { formatMoney } from '@/lib/format';
 import { pageHead } from '@/lib/seo';
+import { AdminAccountDetailDrawer } from '@/components/admin/AdminAccountDetailDrawer';
+import { AdminDiscoveryOversight } from '@/components/admin/AdminDiscoveryOversight';
+import type { AdminAccountV2Item } from '@/lib/admin.functions';
 
 export const Route = createFileRoute('/admin/users')({
-  head: () => pageHead('Users and sellers', 'Manage accounts, sellers and plans.', { noindex: true }),
+  head: () => pageHead('Users and sellers', 'Manage accounts, sellers, taxonomy and discovery policy.', { noindex: true }),
   component: UsersPage,
 });
 
@@ -24,31 +42,32 @@ interface PlanOption {
   currency_code?: string | null;
 }
 
-interface SellerExtraInfo {
-  is_verified: boolean;
-  slug: string | null;
-  subscription_status: string | null;
-  subscription_expires_at: string | null;
-}
-
 type RoleFilter = 'all' | 'product' | 'service' | 'buyer' | 'admin';
+type AdminViewTab = 'accounts' | 'discovery_oversight';
 
 function UsersPage() {
+  const qc = useQueryClient();
+  const [viewTab, setViewTab] = useState<AdminViewTab>('accounts');
   const [q, setQ] = useState('');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [page, setPage] = useState(0);
 
-  const { data, error } = useQuery({
-    queryKey: ['admin-accounts', q, page],
+  // Selected account for deep dossier drawer
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
+  const { data: accounts = [], error, isLoading, refetch } = useQuery<AdminAccountV2Item[]>({
+    queryKey: ['admin-accounts-v2', roleFilter, q, page],
     placeholderData: keepPreviousData,
     queryFn: async () => {
-      const r = await supabase.rpc('admin_list_accounts', {
-        p_q: q,
+      const { data, error: rpcError } = await (supabase as any).rpc('admin_list_accounts_v2', {
+        p_role: roleFilter,
         p_limit: PAGE_SIZE,
         p_offset: page * PAGE_SIZE,
+        p_search: q.trim() || null,
       });
-      if (r.error) throw r.error;
-      return r.data ?? [];
+      if (rpcError) throw rpcError;
+      return (data ?? []) as AdminAccountV2Item[];
     },
   });
 
@@ -61,122 +80,129 @@ function UsersPage() {
         .order('sort_order')).data as PlanOption[]) ?? [],
   });
 
-  const sellerIds = useMemo(
-    () => (data ?? []).map((u: any) => u.seller_id).filter(Boolean) as string[],
-    [data]
-  );
+  const totalCount = Number(accounts[0]?.total_count ?? 0);
 
-  const { data: sellerExtras = {} } = useQuery<Record<string, SellerExtraInfo>>({
-    queryKey: ['admin-seller-extras', sellerIds.join(',')],
-    enabled: sellerIds.length > 0,
-    queryFn: async () => {
-      const [sellersRes, storesRes, subsRes] = await Promise.all([
-        supabase.from('sellers').select('id,is_verified').in('id', sellerIds),
-        supabase.from('storefronts').select('seller_id,slug').in('seller_id', sellerIds),
-        supabase
-          .from('seller_subscriptions')
-          .select('seller_id,status,expires_at')
-          .in('seller_id', sellerIds)
-          .eq('status', 'active'),
-      ]);
-      const map: Record<string, SellerExtraInfo> = {};
-      for (const id of sellerIds) {
-        map[id] = {
-          is_verified: false,
-          slug: null,
-          subscription_status: null,
-          subscription_expires_at: null,
-        };
-      }
-      for (const s of sellersRes.data ?? []) {
-        if (map[s.id]) map[s.id].is_verified = Boolean(s.is_verified);
-      }
-      for (const st of storesRes.data ?? []) {
-        if (map[st.seller_id]) map[st.seller_id].slug = st.slug;
-      }
-      for (const sub of subsRes.data ?? []) {
-        if (map[sub.seller_id]) {
-          map[sub.seller_id].subscription_status = sub.status;
-          map[sub.seller_id].subscription_expires_at = sub.expires_at;
-        }
-      }
-      return map;
-    },
-  });
-
-  const filteredData = useMemo(() => {
-    if (!data) return [];
-    return data.filter((u: any) => {
-      if (roleFilter === 'all') return true;
-      if (roleFilter === 'admin') return Boolean(u.is_admin);
-      if (roleFilter === 'buyer') return !u.seller_id;
-      if (roleFilter === 'product') return u.seller_id && u.mode === 'product';
-      if (roleFilter === 'service') return u.seller_id && u.mode === 'service';
-      return true;
-    });
-  }, [data, roleFilter]);
+  const handleOpenAccount = (accountId: string) => {
+    setSelectedAccountId(accountId);
+    setIsDrawerOpen(true);
+  };
 
   return (
-    <main>
+    <main className="space-y-6">
       <AdminHeader
-        title="User and Seller Management"
-        description="Accounts, seller identities, verification state, status and mode-compatible plan assignment. Suspensions and plan changes require a reason and are audited."
+        title="User & Seller Command Center"
+        description="Unified account management, live subscription governance, commercial niche assignment, listing taxonomy repair, and discovery policy intelligence."
       />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Input
-          aria-label="Search accounts"
-          placeholder="Search email, name or showroom"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setPage(0);
-          }}
-          className="max-w-sm"
-        />
+      {/* Primary Top View Mode Switcher */}
+      <div className="flex items-center gap-2 border-b pb-3">
+        <button
+          type="button"
+          onClick={() => setViewTab('accounts')}
+          className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+            viewTab === 'accounts'
+              ? 'bg-primary text-primary-foreground shadow-xs'
+              : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+          }`}
+        >
+          <User className="size-4" />
+          <span>Accounts & Sellers Directory</span>
+        </button>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'product', label: 'Product Sellers' },
-              { id: 'service', label: 'Service Providers' },
-              { id: 'buyer', label: 'Buyers' },
-              { id: 'admin', label: 'Admins' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setRoleFilter(tab.id)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                roleFilter === tab.id
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-secondary text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <button
+          type="button"
+          onClick={() => setViewTab('discovery_oversight')}
+          className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+            viewTab === 'discovery_oversight'
+              ? 'bg-primary text-primary-foreground shadow-xs'
+              : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+          }`}
+        >
+          <Layers className="size-4" />
+          <span>Operational Discovery Oversight</span>
+        </button>
       </div>
 
-      {error && <p role="alert" className="mb-4 text-sm text-destructive">{parseDbError(error).message}</p>}
+      {viewTab === 'discovery_oversight' ? (
+        <AdminDiscoveryOversight />
+      ) : (
+        <div className="space-y-4">
+          {/* Search & Role Filters Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative w-full max-w-sm">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+              <Input
+                aria-label="Search accounts"
+                placeholder="Search email, name or showroom..."
+                value={q}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  setPage(0);
+                }}
+                className="pl-9 h-9 text-xs"
+              />
+            </div>
 
-      <ul className="divide-y rounded-xl border bg-card">
-        {filteredData.map((u: any) => (
-          <AccountRow
-            key={u.user_id}
-            u={u}
-            plans={plans}
-            extra={u.seller_id ? sellerExtras[u.seller_id] : undefined}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All Accounts' },
+                  { id: 'product', label: 'Product Sellers' },
+                  { id: 'service', label: 'Service Providers' },
+                  { id: 'buyer', label: 'Buyers Only' },
+                  { id: 'admin', label: 'Administrators' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setRoleFilter(tab.id);
+                    setPage(0);
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    roleFilter === tab.id
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-secondary text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {error && <p role="alert" className="text-sm text-destructive">{parseDbError(error).message}</p>}
+
+          {/* Accounts Table List */}
+          <ul className="divide-y rounded-xl border bg-card">
+            {accounts.map((u) => (
+              <AccountRow
+                key={u.user_id}
+                u={u}
+                plans={plans}
+                onOpenDossier={() => handleOpenAccount(u.user_id)}
+                onRefresh={() => void refetch()}
+              />
+            ))}
+            {!isLoading && accounts.length === 0 && (
+              <li className="px-4 py-12 text-center text-sm text-muted-foreground">
+                No accounts match the current filter.
+              </li>
+            )}
+          </ul>
+
+          <Pager page={page} total={totalCount} size={PAGE_SIZE} onPage={setPage} />
+
+          {/* Dossier Drawer */}
+          <AdminAccountDetailDrawer
+            accountId={selectedAccountId}
+            open={isDrawerOpen}
+            onOpenChange={setIsDrawerOpen}
+            onUpdated={() => void refetch()}
           />
-        ))}
-        {data && !filteredData.length && (
-          <li className="px-4 py-8 text-center text-sm text-muted-foreground">No accounts found.</li>
-        )}
-      </ul>
-      {data && <Pager page={page} total={Number(data[0]?.total_count ?? 0)} size={PAGE_SIZE} onPage={setPage} />}
+        </div>
+      )}
     </main>
   );
 }
@@ -184,25 +210,25 @@ function UsersPage() {
 function AccountRow({
   u,
   plans,
-  extra,
+  onOpenDossier,
+  onRefresh,
 }: {
-  u: any;
+  u: AdminAccountV2Item;
   plans: PlanOption[];
-  extra?: SellerExtraInfo;
+  onOpenDossier: () => void;
+  onRefresh: () => void;
 }) {
-  const qc = useQueryClient();
   const [reason, setReason] = useState('');
   const [plan, setPlan] = useState('');
   const [months, setMonths] = useState('12');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
-  const [open, setOpen] = useState(false);
+  const [openQuickManage, setOpenQuickManage] = useState(false);
 
-  // Strict mode-compatible plans: Product sellers only see product plans; Service providers only see service plans
   const compatiblePlans = useMemo(
-    () => plans.filter((p) => !p.target_mode || p.target_mode === u.mode),
-    [plans, u.mode]
+    () => plans.filter((p) => !p.target_mode || p.target_mode === u.seller_mode),
+    [plans, u.seller_mode]
   );
 
   const run = async (fn: () => PromiseLike<{ error: unknown }>, done: string) => {
@@ -214,8 +240,7 @@ function AccountRow({
     if (r.error) setErr(parseDbError(r.error).message);
     else {
       setMsg(done);
-      void qc.invalidateQueries({ queryKey: ['admin-accounts'] });
-      void qc.invalidateQueries({ queryKey: ['admin-seller-extras'] });
+      onRefresh();
     }
   };
 
@@ -226,30 +251,39 @@ function AccountRow({
   };
 
   const isSubActive =
-    extra?.subscription_status === 'active' &&
-    (!extra.subscription_expires_at || new Date(extra.subscription_expires_at).getTime() > Date.now());
+    Boolean(u.active_subscription_id) &&
+    (!u.expires_at || new Date(u.expires_at).getTime() > Date.now());
 
   return (
-    <li className="px-4 py-3.5 text-sm">
+    <li className="px-4 py-3.5 text-sm hover:bg-muted/10 transition">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="truncate font-semibold">{u.display_name || u.email}</p>
+            <button
+              type="button"
+              onClick={onOpenDossier}
+              className="text-left font-bold text-foreground hover:text-primary transition truncate"
+            >
+              {u.display_name || u.full_name || u.email}
+            </button>
+
             {u.is_admin && (
               <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
                 Admin
               </span>
             )}
+
             {u.seller_id ? (
               <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase text-foreground">
-                {u.mode === 'service' ? 'Service Provider' : 'Product Seller'}
+                {u.seller_mode === 'service' ? 'Service Provider' : 'Product Seller'}
               </span>
             ) : (
               <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">
                 Buyer
               </span>
             )}
-            {u.seller_id && extra?.is_verified && (
+
+            {u.is_verified && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
                 <BadgeCheck className="size-3" />
                 Verified
@@ -265,68 +299,61 @@ function AccountRow({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>
                 Showroom:{' '}
-                {extra?.slug ? (
+                {u.storefront_slug ? (
                   <Link
                     to="/s/$slug"
-                    params={{ slug: extra.slug }}
+                    params={{ slug: u.storefront_slug }}
                     className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
                   >
-                    {u.store_name ?? extra.slug}
+                    {u.storefront_name || u.storefront_slug}
                     <ExternalLink className="size-3" />
                   </Link>
                 ) : (
-                  <strong className="text-foreground">{u.store_name ?? 'No showroom'}</strong>
+                  <strong className="text-foreground">{u.storefront_name ?? 'No showroom'}</strong>
                 )}
               </span>
+
               <span>
                 Status:{' '}
                 <strong className={u.seller_status === 'active' ? 'text-emerald-600' : 'text-destructive'}>
                   {u.seller_status}
                 </strong>
               </span>
+
               <span>
                 Plan: <strong className="text-foreground">{u.plan_name ?? 'None'}</strong>
-                {isSubActive && extra?.subscription_expires_at
-                  ? ` (expires ${fmtDate(extra.subscription_expires_at)})`
-                  : extra?.subscription_expires_at
+                {isSubActive && u.expires_at
+                  ? ` (expires ${fmtDate(u.expires_at)})`
+                  : u.expires_at
                   ? ' (expired)'
                   : ''}
+                {u.cancel_at_period_end && (
+                  <span className="text-amber-600 font-bold ml-1">(cancels at period end)</span>
+                )}
               </span>
             </div>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="default" onClick={onOpenDossier} className="text-xs font-semibold">
+            Dossier & Controls
+          </Button>
+
           {u.seller_id && (
-            <Button size="sm" variant="outline" onClick={() => setOpen(!open)}>
-              {open ? 'Close' : 'Manage Seller'}
+            <Button size="sm" variant="outline" onClick={() => setOpenQuickManage(!openQuickManage)} className="text-xs">
+              {openQuickManage ? 'Close' : 'Quick Actions'}
             </Button>
           )}
         </div>
       </div>
 
-      {open && u.seller_id && (
+      {openQuickManage && u.seller_id && (
         <div className="mt-3 space-y-3 rounded-lg border bg-muted/20 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-muted-foreground">
-              Seller Mode: <strong className="uppercase text-foreground">{u.mode}</strong> (only {u.mode} subscription plans can be assigned)
+              Seller Mode: <strong className="uppercase text-foreground">{u.seller_mode}</strong>
             </span>
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                to="/admin/verification"
-                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-              >
-                <ShieldCheck className="size-3.5" />
-                <span>Verification Queue</span>
-              </Link>
-              <Link
-                to="/admin/support"
-                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-              >
-                <HeadphonesIcon className="size-3.5" />
-                <span>Support Cases</span>
-              </Link>
-            </div>
           </div>
 
           <Input
@@ -346,7 +373,7 @@ function AccountRow({
                   void run(
                     () =>
                       supabase.rpc('admin_set_seller_status', {
-                        p_seller: u.seller_id,
+                        p_seller: u.seller_id!,
                         p_status: 'suspended',
                         p_reason: reason,
                       }),
@@ -364,7 +391,7 @@ function AccountRow({
                   void run(
                     () =>
                       supabase.rpc('admin_set_seller_status', {
-                        p_seller: u.seller_id,
+                        p_seller: u.seller_id!,
                         p_status: 'active',
                         p_reason: reason,
                       }),
@@ -384,7 +411,7 @@ function AccountRow({
               value={plan}
               onChange={(e) => setPlan(e.target.value)}
             >
-              <option value="">Choose {u.mode === 'service' ? 'service' : 'product'} plan</option>
+              <option value="">Choose {u.seller_mode === 'service' ? 'service' : 'product'} plan</option>
               {compatiblePlans.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -410,7 +437,7 @@ function AccountRow({
                 void run(
                   () =>
                     supabase.rpc('admin_subscription_change', {
-                      p_seller: u.seller_id,
+                      p_seller: u.seller_id!,
                       p_plan: plan,
                       p_expires: expires(),
                       p_reason: reason,

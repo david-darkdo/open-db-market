@@ -8,9 +8,13 @@ export type SearchInput = {
   subcategory?: string;
   state?: string;
   city?: string;
+  country_code?: string;
+  user_lat?: number;
+  user_lng?: number;
   min?: number;
   max?: number;
   page?: number;
+  offset?: number;
   limit?: number;
   seed?: string;
   kind?: "product" | "service";

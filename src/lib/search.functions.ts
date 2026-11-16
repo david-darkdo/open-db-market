@@ -206,7 +206,11 @@ export const searchProductsV2Fn = createServerFn({ method: "GET" })
       const offset = (page - 1) * limit;
 
       const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
-      const queryText = normalized?.raw || (data?.q ? data.q.trim() : null) || null;
+      const parsedLoc = normalized?.parsedLocationHint;
+      const queryText = (normalized?.cleanedQuery || normalized?.raw || (data?.q ? data.q.trim() : null) || null);
+
+      const resolvedCountry = data?.countryCode || parsedLoc?.countryCode || null;
+      const resolvedCity = data?.city || parsedLoc?.cityName || null;
 
       const args = {
         p_query: queryText,
@@ -214,9 +218,9 @@ export const searchProductsV2Fn = createServerFn({ method: "GET" })
         p_subcategory: data?.subcategory || null,
         p_min_price: data?.minPrice ?? null,
         p_max_price: data?.maxPrice ?? null,
-        p_city: data?.city || null,
+        p_city: resolvedCity,
         p_state: data?.state || null,
-        p_country_code: data?.countryCode || null,
+        p_country_code: resolvedCountry,
         p_user_lat: data?.lat ?? null,
         p_user_lng: data?.lng ?? null,
         p_limit: limit,
@@ -250,15 +254,19 @@ export const searchServicesV2Fn = createServerFn({ method: "GET" })
       const offset = (page - 1) * limit;
 
       const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
-      const queryText = normalized?.raw || (data?.q ? data.q.trim() : null) || null;
+      const parsedLoc = normalized?.parsedLocationHint;
+      const queryText = (normalized?.cleanedQuery || normalized?.raw || (data?.q ? data.q.trim() : null) || null);
+
+      const resolvedCountry = data?.countryCode || parsedLoc?.countryCode || null;
+      const resolvedCity = data?.city || parsedLoc?.cityName || null;
 
       const args = {
         p_query: queryText,
         p_category: data?.category || null,
         p_subcategory: data?.subcategory || null,
-        p_city: data?.city || null,
+        p_city: resolvedCity,
         p_state: data?.state || null,
-        p_country_code: data?.countryCode || null,
+        p_country_code: resolvedCountry,
         p_user_lat: data?.lat ?? null,
         p_user_lng: data?.lng ?? null,
         p_limit: limit,
@@ -292,13 +300,17 @@ export const searchProvidersV2Fn = createServerFn({ method: "GET" })
       const offset = (page - 1) * limit;
 
       const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
-      const queryText = normalized?.raw || (data?.q ? data.q.trim() : null) || null;
+      const parsedLoc = normalized?.parsedLocationHint;
+      const queryText = (normalized?.cleanedQuery || normalized?.raw || (data?.q ? data.q.trim() : null) || null);
+
+      const resolvedCountry = data?.countryCode || parsedLoc?.countryCode || null;
+      const resolvedCity = data?.city || parsedLoc?.cityName || null;
 
       const args = {
         p_query: queryText,
-        p_city: data?.city || null,
+        p_city: resolvedCity,
         p_state: data?.state || null,
-        p_country_code: data?.countryCode || null,
+        p_country_code: resolvedCountry,
         p_user_lat: data?.lat ?? null,
         p_user_lng: data?.lng ?? null,
         p_limit: limit,
@@ -332,13 +344,17 @@ export const searchShowroomsV2Fn = createServerFn({ method: "GET" })
       const offset = (page - 1) * limit;
 
       const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
-      const queryText = normalized?.raw || (data?.q ? data.q.trim() : null) || null;
+      const parsedLoc = normalized?.parsedLocationHint;
+      const queryText = (normalized?.cleanedQuery || normalized?.raw || (data?.q ? data.q.trim() : null) || null);
+
+      const resolvedCountry = data?.countryCode || parsedLoc?.countryCode || null;
+      const resolvedCity = data?.city || parsedLoc?.cityName || null;
 
       const args = {
         p_query: queryText,
-        p_city: data?.city || null,
+        p_city: resolvedCity,
         p_state: data?.state || null,
-        p_country_code: data?.countryCode || null,
+        p_country_code: resolvedCountry,
         p_user_lat: data?.lat ?? null,
         p_user_lng: data?.lng ?? null,
         p_limit: limit,
@@ -537,5 +553,45 @@ export const listSubregionsFn = createServerFn({ method: "POST" })
     } catch (err: any) {
       console.error("listSubregionsFn exception:", err);
       return { subregions: [] };
+    }
+  });
+
+export interface ResolvedLocationQueryItem {
+  raw_query: string;
+  cleaned_query: string;
+  has_location: boolean;
+  matched_text: string | null;
+  location_type: 'city' | 'lga' | 'region' | 'country' | null;
+  country_code: string | null;
+  country_name: string | null;
+  region_id: string | null;
+  region_name: string | null;
+  city_id: string | null;
+  city_name: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+export const resolveLocationQueryFn = createServerFn({ method: "POST" })
+  .inputValidator((i: { query: string }) => i)
+  .handler(async ({ data }) => {
+    try {
+      const sb = await db();
+      const q = (data.query || "").trim();
+      if (!q) return null;
+
+      const { data: row, error } = await (sb as any).rpc("resolve_location_query_v2", {
+        p_query: q,
+      });
+
+      if (error) {
+        console.error("resolveLocationQuery error:", error);
+        return null;
+      }
+
+      return (row && row.length > 0 ? row[0] : null) as ResolvedLocationQueryItem | null;
+    } catch (err: any) {
+      console.error("resolveLocationQueryFn exception:", err);
+      return null;
     }
   });

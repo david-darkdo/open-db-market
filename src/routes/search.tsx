@@ -39,6 +39,7 @@ import {
   getTaxonomyFn,
   searchListingsFn,
 } from '@/lib/public.functions';
+import { normalizeMarketplaceSearchQuery } from '@/lib/discovery';
 import {
   searchProductsV2Fn,
   searchServicesV2Fn,
@@ -81,6 +82,7 @@ type SearchFilters = {
   tab?: DiscoveryTab;
   category: string;
   sub: string;
+  country?: string;
   state: string;
   city: string;
   min_price?: number;
@@ -95,15 +97,16 @@ const taxonomyQuery = queryOptions({
   staleTime: 5 * 60_000,
 });
 
-const defaultProductsFirstPageQuery = (category: string, sub: string, state: string, city: string) =>
+const defaultProductsFirstPageQuery = (category: string, sub: string, country: string, state: string, city: string) =>
   queryOptions({
-    queryKey: ['default-search-products-first', category, sub, state, city],
+    queryKey: ['default-search-products-first', category, sub, country, state, city],
     queryFn: () =>
       searchListingsFn({
         data: {
           q: '',
           category,
           subcategory: sub,
+          country_code: country || undefined,
           state,
           city,
           kind: 'product',
@@ -115,15 +118,16 @@ const defaultProductsFirstPageQuery = (category: string, sub: string, state: str
     staleTime: 30_000,
   });
 
-const defaultServicesFirstPageQuery = (category: string, sub: string, state: string, city: string) =>
+const defaultServicesFirstPageQuery = (category: string, sub: string, country: string, state: string, city: string) =>
   queryOptions({
-    queryKey: ['default-search-services-first', category, sub, state, city],
+    queryKey: ['default-search-services-first', category, sub, country, state, city],
     queryFn: () =>
       getServicesMarketplaceFn({
         data: {
           q: '',
           category,
           subcategory: sub,
+          country_code: country || undefined,
           state,
           city,
           page: 1,
@@ -141,6 +145,7 @@ export const Route = createFileRoute('/search')({
     type: z.enum(['all', 'products', 'services']).optional().catch(undefined),
     category: z.string().default('').catch(''),
     sub: z.string().default('').catch(''),
+    country: z.string().default('').catch(''),
     state: z.string().default('').catch(''),
     city: z.string().default('').catch(''),
     min_price: z.coerce.number().optional().catch(undefined),
@@ -154,6 +159,7 @@ export const Route = createFileRoute('/search')({
         q: '',
         category: '',
         sub: '',
+        country: '',
         state: '',
         city: '',
       }),
@@ -168,13 +174,13 @@ export const Route = createFileRoute('/search')({
 
     const productsPromise = !hasQuery
       ? context.queryClient.ensureQueryData(
-          defaultProductsFirstPageQuery(deps.category, deps.sub, deps.state, deps.city)
+          defaultProductsFirstPageQuery(deps.category, deps.sub, deps.country || '', deps.state, deps.city)
         )
       : Promise.resolve({ rows: [], total: 0, hasMore: false });
 
     const servicesPromise = !hasQuery
       ? context.queryClient.ensureQueryData(
-          defaultServicesFirstPageQuery(deps.category, deps.sub, deps.state, deps.city)
+          defaultServicesFirstPageQuery(deps.category, deps.sub, deps.country || '', deps.state, deps.city)
         )
       : Promise.resolve({ items: [], total: 0, hasMore: false });
 
@@ -235,7 +241,7 @@ function SearchPage() {
   // STATE 1: DEFAULT MIXED DISCOVERY FEED QUERIES (when no keyword submitted)
   // ============================================================================
   const defaultProductsInfinite = useInfiniteQuery({
-    queryKey: ['default-search-products-infinite', search.category, search.sub, search.state, search.city],
+    queryKey: ['default-search-products-infinite', search.category, search.sub, search.country, search.state, search.city],
     enabled: !hasSubmittedQuery,
     initialPageParam: 1,
     initialData: () =>
@@ -251,6 +257,7 @@ function SearchPage() {
           q: '',
           category: search.category,
           subcategory: search.sub,
+          country_code: search.country || undefined,
           state: search.state,
           city: search.city,
           kind: 'product',
@@ -271,7 +278,7 @@ function SearchPage() {
   });
 
   const defaultServicesInfinite = useInfiniteQuery({
-    queryKey: ['default-search-services-infinite', search.category, search.sub, search.state, search.city],
+    queryKey: ['default-search-services-infinite', search.category, search.sub, search.country, search.state, search.city],
     enabled: !hasSubmittedQuery,
     initialPageParam: 1,
     initialData: () =>
@@ -287,6 +294,7 @@ function SearchPage() {
           q: '',
           category: search.category,
           subcategory: search.sub,
+          country_code: search.country || undefined,
           state: search.state,
           city: search.city,
           page: Number(pageParam) || 1,
@@ -311,7 +319,7 @@ function SearchPage() {
 
   // 1. PRODUCTS (V2)
   const productsQuery = useInfiniteQuery({
-    queryKey: ['v2-products', search.q, search.category, search.sub, search.state, search.city, search.min_price, search.max_price],
+    queryKey: ['v2-products', search.q, search.category, search.sub, search.country, search.state, search.city, search.min_price, search.max_price],
     enabled: hasSubmittedQuery && currentTab === 'products',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
@@ -320,6 +328,7 @@ function SearchPage() {
           q: search.q,
           category: search.category,
           subcategory: search.sub,
+          countryCode: search.country || undefined,
           state: search.state,
           city: search.city,
           minPrice: search.min_price,
@@ -334,7 +343,7 @@ function SearchPage() {
 
   // 2. SERVICES (V2)
   const servicesQuery = useInfiniteQuery({
-    queryKey: ['v2-services', search.q, search.category, search.sub, search.state, search.city],
+    queryKey: ['v2-services', search.q, search.category, search.sub, search.country, search.state, search.city],
     enabled: hasSubmittedQuery && currentTab === 'services',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
@@ -343,6 +352,7 @@ function SearchPage() {
           q: search.q,
           category: search.category,
           subcategory: search.sub,
+          countryCode: search.country || undefined,
           state: search.state,
           city: search.city,
           page: Number(pageParam) || 1,
@@ -355,13 +365,14 @@ function SearchPage() {
 
   // 3. SERVICE PROVIDERS (V2)
   const providersQuery = useInfiniteQuery({
-    queryKey: ['v2-providers', search.q, search.state, search.city],
+    queryKey: ['v2-providers', search.q, search.country, search.state, search.city],
     enabled: hasSubmittedQuery && currentTab === 'providers',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchProvidersV2Fn({
         data: {
           q: search.q,
+          countryCode: search.country || undefined,
           state: search.state,
           city: search.city,
           page: Number(pageParam) || 1,
@@ -374,13 +385,14 @@ function SearchPage() {
 
   // 4. PRODUCT SHOWROOMS (V2)
   const showroomsQuery = useInfiniteQuery({
-    queryKey: ['v2-showrooms', search.q, search.state, search.city],
+    queryKey: ['v2-showrooms', search.q, search.country, search.state, search.city],
     enabled: hasSubmittedQuery && currentTab === 'showrooms',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchShowroomsV2Fn({
         data: {
           q: search.q,
+          countryCode: search.country || undefined,
           state: search.state,
           city: search.city,
           page: Number(pageParam) || 1,
@@ -565,23 +577,32 @@ function SearchPage() {
     return () => observer.disconnect();
   }, [hasNextPage, isFetchingNextPage, hasSubmittedQuery, activeQuery, defaultProductsInfinite, defaultServicesInfinite]);
 
-  // Submitting Search: Always resets active tab to 'products' on fresh keyword submission
+  const normalizedQueryInfo = useMemo(() => {
+    if (!search.q?.trim()) return null;
+    return normalizeMarketplaceSearchQuery(search.q);
+  }, [search.q]);
+
+  // Submitting Search: Inactive tab resets to inferred or 'products' on fresh keyword submission
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanQ = draftQuery.trim();
     if (!cleanQ) {
       void navigate({
         to: '/search',
-        search: () => ({ q: '', tab: undefined, category: '', sub: '', state: '', city: '' }),
+        search: () => ({ q: '', tab: undefined, category: '', sub: '', country: '', state: '', city: '' }),
       });
       return;
     }
+    const norm = normalizeMarketplaceSearchQuery(cleanQ);
+    const targetTab: DiscoveryTab = norm.inferredEntityTab || 'products';
     void navigate({
       to: '/search',
       search: (prev) => ({
         ...prev,
         q: cleanQ,
-        tab: 'products', // Fresh keyword submission always resets active tab to Products
+        tab: targetTab,
+        country: norm.parsedLocationHint?.countryCode || prev.country || '',
+        city: norm.parsedLocationHint?.cityName || prev.city || '',
         type: undefined,
       }),
     });
@@ -636,6 +657,7 @@ function SearchPage() {
         tab: hasSubmittedQuery ? currentTab : undefined,
         category: '',
         sub: '',
+        country: '',
         state: '',
         city: '',
       }),
@@ -645,6 +667,7 @@ function SearchPage() {
   const activeFiltersCount =
     (search.category ? 1 : 0) +
     (search.sub ? 1 : 0) +
+    (search.country ? 1 : 0) +
     (search.state ? 1 : 0) +
     (search.city ? 1 : 0) +
     (search.min_price || search.max_price ? 1 : 0);
@@ -820,6 +843,17 @@ function SearchPage() {
             </button>
           )}
 
+          {search.country && (
+            <button
+              type="button"
+              onClick={() => handleApplyFilters({ country: '' })}
+              className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 font-semibold text-foreground hover:bg-secondary/80"
+            >
+              Country: {search.country}
+              <X className="size-3" />
+            </button>
+          )}
+
           <Button
             variant="ghost"
             size="sm"
@@ -828,6 +862,38 @@ function SearchPage() {
           >
             Clear All
           </Button>
+        </div>
+      )}
+
+      {/* Natural Language Query Location Override Chip */}
+      {hasSubmittedQuery && normalizedQueryInfo?.parsedLocationHint && (
+        <div className="mt-3 flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
+          <MapPin className="size-3.5 text-primary shrink-0" />
+          <span className="text-muted-foreground">Location from query:</span>
+          <span className="font-semibold text-foreground">
+            {normalizedQueryInfo.parsedLocationHint.cityName
+              ? `${normalizedQueryInfo.parsedLocationHint.cityName}, ${normalizedQueryInfo.parsedLocationHint.countryName}`
+              : normalizedQueryInfo.parsedLocationHint.countryName}
+          </span>
+          <span className="text-[10px] text-muted-foreground hidden sm:inline">(prioritizing query location)</span>
+          <button
+            type="button"
+            onClick={() => {
+              void navigate({
+                to: '/search',
+                search: (prev) => ({
+                  ...prev,
+                  q: normalizedQueryInfo.cleanedQuery,
+                  country: '',
+                  city: '',
+                }),
+              });
+            }}
+            className="ml-auto inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="size-3" />
+            <span>Clear location override</span>
+          </button>
         </div>
       )}
 
@@ -1240,7 +1306,7 @@ function FilterPanel({
 }) {
   const [draftCat, setDraftCat] = useState(search.category);
   const [draftSub, setDraftSub] = useState(search.sub);
-  const [draftCountry, setDraftCountry] = useState('NG');
+  const [draftCountry, setDraftCountry] = useState(search.country || 'NG');
   const [draftState, setDraftState] = useState(search.state);
   const [draftCity, setDraftCity] = useState(search.city);
   const [citySuggestions, setCitySuggestions] = useState<any[]>([]);
@@ -1470,6 +1536,7 @@ function FilterPanel({
             onApply({
               category: draftCat,
               sub: draftSub,
+              country: draftCountry,
               state: draftState,
               city: draftCity,
               min_price: draftMinPrice ? Number(draftMinPrice) : undefined,
