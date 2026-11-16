@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate, Navigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff, CheckCircle2, RotateCw, Mail, Gift, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, CheckCircle2, RotateCw, Mail, Gift, AlertCircle, Briefcase } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
@@ -16,12 +16,21 @@ import {
   syncPendingReferralAttribution,
   validateReferralCode,
 } from '@/lib/referrals';
+import {
+  captureMarketerFromCurrentUrl,
+  getStoredMarketerCapture,
+  normalizeMarketerCodeInput,
+  storeMarketerCapture,
+  syncPendingMarketerAttribution,
+  validateMarketerCode,
+} from '@/lib/marketers';
 
 export const Route = createFileRoute('/auth')({
-  validateSearch: (s: Record<string, unknown>): { redirect?: string; ref?: string } => {
-    const out: { redirect?: string; ref?: string } = {};
+  validateSearch: (s: Record<string, unknown>): { redirect?: string; ref?: string; mkt?: string } => {
+    const out: { redirect?: string; ref?: string; mkt?: string } = {};
     if (typeof s['redirect'] === 'string' && s['redirect']) out.redirect = s['redirect'];
     if (typeof s['ref'] === 'string' && s['ref']) out.ref = normalizeReferralCodeInput(s['ref']);
+    if (typeof s['mkt'] === 'string' && s['mkt']) out.mkt = normalizeMarketerCodeInput(s['mkt']);
     return out;
   },
   head: () => pageHead('Sign in', 'Sign in or create your Zitro Market account to save items and sell.', { noindex: true }),
@@ -29,7 +38,7 @@ export const Route = createFileRoute('/auth')({
 });
 
 function AuthPage() {
-  const { redirect, ref: urlRef } = Route.useSearch();
+  const { redirect, ref: urlRef, mkt: urlMkt } = Route.useSearch();
   const { user } = useAuth();
   const navigate = useNavigate();
   const postAuthTarget = (redirect && redirect.startsWith('/') && !redirect.startsWith('//')) ? redirect : '/';
@@ -42,7 +51,7 @@ function AuthPage() {
     }
   };
 
-  const [mode, setMode] = useState<'in' | 'up' | 'confirm_sent' | 'code'>(() => (urlRef ? 'up' : 'in'));
+  const [mode, setMode] = useState<'in' | 'up' | 'confirm_sent' | 'code'>(() => (urlRef || urlMkt ? 'up' : 'in'));
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -55,19 +64,44 @@ function AuthPage() {
   const [info, setInfo] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  // Referral attribution state
+  // Referral & Marketer acquisition state
   const [referralInput, setReferralInput] = useState('');
   const [referralMethod, setReferralMethod] = useState<'link' | 'manual_code'>('manual_code');
   const [referrerDisplayName, setReferrerDisplayName] = useState<string | null>(null);
   const [referralError, setReferralError] = useState('');
   const [validatingRef, setValidatingRef] = useState(false);
+  const [marketerCode, setMarketerCode] = useState('');
+  const [marketerLabel, setMarketerLabel] = useState<string | null>(null);
 
-  // Capture referral code from URL or localStorage on mount
+  // Capture referral & marketer codes from URL or localStorage on mount
   useEffect(() => {
-    async function initReferral() {
+    async function initAttribution() {
+      const mktCaptured = await captureMarketerFromCurrentUrl();
+      const effectiveMkt = normalizeMarketerCodeInput(
+        urlMkt ||
+          (urlRef && urlRef.startsWith('MKT-') ? urlRef : '') ||
+          mktCaptured?.code ||
+          ''
+      );
+      if (effectiveMkt) {
+        try {
+          const mv = await validateMarketerCode(effectiveMkt);
+          if (mv.valid) {
+            const resolved = mv.acquisition_code || effectiveMkt;
+            setMarketerCode(resolved);
+            setMarketerLabel(mv.marketer_label || 'Zitro Marketer');
+            storeMarketerCapture(resolved, urlMkt || urlRef ? 'link' : (mktCaptured?.source ?? 'link'), '/auth');
+            if (urlMkt || urlRef?.startsWith('MKT-')) setMode('up');
+          }
+        } catch {
+          // Non-blocking
+        }
+      }
+
       const captured = await captureReferralFromCurrentUrl();
-      const effectiveCode = normalizeReferralCodeInput(urlRef || captured?.code || '');
-      if (effectiveCode) {
+      const rawRef = urlRef && !urlRef.startsWith('MKT-') ? urlRef : captured?.code || '';
+      const effectiveCode = normalizeReferralCodeInput(rawRef);
+      if (effectiveCode && !effectiveCode.startsWith('MKT-')) {
         const method = urlRef ? 'link' : (captured?.method ?? 'link');
         setReferralInput(effectiveCode);
         setReferralMethod(method);
@@ -92,8 +126,8 @@ function AuthPage() {
         }
       }
     }
-    void initReferral();
-  }, [urlRef]);
+    void initAttribution();
+  }, [urlRef, urlMkt]);
 
   // 60-second cooldown timer for resend OTP
   useEffect(() => {
@@ -108,14 +142,20 @@ function AuthPage() {
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session) {
-        await syncPendingReferralAttribution(session.user?.id);
+        await Promise.all([
+          syncPendingReferralAttribution(session.user?.id),
+          syncPendingMarketerAttribution(session.user?.id),
+        ]);
         postAuthNavigate();
       }
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (session && (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'TOKEN_REFRESHED')) {
-        await syncPendingReferralAttribution(session.user?.id);
+        await Promise.all([
+          syncPendingReferralAttribution(session.user?.id),
+          syncPendingMarketerAttribution(session.user?.id),
+        ]);
         postAuthNavigate();
       }
     });
@@ -135,6 +175,18 @@ function AuthPage() {
     if (clean.length < 4) return;
     try {
       setValidatingRef(true);
+      if (clean.startsWith('MKT-')) {
+        const mv = await validateMarketerCode(clean);
+        if (mv.valid) {
+          const resolved = mv.acquisition_code || clean;
+          setMarketerCode(resolved);
+          setMarketerLabel(mv.marketer_label || 'Zitro Marketer');
+          storeMarketerCapture(resolved, 'manual_code', '/auth');
+        } else {
+          setReferralError('Marketer acquisition code is inactive or not found.');
+        }
+        return;
+      }
       const v = await validateReferralCode(clean);
       if (v.valid) {
         setReferrerDisplayName(v.referrer_display_name ?? 'Zitro Market Member');
@@ -155,6 +207,7 @@ function AuthPage() {
     setInfo('');
 
     const cleanReferral = normalizeReferralCodeInput(referralInput || getStoredReferralAttribution()?.code || '');
+    const activeMktCode = normalizeMarketerCodeInput(marketerCode || getStoredMarketerCapture()?.code || '');
 
     if (mode === 'up') {
       const trimmedName = name.trim();
@@ -170,7 +223,7 @@ function AuthPage() {
         setErr('Passwords do not match. Please verify both passwords.');
         return;
       }
-      if (cleanReferral) {
+      if (cleanReferral && !cleanReferral.startsWith('MKT-')) {
         try {
           const check = await validateReferralCode(cleanReferral);
           if (!check.valid) {
@@ -196,10 +249,16 @@ function AuthPage() {
             data: {
               display_name: name.trim(),
               full_name: name.trim(),
-              ...(cleanReferral
+              ...(cleanReferral && !cleanReferral.startsWith('MKT-')
                 ? {
                     referral_code: cleanReferral,
                     referral_method: referralMethod,
+                  }
+                : {}),
+              ...(activeMktCode
+                ? {
+                    marketer_code: activeMktCode,
+                    marketer_source: 'link',
                   }
                 : {}),
             },
@@ -215,7 +274,10 @@ function AuthPage() {
         }
 
         if (data.session?.user?.id) {
-          await syncPendingReferralAttribution(data.session.user.id);
+          await Promise.all([
+            syncPendingReferralAttribution(data.session.user.id),
+            syncPendingMarketerAttribution(data.session.user.id),
+          ]);
         }
 
         toast.success('Account created successfully');
@@ -236,7 +298,10 @@ function AuthPage() {
           throw error;
         }
         if (data.session?.user?.id) {
-          await syncPendingReferralAttribution(data.session.user.id);
+          await Promise.all([
+            syncPendingReferralAttribution(data.session.user.id),
+            syncPendingMarketerAttribution(data.session.user.id),
+          ]);
         }
       }
       toast.success('Signed in successfully');
@@ -289,7 +354,10 @@ function AuthPage() {
             // Non-blocking
           }
         }
-        await syncPendingReferralAttribution(data.user.id);
+        await Promise.all([
+          syncPendingReferralAttribution(data.user.id),
+          syncPendingMarketerAttribution(data.user.id),
+        ]);
       }
 
       toast.success('Email verified successfully!');
@@ -361,6 +429,15 @@ function AuthPage() {
           <Gift className="size-4 shrink-0 text-emerald-500" />
           <span>
             Invited by <strong className="font-extrabold">{referrerDisplayName}</strong> ({referralInput})
+          </span>
+        </div>
+      )}
+
+      {marketerCode && mode === 'up' && (
+        <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-blue-500/30 bg-blue-500/10 px-3.5 py-2.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
+          <Briefcase className="size-4 shrink-0 text-blue-500" />
+          <span>
+            Onboarding via Zitro Partner <strong className="font-extrabold">{marketerLabel || 'Marketer'}</strong> ({marketerCode})
           </span>
         </div>
       )}

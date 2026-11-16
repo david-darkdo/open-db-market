@@ -46,6 +46,7 @@ const NAV_ICONS: Record<string, any> = {
   '/admin/bank-accounts': Landmark,
   '/admin/coins': Coins,
   '/admin/referrals': Gift,
+  '/admin/marketers': Briefcase,
   '/admin/moderation': Shield,
   '/admin/verification': BadgeCheck,
   '/admin/support': Headset,

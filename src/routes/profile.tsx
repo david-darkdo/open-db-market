@@ -1,10 +1,11 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, Coins, CreditCard, Gift, HeadphonesIcon, Heart, LogOut, ShieldCheck, ShoppingCart, Store, UserRound, ChevronRight } from 'lucide-react';
+import { BadgeCheck, Briefcase, Coins, CreditCard, Gift, HeadphonesIcon, Heart, LogOut, ShieldCheck, ShoppingCart, Store, UserRound, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { useIsAdmin } from '@/lib/admin';
+import { useMyMarketerAccess } from '@/lib/marketers';
 import { useSubscriptionState } from '@/lib/use-subscription-state';
 import { PlanIcon } from '@/components/PlanIcon';
 import { supabase } from '@/integrations/supabase/client';
@@ -19,6 +20,7 @@ function ProfilePage() {
   const { user, loading } = useAuth();
   const { data: seller, isLoading: sellerLoading, isFetching: sellerFetching } = useMySeller(user?.id);
   const { data: isAdmin } = useIsAdmin(user?.id);
+  const { data: marketerAccess } = useMyMarketerAccess(!!user?.id);
   const { activePlan } = useSubscriptionState(user?.id, seller?.id);
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -132,6 +134,16 @@ function ProfilePage() {
           </div>
           <ChevronRight className="size-4 text-muted-foreground" />
         </Link>
+
+        {marketerAccess?.is_marketer && (
+          <Link to="/marketer" className={row}>
+            <div className="flex items-center gap-3">
+              <Briefcase className="size-5 text-emerald-600" />
+              <span>Marketer Partner Portal</span>
+            </div>
+            <ChevronRight className="size-4 text-muted-foreground" />
+          </Link>
+        )}
 
         <Link to="/wallet" className={row}>
           <div className="flex items-center gap-3">

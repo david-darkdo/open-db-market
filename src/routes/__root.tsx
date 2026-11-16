@@ -18,6 +18,7 @@ import { AuthProvider } from "@/lib/auth";
 import { Toaster } from "@/components/ui/sonner";
 import { initTheme } from "@/lib/theme";
 import { captureReferralFromCurrentUrl, syncPendingReferralAttribution } from "@/lib/referrals";
+import { captureMarketerFromCurrentUrl, syncPendingMarketerAttribution } from "@/lib/marketers";
 import { supabase } from "@/integrations/supabase/client";
 
 function NotFoundComponent() {
@@ -142,6 +143,7 @@ function RootComponent() {
   useEffect(() => {
     initTheme();
     void captureReferralFromCurrentUrl();
+    void captureMarketerFromCurrentUrl();
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
     }
@@ -159,6 +161,7 @@ function RootComponent() {
               .then(({ data }) => {
                 if (data?.user?.id) {
                   void syncPendingReferralAttribution(data.user.id);
+                  void syncPendingMarketerAttribution(data.user.id);
                 }
               })
               .catch(() => {});

@@ -1,11 +1,12 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, Coins, Copy, CreditCard, Gift, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
+import { Bell, Briefcase, Check, Coins, Copy, CreditCard, Gift, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useIsAdmin } from '@/lib/admin';
 import { supabase } from '@/integrations/supabase/client';
 import { useMySeller } from '@/lib/seller';
+import { useMyMarketerAccess } from '@/lib/marketers';
 import { useSubscriptionState } from '@/lib/use-subscription-state';
 import { PlanIcon } from '@/components/PlanIcon';
 import { Button } from '@/components/ui/button';
@@ -42,6 +43,7 @@ export function SiteHeader() {
   const [showroomLinkCopied, setShowroomLinkCopied] = useState(false);
   const { data: isAdmin } = useIsAdmin(user?.id);
   const { data: seller } = useMySeller(user?.id);
+  const { data: marketerAccess } = useMyMarketerAccess(!!user?.id);
   const { activePlan } = useSubscriptionState(user?.id, seller?.id);
   const { data: walletSummary } = useQuery({
     queryKey: ['user-wallet-summary', user?.id],
@@ -156,6 +158,16 @@ export function SiteHeader() {
             <Link to="/referrals" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
               <Gift className="size-5 text-primary" />Referrals & Rewards
             </Link>
+
+            {marketerAccess?.is_marketer && (
+              <Link to="/marketer" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+                <Briefcase className="size-5 text-emerald-600" />
+                <span>Marketer Portal</span>
+                <span className="ml-auto rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
+                  {marketerAccess.status || 'Active'}
+                </span>
+              </Link>
+            )}
 
             <Link to="/saved" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
               <Heart className="size-5 text-primary" />Saved Items

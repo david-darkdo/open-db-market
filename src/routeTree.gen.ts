@@ -17,6 +17,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CartRouteImport } from './routes/cart'
 import { Route as CreateRouteImport } from './routes/create'
 import { Route as IndexnowDottxtRouteImport } from './routes/indexnow[.]txt'
+import { Route as MarketerRouteImport } from './routes/marketer'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ReferralsRouteImport } from './routes/referrals'
 import { Route as SavedRouteImport } from './routes/saved'
@@ -32,6 +33,7 @@ import { Route as AdminAnalyticsRouteImport } from './routes/admin.analytics'
 import { Route as AdminAuditRouteImport } from './routes/admin.audit'
 import { Route as AdminBankAccountsRouteImport } from './routes/admin.bank-accounts'
 import { Route as AdminCoinsRouteImport } from './routes/admin.coins'
+import { Route as AdminMarketersRouteImport } from './routes/admin.marketers'
 import { Route as AdminModerationRouteImport } from './routes/admin.moderation'
 import { Route as AdminPaymentsRouteImport } from './routes/admin.payments'
 import { Route as AdminPlansRouteImport } from './routes/admin.plans'
@@ -95,6 +97,11 @@ const CreateRoute = CreateRouteImport.update({
 const IndexnowDottxtRoute = IndexnowDottxtRouteImport.update({
   id: '/indexnow.txt',
   path: '/indexnow.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MarketerRoute = MarketerRouteImport.update({
+  id: '/marketer',
+  path: '/marketer',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfileRoute = ProfileRouteImport.update({
@@ -170,6 +177,11 @@ const AdminBankAccountsRoute = AdminBankAccountsRouteImport.update({
 const AdminCoinsRoute = AdminCoinsRouteImport.update({
   id: '/coins',
   path: '/coins',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminMarketersRoute = AdminMarketersRouteImport.update({
+  id: '/marketers',
+  path: '/marketers',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminModerationRoute = AdminModerationRouteImport.update({
@@ -309,6 +321,7 @@ export interface FileRoutesByFullPath {
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
   '/indexnow.txt': typeof IndexnowDottxtRoute
+  '/marketer': typeof MarketerRoute
   '/profile': typeof ProfileRoute
   '/referrals': typeof ReferralsRoute
   '/saved': typeof SavedRoute
@@ -323,6 +336,7 @@ export interface FileRoutesByFullPath {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/marketers': typeof AdminMarketersRoute
   '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/plans': typeof AdminPlansRoute
@@ -357,6 +371,7 @@ export interface FileRoutesByTo {
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
   '/indexnow.txt': typeof IndexnowDottxtRoute
+  '/marketer': typeof MarketerRoute
   '/profile': typeof ProfileRoute
   '/referrals': typeof ReferralsRoute
   '/saved': typeof SavedRoute
@@ -371,6 +386,7 @@ export interface FileRoutesByTo {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/marketers': typeof AdminMarketersRoute
   '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/plans': typeof AdminPlansRoute
@@ -408,6 +424,7 @@ export interface FileRoutesById {
   '/cart': typeof CartRoute
   '/create': typeof CreateRoute
   '/indexnow.txt': typeof IndexnowDottxtRoute
+  '/marketer': typeof MarketerRoute
   '/profile': typeof ProfileRoute
   '/referrals': typeof ReferralsRoute
   '/saved': typeof SavedRoute
@@ -422,6 +439,7 @@ export interface FileRoutesById {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/marketers': typeof AdminMarketersRoute
   '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/plans': typeof AdminPlansRoute
@@ -459,6 +477,7 @@ export interface FileRouteTypes {
     | '/cart'
     | '/create'
     | '/indexnow.txt'
+    | '/marketer'
     | '/profile'
     | '/referrals'
     | '/saved'
@@ -473,6 +492,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/marketers'
     | '/admin/moderation'
     | '/admin/payments'
     | '/admin/plans'
@@ -507,6 +527,7 @@ export interface FileRouteTypes {
     | '/cart'
     | '/create'
     | '/indexnow.txt'
+    | '/marketer'
     | '/profile'
     | '/referrals'
     | '/saved'
@@ -521,6 +542,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/marketers'
     | '/admin/moderation'
     | '/admin/payments'
     | '/admin/plans'
@@ -557,6 +579,7 @@ export interface FileRouteTypes {
     | '/cart'
     | '/create'
     | '/indexnow.txt'
+    | '/marketer'
     | '/profile'
     | '/referrals'
     | '/saved'
@@ -571,6 +594,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/marketers'
     | '/admin/moderation'
     | '/admin/payments'
     | '/admin/plans'
@@ -608,6 +632,7 @@ export interface RootRouteChildren {
   CartRoute: typeof CartRoute
   CreateRoute: typeof CreateRoute
   IndexnowDottxtRoute: typeof IndexnowDottxtRoute
+  MarketerRoute: typeof MarketerRoute
   ProfileRoute: typeof ProfileRoute
   ReferralsRoute: typeof ReferralsRoute
   SavedRoute: typeof SavedRoute
@@ -686,6 +711,13 @@ declare module '@tanstack/react-router' {
       path: '/indexnow.txt'
       fullPath: '/indexnow.txt'
       preLoaderRoute: typeof IndexnowDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/marketer': {
+      id: '/marketer'
+      path: '/marketer'
+      fullPath: '/marketer'
+      preLoaderRoute: typeof MarketerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/profile': {
@@ -791,6 +823,13 @@ declare module '@tanstack/react-router' {
       path: '/coins'
       fullPath: '/admin/coins'
       preLoaderRoute: typeof AdminCoinsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/marketers': {
+      id: '/admin/marketers'
+      path: '/marketers'
+      fullPath: '/admin/marketers'
+      preLoaderRoute: typeof AdminMarketersRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/moderation': {
@@ -987,6 +1026,7 @@ interface AdminRouteChildren {
   AdminAuditRoute: typeof AdminAuditRoute
   AdminBankAccountsRoute: typeof AdminBankAccountsRoute
   AdminCoinsRoute: typeof AdminCoinsRoute
+  AdminMarketersRoute: typeof AdminMarketersRoute
   AdminModerationRoute: typeof AdminModerationRoute
   AdminPaymentsRoute: typeof AdminPaymentsRoute
   AdminPlansRoute: typeof AdminPlansRoute
@@ -1008,6 +1048,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminAuditRoute: AdminAuditRoute,
   AdminBankAccountsRoute: AdminBankAccountsRoute,
   AdminCoinsRoute: AdminCoinsRoute,
+  AdminMarketersRoute: AdminMarketersRoute,
   AdminModerationRoute: AdminModerationRoute,
   AdminPaymentsRoute: AdminPaymentsRoute,
   AdminPlansRoute: AdminPlansRoute,
@@ -1045,6 +1086,7 @@ const rootRouteChildren: RootRouteChildren = {
   CartRoute: CartRoute,
   CreateRoute: CreateRoute,
   IndexnowDottxtRoute: IndexnowDottxtRoute,
+  MarketerRoute: MarketerRoute,
   ProfileRoute: ProfileRoute,
   ReferralsRoute: ReferralsRoute,
   SavedRoute: SavedRoute,
