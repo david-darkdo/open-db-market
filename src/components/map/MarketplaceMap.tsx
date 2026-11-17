@@ -67,6 +67,15 @@ export function MarketplaceMap({
 
       if (!isMounted || !containerRef.current || mapRef.current) return;
 
+      // Configure authoritative worker URL to prevent 404 in production
+      try {
+        if (typeof window !== "undefined") {
+          maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
+        }
+      } catch {
+        maplibregl.setWorkerUrl("https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl-worker.mjs");
+      }
+
       const map = new maplibregl.Map({
         container: containerRef.current,
         style: activeStyle === "satellite" ? (ESRI_SATELLITE_HYBRID.styleUrl as any) : (OPENFREEMAP_LIBERTY.styleUrl as any),
