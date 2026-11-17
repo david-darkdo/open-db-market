@@ -213,10 +213,12 @@ function SearchPage() {
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   // STATE DETERMINATION:
-  // State 1: Default Search Experience (No submitted keyword)
-  // State 2: Structured Search Results Experience (Keyword submitted)
+  // State 1: Default Search Experience (No submitted keyword and no explicit tab)
+  // State 2: Structured Search Results Experience (Keyword submitted OR explicit tab requested)
   const hasSubmittedQuery = Boolean(search.q && search.q.trim().length > 0);
   const currentTab: DiscoveryTab = search.tab || 'products';
+  const isTabExplicit = Boolean(search.tab && search.tab !== 'products') || currentTab === 'location';
+  const showStructuredTabs = hasSubmittedQuery || isTabExplicit;
 
   const [draftQuery, setDraftQuery] = useState(search.q);
   const [desktopFilterOpen, setDesktopFilterOpen] = useState(false);
@@ -320,7 +322,7 @@ function SearchPage() {
   // 1. PRODUCTS (V2)
   const productsQuery = useInfiniteQuery({
     queryKey: ['v2-products', search.q, search.category, search.sub, search.country, search.state, search.city, search.min_price, search.max_price],
-    enabled: hasSubmittedQuery && currentTab === 'products',
+    enabled: showStructuredTabs && currentTab === 'products',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchProductsV2Fn({
@@ -344,7 +346,7 @@ function SearchPage() {
   // 2. SERVICES (V2)
   const servicesQuery = useInfiniteQuery({
     queryKey: ['v2-services', search.q, search.category, search.sub, search.country, search.state, search.city],
-    enabled: hasSubmittedQuery && currentTab === 'services',
+    enabled: showStructuredTabs && currentTab === 'services',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchServicesV2Fn({
@@ -366,7 +368,7 @@ function SearchPage() {
   // 3. SERVICE PROVIDERS (V2)
   const providersQuery = useInfiniteQuery({
     queryKey: ['v2-providers', search.q, search.country, search.state, search.city],
-    enabled: hasSubmittedQuery && currentTab === 'providers',
+    enabled: showStructuredTabs && currentTab === 'providers',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchProvidersV2Fn({
@@ -386,7 +388,7 @@ function SearchPage() {
   // 4. PRODUCT SHOWROOMS (V2)
   const showroomsQuery = useInfiniteQuery({
     queryKey: ['v2-showrooms', search.q, search.country, search.state, search.city],
-    enabled: hasSubmittedQuery && currentTab === 'showrooms',
+    enabled: showStructuredTabs && currentTab === 'showrooms',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchShowroomsV2Fn({
@@ -414,7 +416,7 @@ function SearchPage() {
       mapBounds?.minLng,
       mapBounds?.maxLng,
     ],
-    enabled: hasSubmittedQuery && currentTab === 'location',
+    enabled: currentTab === 'location',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       searchLocationFeedV2Fn({
@@ -443,7 +445,7 @@ function SearchPage() {
     | { kind: 'service'; data: any };
 
   const mixedStream = useMemo<MixedResult[]>(() => {
-    if (!hasSubmittedQuery) {
+    if (!showStructuredTabs) {
       const pRows = defaultProductsInfinite.data?.pages.flatMap((p) => p?.rows ?? []) ?? [];
       const sRows = defaultServicesInfinite.data?.pages.flatMap((p) => p?.items ?? []) ?? [];
       const result: MixedResult[] = [];
@@ -460,7 +462,7 @@ function SearchPage() {
       return result;
     }
     return [];
-  }, [hasSubmittedQuery, defaultProductsInfinite.data?.pages, defaultServicesInfinite.data?.pages]);
+  }, [showStructuredTabs, defaultProductsInfinite.data?.pages, defaultServicesInfinite.data?.pages]);
 
   // State 2: Flattened entities
   const productItems = useMemo<ProductV2Item[]>(() => {
@@ -529,7 +531,7 @@ function SearchPage() {
   }, [hasSubmittedQuery, search.q, currentTab, productItems.length, serviceItems.length, providerItems.length, showroomItems.length, locationItems.length, search.city]);
 
   // Pagination helpers
-  const activeQuery = hasSubmittedQuery
+  const activeQuery = showStructuredTabs
     ? currentTab === 'products'
       ? productsQuery
       : currentTab === 'services'
@@ -541,15 +543,15 @@ function SearchPage() {
       : locationFeedQuery
     : null;
 
-  const hasNextPage = hasSubmittedQuery
+  const hasNextPage = showStructuredTabs
     ? Boolean(activeQuery?.hasNextPage)
     : Boolean(defaultProductsInfinite.hasNextPage || defaultServicesInfinite.hasNextPage);
 
-  const isFetchingNextPage = hasSubmittedQuery
+  const isFetchingNextPage = showStructuredTabs
     ? Boolean(activeQuery?.isFetchingNextPage)
     : Boolean(defaultProductsInfinite.isFetchingNextPage || defaultServicesInfinite.isFetchingNextPage);
 
-  const isLoading = hasSubmittedQuery
+  const isLoading = showStructuredTabs
     ? Boolean(activeQuery?.isLoading)
     : Boolean(defaultProductsInfinite.isLoading && defaultServicesInfinite.isLoading);
 
@@ -562,7 +564,7 @@ function SearchPage() {
       (entries) => {
         const first = entries[0];
         if (first?.isIntersecting && !isFetchingNextPage) {
-          if (hasSubmittedQuery && activeQuery) {
+          if (showStructuredTabs && activeQuery) {
             void activeQuery.fetchNextPage();
           } else if (!hasSubmittedQuery) {
             if (defaultProductsInfinite.hasNextPage) void defaultProductsInfinite.fetchNextPage();
@@ -769,8 +771,9 @@ function SearchPage() {
         </div>
       </form>
 
-      {/* STATE 2 ONLY: 5 Distinct Discovery Horizontal Tabs (visible ONLY after keyword submitted) */}
-      {hasSubmittedQuery && (
+      {/* STATE 2 ONLY: 5 Distinct Discovery Horizontal Tabs (visible on keyword search or explicit tab selection) */}
+      {/* {hasSubmittedQuery && ( */}
+      {showStructuredTabs && (
         <div className="mt-4 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
           {DISCOVERY_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -898,10 +901,11 @@ function SearchPage() {
       )}
 
       {/* ==================================================================== */}
-      {/* STATE 1: DEFAULT SEARCH EXPERIENCE (NO KEYWORD SUBMITTED)            */}
+      {/* STATE 1: DEFAULT SEARCH EXPERIENCE (NO KEYWORD & NO EXPLICIT TAB)     */}
       {/* Renders the existing mixed product-and-service discovery feed        */}
       {/* ==================================================================== */}
-      {!hasSubmittedQuery && (
+      {/* !hasSubmittedQuery */}
+      {!showStructuredTabs && (
         <div className="mt-5 space-y-6">
           {isLoading && mixedStream.length === 0 ? (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -952,9 +956,9 @@ function SearchPage() {
       )}
 
       {/* ==================================================================== */}
-      {/* STATE 2: SEARCH RESULTS EXPERIENCE (KEYWORD SUBMITTED)               */}
+      {/* STATE 2: SEARCH RESULTS & STRUCTURED TAB DISCOVERY                   */}
       {/* ==================================================================== */}
-      {hasSubmittedQuery && (
+      {showStructuredTabs && (
         <div className="mt-5 space-y-6">
           {/* TAB 1: PRODUCTS */}
           {currentTab === 'products' && (

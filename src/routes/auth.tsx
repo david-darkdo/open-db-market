@@ -26,11 +26,12 @@ import {
 } from '@/lib/marketers';
 
 export const Route = createFileRoute('/auth')({
-  validateSearch: (s: Record<string, unknown>): { redirect?: string; ref?: string; mkt?: string } => {
-    const out: { redirect?: string; ref?: string; mkt?: string } = {};
+  validateSearch: (s: Record<string, unknown>): { redirect?: string; ref?: string; mkt?: string; mode?: 'in' | 'up' } => {
+    const out: { redirect?: string; ref?: string; mkt?: string; mode?: 'in' | 'up' } = {};
     if (typeof s['redirect'] === 'string' && s['redirect']) out.redirect = s['redirect'];
     if (typeof s['ref'] === 'string' && s['ref']) out.ref = normalizeReferralCodeInput(s['ref']);
     if (typeof s['mkt'] === 'string' && s['mkt']) out.mkt = normalizeMarketerCodeInput(s['mkt']);
+    if (s['mode'] === 'up' || s['mode'] === 'in') out.mode = s['mode'] as 'in' | 'up';
     return out;
   },
   head: () => pageHead('Sign in', 'Sign in or create your Zitro Market account to save items and sell.', { noindex: true }),
@@ -38,7 +39,7 @@ export const Route = createFileRoute('/auth')({
 });
 
 function AuthPage() {
-  const { redirect, ref: urlRef, mkt: urlMkt } = Route.useSearch();
+  const { redirect, ref: urlRef, mkt: urlMkt, mode: urlMode } = Route.useSearch();
   const { user } = useAuth();
   const navigate = useNavigate();
   const postAuthTarget = (redirect && redirect.startsWith('/') && !redirect.startsWith('//')) ? redirect : '/';
@@ -51,7 +52,7 @@ function AuthPage() {
     }
   };
 
-  const [mode, setMode] = useState<'in' | 'up' | 'confirm_sent' | 'code'>(() => (urlRef || urlMkt ? 'up' : 'in'));
+  const [mode, setMode] = useState<'in' | 'up' | 'confirm_sent' | 'code'>(() => (urlMode || (urlRef || urlMkt ? 'up' : 'in')));
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -451,10 +452,15 @@ function AuthPage() {
       )}
 
       {marketerCode && mode === 'up' && (
-        <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-blue-500/30 bg-blue-500/10 px-3.5 py-2.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
-          <Briefcase className="size-4 shrink-0 text-blue-500" />
-          <span>
-            Onboarding via Zitro Partner <strong className="font-extrabold">{marketerLabel || 'Marketer'}</strong> ({marketerCode})
+        <div className="mt-3 flex flex-col gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+          <div className="flex items-center gap-2">
+            <Briefcase className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>
+              Official Marketer: <strong className="font-extrabold">{marketerLabel || 'David Darkdo'}</strong> ({marketerCode}) • Partner Referral Active
+            </span>
+          </div>
+          <span className="text-[11px] font-normal text-emerald-700 dark:text-emerald-300 pl-6">
+            +100 bonus Zitro Coins on completed onboarding
           </span>
         </div>
       )}
@@ -655,7 +661,7 @@ function AuthPage() {
 
               <div>
                 <Label htmlFor="referral-code" className="flex items-center justify-between">
-                  <span>Referral Code (Optional)</span>
+                  <span>Referral or Marketer Code (Optional)</span>
                   {validatingRef && <span className="text-[11px] text-muted-foreground">Checking code…</span>}
                 </Label>
                 <Input
