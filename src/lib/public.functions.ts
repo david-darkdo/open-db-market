@@ -31,12 +31,12 @@ export const searchListingsFn = createServerFn({ method: "GET" })
           p_country_code: data?.country_code || null,
           p_state: data?.state || null,
           p_city: data?.city || null,
-          p_user_lat: data?.user_lat ?? null,
-          p_user_lng: data?.user_lng ?? null,
-          p_explicit_country: data?.country_code || null,
-          p_explicit_city: data?.city || null,
+          p_viewer_city: data?.city || null,
+          p_viewer_state: data?.state || null,
+          p_viewer_country_code: data?.country_code || null,
+          p_viewer_lat: data?.user_lat ?? null,
+          p_viewer_lng: data?.user_lng ?? null,
           p_limit: 300,
-          p_offset: 0,
         });
 
         if (!candError && candidates && candidates.length > 0) {

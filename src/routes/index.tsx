@@ -385,50 +385,6 @@ function Home() {
         Zitro Market — A world of products, services and possibilities — discover businesses, explore showrooms and connect with independent sellers.
       </h1>
 
-      {/* Global / Country Location Quick Filter Bar */}
-      <div className="flex items-center justify-between gap-2 pt-2 pb-1 overflow-x-auto scrollbar-none text-xs">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <MapPin className="size-3.5 text-primary shrink-0" />
-          <span className="font-semibold text-foreground">Discovery Region:</span>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {[
-            { code: '', label: 'Worldwide' },
-            { code: 'NG', label: 'Nigeria 🇳🇬' },
-            { code: 'CN', label: 'China 🇨🇳' },
-            { code: 'DE', label: 'Germany 🇩🇪' },
-            { code: 'AE', label: 'UAE 🇦🇪' },
-            { code: 'TR', label: 'Turkey 🇹🇷' },
-          ].map((loc) => {
-            const isSelected = country === loc.code;
-            return (
-              <button
-                key={loc.code || 'worldwide'}
-                type="button"
-                onClick={() => {
-                  void navigate({
-                    to: '/',
-                    search: (prev) => ({
-                      ...prev,
-                      country: loc.code,
-                      state: '',
-                      city: '',
-                    }),
-                  });
-                }}
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
-                  isSelected
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                    : 'bg-secondary/70 text-muted-foreground hover:bg-secondary hover:text-foreground'
-                }`}
-              >
-                {loc.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Moving Category Navigation Sections directly below header */}
       <div className="pt-1 space-y-1">
         {/* Product categories marquee: Right-to-Left (rtl) */}
@@ -634,7 +590,7 @@ function Home() {
         <section aria-label="Verified Showrooms and Sellers" className="mt-6 border-t pt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-sm font-bold text-foreground">Verified Showrooms & Sellers</h2>
-            <Link to={"/map" as any} className="text-xs font-semibold text-primary hover:underline">
+            <Link to="/search" search={{ tab: 'location' }} className="text-xs font-semibold text-primary hover:underline">
               Explore Global Map →
             </Link>
           </div>

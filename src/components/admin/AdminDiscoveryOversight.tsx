@@ -47,12 +47,17 @@ export function AdminDiscoveryOversight() {
         p_country_code: selectedSim.country,
         p_state: selectedSim.state,
         p_city: selectedSim.city,
-        p_user_lat: selectedSim.lat,
-        p_user_lng: selectedSim.lng,
+        p_viewer_lat: selectedSim.lat,
+        p_viewer_lng: selectedSim.lng,
+        p_viewer_country_code: selectedSim.country,
+        p_viewer_state: selectedSim.state,
+        p_viewer_city: selectedSim.city,
         p_limit: 12,
-        p_offset: 0,
       });
-      if (error) throw error;
+      if (error) {
+        console.error('Candidate simulation query error:', error);
+        return [];
+      }
       return data || [];
     },
     staleTime: 30_000,
@@ -75,7 +80,22 @@ export function AdminDiscoveryOversight() {
     );
   }
 
-  const { category_distribution, location_distribution, missing_locations, taxonomy_mismatches, refresh_monitoring, subscription_summary } = oversight;
+  const category_distribution = oversight.category_distribution || [];
+  const location_distribution = oversight.location_distribution || [];
+  const missing_locations = oversight.missing_locations || [];
+  const taxonomy_mismatches = oversight.taxonomy_mismatches || [];
+  const refresh_monitoring = oversight.refresh_monitoring || {
+    total_schedules: 0,
+    active_schedules: 0,
+    paused_schedules: 0,
+    refreshes_last_24h: 0,
+    refreshes_last_7d: 0,
+  };
+  const subscription_summary = oversight.subscription_summary || {
+    total_active: 0,
+    scheduled_cancellations: 0,
+    expired_last_30d: 0,
+  };
 
   return (
     <div className="space-y-6">

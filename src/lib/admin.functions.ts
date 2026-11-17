@@ -7,19 +7,25 @@ export interface AdminAccountV2Item {
   full_name: string | null;
   display_name: string | null;
   phone_e164: string | null;
+  phone?: string | null;
   is_admin: boolean;
-  role: 'product_seller' | 'service_provider' | 'buyer' | 'admin';
+  is_marketer?: boolean;
+  role: 'product_seller' | 'service_provider' | 'marketer' | 'buyer' | 'admin';
   seller_id: string | null;
   seller_status: string | null;
   seller_mode: 'product' | 'service' | null;
   is_verified: boolean;
   storefront_slug: string | null;
   storefront_name: string | null;
+  store_name?: string | null;
+  store_slug?: string | null;
   storefront_city: string | null;
   storefront_state: string | null;
   active_subscription_id: string | null;
   plan_name: string | null;
   expires_at: string | null;
+  subscription_expires_at?: string | null;
+  subscription_status?: string | null;
   cancel_at_period_end: boolean;
   cancelled_at: string | null;
   created_at: string;
@@ -181,19 +187,22 @@ export const adminListAccountsV2Fn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     (i: {
-      role?: 'all' | 'product' | 'service' | 'buyer' | 'admin';
+      role?: 'all' | 'product' | 'service' | 'marketer' | 'buyer' | 'admin';
       limit?: number;
       offset?: number;
       search?: string;
+      q?: string;
     }) => i
   )
   .handler(async ({ context, data }) => {
     const sb = context.supabase;
+    const term = (data.search || data.q || "").trim();
     const { data: rows, error } = await (sb as any).rpc("admin_list_accounts_v2", {
       p_role: data.role || "all",
       p_limit: Math.min(100, Math.max(1, data.limit || 50)),
       p_offset: Math.max(0, data.offset || 0),
-      p_search: data.search?.trim() || null,
+      p_q: term,
+      p_search: term || null,
     });
 
     if (error) {
@@ -210,6 +219,7 @@ export const adminGetAccountDetailFn = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const sb = context.supabase;
     const { data: dossier, error } = await (sb as any).rpc("admin_get_account_detail", {
+      p_user_id: data.accountId,
       p_account_id: data.accountId,
     });
 
@@ -240,16 +250,16 @@ export const adminUpdateAccountProfileFn = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const sb = context.supabase;
     const { data: res, error } = await (sb as any).rpc("admin_update_account_profile", {
+      p_user_id: data.accountId,
       p_account_id: data.accountId,
-      p_full_name: data.fullName ?? null,
-      p_phone_e164: data.phoneE164 ?? null,
-      p_city: data.city ?? null,
-      p_state: data.state ?? null,
+      p_display_name: data.fullName ?? null,
+      p_phone: data.phoneE164 ?? null,
       p_country_code: data.countryCode ?? null,
-      p_storefront_name: data.storefrontName ?? null,
-      p_storefront_tagline: data.storefrontTagline ?? null,
-      p_storefront_bio: data.storefrontBio ?? null,
+      p_store_display_name: data.storefrontName ?? null,
+      p_store_tagline: data.storefrontTagline ?? null,
+      p_store_bio: data.storefrontBio ?? null,
       p_is_verified: data.isVerified !== undefined ? data.isVerified : null,
+      p_reason: "Admin profile update",
     });
 
     if (error) {
@@ -347,6 +357,7 @@ export const adminSetSellerRefreshPolicyFn = createServerFn({ method: "POST" })
     const { data: res, error } = await (sb as any).rpc("admin_set_seller_refresh_policy", {
       p_seller_id: data.sellerId,
       p_override_hours: data.overrideHours !== undefined ? data.overrideHours : null,
+      p_manual_refresh_enabled: data.manualEnabled !== undefined ? data.manualEnabled : null,
       p_manual_enabled: data.manualEnabled !== undefined ? data.manualEnabled : null,
       p_reason: data.reason || "Admin discovery refresh policy update",
     });

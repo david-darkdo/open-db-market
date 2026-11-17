@@ -85,6 +85,7 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
     enabled: Boolean(accountId && open),
     queryFn: async () => {
       const { data, error } = await (supabase as any).rpc('admin_get_account_detail', {
+        p_user_id: accountId,
         p_account_id: accountId,
       });
       if (error) throw error;
@@ -256,6 +257,7 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
       const { error } = await (supabase as any).rpc('admin_set_seller_refresh_policy', {
         p_seller_id: dossier.seller!.id,
         p_override_hours: parsedHours,
+        p_manual_refresh_enabled: manualRefreshEnabled,
         p_manual_enabled: manualRefreshEnabled,
         p_reason: policyReason || 'Admin policy update',
       });

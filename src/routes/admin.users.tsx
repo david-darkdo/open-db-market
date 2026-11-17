@@ -42,7 +42,7 @@ interface PlanOption {
   currency_code?: string | null;
 }
 
-type RoleFilter = 'all' | 'product' | 'service' | 'buyer' | 'admin';
+type RoleFilter = 'all' | 'product' | 'service' | 'marketer' | 'buyer' | 'admin';
 type AdminViewTab = 'accounts' | 'discovery_oversight';
 
 function UsersPage() {
@@ -60,11 +60,13 @@ function UsersPage() {
     queryKey: ['admin-accounts-v2', roleFilter, q, page],
     placeholderData: keepPreviousData,
     queryFn: async () => {
+      const term = q.trim();
       const { data, error: rpcError } = await (supabase as any).rpc('admin_list_accounts_v2', {
         p_role: roleFilter,
         p_limit: PAGE_SIZE,
         p_offset: page * PAGE_SIZE,
-        p_search: q.trim() || null,
+        p_q: term,
+        p_search: term || null,
       });
       if (rpcError) throw rpcError;
       return (data ?? []) as AdminAccountV2Item[];
@@ -149,6 +151,7 @@ function UsersPage() {
                   { id: 'all', label: 'All Accounts' },
                   { id: 'product', label: 'Product Sellers' },
                   { id: 'service', label: 'Service Providers' },
+                  { id: 'marketer', label: 'Marketers' },
                   { id: 'buyer', label: 'Buyers Only' },
                   { id: 'admin', label: 'Administrators' },
                 ] as const
@@ -250,9 +253,10 @@ function AccountRow({
     return d.toISOString();
   };
 
+  const effectiveExpiresAt = u.expires_at || u.subscription_expires_at;
   const isSubActive =
     Boolean(u.active_subscription_id) &&
-    (!u.expires_at || new Date(u.expires_at).getTime() > Date.now());
+    (!effectiveExpiresAt || new Date(effectiveExpiresAt).getTime() > Date.now());
 
   return (
     <li className="px-4 py-3.5 text-sm hover:bg-muted/10 transition">
@@ -270,6 +274,12 @@ function AccountRow({
             {u.is_admin && (
               <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
                 Admin
+              </span>
+            )}
+
+            {u.is_marketer && (
+              <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-700 dark:text-indigo-400">
+                Marketer
               </span>
             )}
 
@@ -299,17 +309,17 @@ function AccountRow({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>
                 Showroom:{' '}
-                {u.storefront_slug ? (
+                {(u.storefront_slug || u.store_slug) ? (
                   <Link
                     to="/s/$slug"
-                    params={{ slug: u.storefront_slug }}
+                    params={{ slug: (u.storefront_slug || u.store_slug)! }}
                     className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
                   >
-                    {u.storefront_name || u.storefront_slug}
+                    {u.storefront_name || u.store_name || u.storefront_slug || u.store_slug}
                     <ExternalLink className="size-3" />
                   </Link>
                 ) : (
-                  <strong className="text-foreground">{u.storefront_name ?? 'No showroom'}</strong>
+                  <strong className="text-foreground">{u.storefront_name ?? u.store_name ?? 'No showroom'}</strong>
                 )}
               </span>
 
@@ -321,10 +331,10 @@ function AccountRow({
               </span>
 
               <span>
-                Plan: <strong className="text-foreground">{u.plan_name ?? 'None'}</strong>
-                {isSubActive && u.expires_at
-                  ? ` (expires ${fmtDate(u.expires_at)})`
-                  : u.expires_at
+                Plan: <strong className="text-foreground">{isSubActive ? (u.plan_name ?? 'Active') : 'Free'}</strong>
+                {isSubActive && (u.expires_at || u.subscription_expires_at)
+                  ? ` (expires ${fmtDate((u.expires_at || u.subscription_expires_at)!)})`
+                  : (u.expires_at || u.subscription_expires_at)
                   ? ' (expired)'
                   : ''}
                 {u.cancel_at_period_end && (

@@ -600,7 +600,7 @@ function SearchPage() {
       search: (prev) => ({
         ...prev,
         q: cleanQ,
-        tab: targetTab,
+        tab: targetTab, // fresh keyword search defaults to tab: 'products'
         country: norm.parsedLocationHint?.countryCode || prev.country || '',
         city: norm.parsedLocationHint?.cityName || prev.city || '',
         type: undefined,

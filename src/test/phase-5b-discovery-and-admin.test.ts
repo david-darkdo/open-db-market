@@ -276,18 +276,14 @@ describe('Phase 5B — Marketplace Discovery Intelligence & Admin Control System
   });
 
   describe('6. Public Feed and Search Route Parameter Integration', () => {
-    it('verifies index.tsx supports country, state, city parameters and strips defaults', () => {
+    it('verifies index.tsx supports country, state, city parameters, strips defaults, and preserves clean home UI', () => {
       const indexPath = path.resolve('src/routes/index.tsx');
       const indexContent = fs.readFileSync(indexPath, 'utf8');
 
       expect(indexContent).toContain("country: z.string().default('').catch('')");
       expect(indexContent).toContain("country: ''");
-      expect(indexContent).toContain('Discovery Region:');
-      expect(indexContent).toContain('Worldwide');
-      expect(indexContent).toContain('Nigeria 🇳🇬');
-      expect(indexContent).toContain('China 🇨🇳');
-      expect(indexContent).toContain('Germany 🇩🇪');
-      expect(indexContent).toContain('UAE 🇦🇪');
+      // Directive 8: Clean home UI without visual region pills bar
+      expect(indexContent).not.toContain('Discovery Region:');
     });
 
     it('verifies search.tsx supports country filter and query location override chip', () => {

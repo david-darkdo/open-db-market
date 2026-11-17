@@ -73,56 +73,72 @@ function AuthPage() {
   const [marketerCode, setMarketerCode] = useState('');
   const [marketerLabel, setMarketerLabel] = useState<string | null>(null);
 
+  interface SignupCodeValidationResult {
+    valid: boolean;
+    type?: 'marketer' | 'referral';
+    code?: string;
+    display_name?: string;
+    marketer_label?: string;
+    is_collision?: boolean;
+    message?: string;
+  }
+
+  // Unified dual validator for marketer acquisition & referral codes
+  async function checkSignupCode(raw: string): Promise<SignupCodeValidationResult> {
+    const clean = normalizeReferralCodeInput(raw);
+    if (!clean || clean.length < 3) return { valid: false };
+    try {
+      const { data, error } = await (supabase as any).rpc('validate_signup_code', { p_code: clean });
+      if (error || !data) return { valid: false, message: error?.message || 'Invalid code' };
+      return data as SignupCodeValidationResult;
+    } catch (e: any) {
+      return { valid: false, message: e?.message || 'Validation error' };
+    }
+  }
+
   // Capture referral & marketer codes from URL or localStorage on mount
   useEffect(() => {
     async function initAttribution() {
-      const mktCaptured = await captureMarketerFromCurrentUrl();
-      const effectiveMkt = normalizeMarketerCodeInput(
-        urlMkt ||
-          (urlRef && urlRef.startsWith('MKT-') ? urlRef : '') ||
-          mktCaptured?.code ||
-          ''
-      );
-      if (effectiveMkt) {
-        try {
-          const mv = await validateMarketerCode(effectiveMkt);
-          if (mv.valid) {
-            const resolved = mv.acquisition_code || effectiveMkt;
-            setMarketerCode(resolved);
-            setMarketerLabel(mv.marketer_label || 'Zitro Marketer');
-            storeMarketerCapture(resolved, urlMkt || urlRef ? 'link' : (mktCaptured?.source ?? 'link'), '/auth');
-            if (urlMkt || urlRef?.startsWith('MKT-')) setMode('up');
-          }
-        } catch {
-          // Non-blocking
+      // 1. Check explicit marketer param (?mkt=...)
+      if (urlMkt) {
+        const check = await checkSignupCode(urlMkt);
+        if (check.valid && check.type === 'marketer' && check.code) {
+          setMarketerCode(check.code);
+          setMarketerLabel(check.marketer_label || `Marketer ${check.display_name}`);
+          storeMarketerCapture(check.code, 'link', '/auth');
+          setMode('up');
         }
       }
 
-      const captured = await captureReferralFromCurrentUrl();
-      const rawRef = urlRef && !urlRef.startsWith('MKT-') ? urlRef : captured?.code || '';
-      const effectiveCode = normalizeReferralCodeInput(rawRef);
-      if (effectiveCode && !effectiveCode.startsWith('MKT-')) {
-        const method = urlRef ? 'link' : (captured?.method ?? 'link');
-        setReferralInput(effectiveCode);
-        setReferralMethod(method);
-        if (urlRef) {
+      // 2. Check referral/marketer param (?ref=...)
+      if (urlRef) {
+        const check = await checkSignupCode(urlRef);
+        if (check.valid && check.code) {
+          setReferralInput(check.code);
+          setReferralMethod('link');
           setMode('up');
-        }
-        try {
-          setValidatingRef(true);
-          const v = await validateReferralCode(effectiveCode);
-          if (v.valid) {
-            setReferrerDisplayName(v.referrer_display_name ?? 'Zitro Market Member');
-            setReferralError('');
-            storeReferralAttribution(v.code || effectiveCode, method, '/auth');
-          } else {
+          if (check.type === 'marketer') {
+            setMarketerCode(check.code);
+            setMarketerLabel(check.marketer_label || `Marketer ${check.display_name}`);
             setReferrerDisplayName(null);
-            setReferralError(v.message || 'Referral code is not active.');
+            storeMarketerCapture(check.code, 'link', '/auth');
+          } else {
+            setReferrerDisplayName(check.display_name ?? 'Zitro Market Member');
+            setMarketerCode('');
+            setMarketerLabel(null);
+            storeReferralAttribution(check.code, 'link', '/auth');
           }
-        } catch {
-          // Non-blocking
-        } finally {
-          setValidatingRef(false);
+        }
+      } else {
+        // Fallback to stored referral/marketer captures in localStorage
+        const storedMkt = getStoredMarketerCapture();
+        if (storedMkt?.code) {
+          setMarketerCode(storedMkt.code);
+        }
+        const storedRef = getStoredReferralAttribution();
+        if (storedRef?.code) {
+          setReferralInput(storedRef.code);
+          setReferralMethod(storedRef.method || 'manual_code');
         }
       }
     }
@@ -171,31 +187,30 @@ function AuthPage() {
     setReferralMethod('manual_code');
     setReferralError('');
     setReferrerDisplayName(null);
-    if (!clean) return;
-    if (clean.length < 4) return;
+    setMarketerCode('');
+    setMarketerLabel(null);
+    if (!clean || clean.length < 3) return;
+
     try {
       setValidatingRef(true);
-      if (clean.startsWith('MKT-')) {
-        const mv = await validateMarketerCode(clean);
-        if (mv.valid) {
-          const resolved = mv.acquisition_code || clean;
-          setMarketerCode(resolved);
-          setMarketerLabel(mv.marketer_label || 'Zitro Marketer');
-          storeMarketerCapture(resolved, 'manual_code', '/auth');
+      const res = await checkSignupCode(clean);
+      if (res.valid && res.code) {
+        if (res.type === 'marketer') {
+          setMarketerCode(res.code);
+          setMarketerLabel(res.marketer_label || `Marketer ${res.display_name}`);
+          setReferrerDisplayName(null);
+          storeMarketerCapture(res.code, 'manual_code', '/auth');
         } else {
-          setReferralError('Marketer acquisition code is inactive or not found.');
+          setReferrerDisplayName(res.display_name ?? 'Zitro Market Member');
+          setMarketerCode('');
+          setMarketerLabel(null);
+          storeReferralAttribution(res.code, 'manual_code', '/auth');
         }
-        return;
-      }
-      const v = await validateReferralCode(clean);
-      if (v.valid) {
-        setReferrerDisplayName(v.referrer_display_name ?? 'Zitro Market Member');
-        storeReferralAttribution(v.code || clean, 'manual_code', '/auth');
       } else {
-        setReferralError(v.message || 'Invalid referral code.');
+        setReferralError(res.message || 'The code entered is invalid or inactive.');
       }
     } catch {
-      // ignore
+      // non-blocking
     } finally {
       setValidatingRef(false);
     }
@@ -223,14 +238,16 @@ function AuthPage() {
         setErr('Passwords do not match. Please verify both passwords.');
         return;
       }
-      if (cleanReferral && !cleanReferral.startsWith('MKT-')) {
+      if (cleanReferral) {
         try {
-          const check = await validateReferralCode(cleanReferral);
-          if (!check.valid) {
-            setErr(check.message || 'The referral code entered is invalid or inactive. Please check the code or clear it to continue.');
-            return;
+          const check = await checkSignupCode(cleanReferral);
+          if (check.valid && check.code) {
+            if (check.type === 'marketer') {
+              storeMarketerCapture(check.code, referralMethod, '/auth');
+            } else {
+              storeReferralAttribution(check.code, referralMethod, '/auth');
+            }
           }
-          storeReferralAttribution(check.code || cleanReferral, referralMethod, '/auth');
         } catch {
           // Allow server trigger to handle validation if offline
         }
@@ -249,15 +266,15 @@ function AuthPage() {
             data: {
               display_name: name.trim(),
               full_name: name.trim(),
-              ...(cleanReferral && !cleanReferral.startsWith('MKT-')
+              ...(cleanReferral && !marketerCode
                 ? {
                     referral_code: cleanReferral,
                     referral_method: referralMethod,
                   }
                 : {}),
-              ...(activeMktCode
+              ...(activeMktCode || (cleanReferral && marketerCode)
                 ? {
-                    marketer_code: activeMktCode,
+                    marketer_code: activeMktCode || cleanReferral,
                     marketer_source: 'link',
                   }
                 : {}),
