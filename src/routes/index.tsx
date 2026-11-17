@@ -493,6 +493,9 @@ function Home() {
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {serviceItems.map((s: any) => {
                 const primaryMedia = s.service_media?.[0]?.media;
+                // Discovery RPC rows expose flattened media fields; legacy rows expose nested service_media.
+                const primaryMediaPath = s.primary_media_path ?? s.primary_path ?? s.media_path ?? primaryMedia?.storage_path ?? null;
+                const primaryMediaKind = s.primary_media_kind ?? primaryMedia?.kind ?? 'image';
                 const store = s.store;
                 const seller = s.seller;
                 return (
@@ -509,8 +512,8 @@ function Home() {
                       is_starting_price: s.is_starting_price,
                       city: s.city,
                       state: s.state,
-                      primary_media_path: primaryMedia?.storage_path ?? null,
-                      primary_media_kind: primaryMedia?.kind ?? 'image',
+                      primary_media_path: primaryMediaPath,
+                      primary_media_kind: primaryMediaKind,
                       category_name: s.category?.name ?? null,
                       seller_id: s.seller_id,
                       seller_name: store?.display_name ?? null,
