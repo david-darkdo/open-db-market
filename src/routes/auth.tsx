@@ -60,6 +60,7 @@ function AuthPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [err, setErr] = useState('');
   const [info, setInfo] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -72,6 +73,43 @@ function AuthPage() {
   const [validatingRef, setValidatingRef] = useState(false);
   const [marketerCode, setMarketerCode] = useState('');
   const [marketerLabel, setMarketerLabel] = useState<string | null>(null);
+
+  async function handleGoogleSignIn() {
+    setErr('');
+    setInfo('');
+    setGoogleBusy(true);
+    try {
+      if (referralInput) {
+        storeReferralAttribution(referralInput, referralMethod, '/auth');
+      }
+      if (marketerCode) {
+        storeMarketerCapture(marketerCode, 'link', '/auth');
+      }
+
+      if (postAuthTarget && postAuthTarget !== '/') {
+        sessionStorage.setItem('postAuthRedirect', postAuthTarget);
+      } else {
+        sessionStorage.removeItem('postAuthRedirect');
+      }
+
+      const redirectTo = `${window.location.origin}/auth/callback`;
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'select_account',
+          },
+        },
+      });
+
+      if (error) throw error;
+    } catch (err: any) {
+      setErr(err?.message || 'Google authentication could not be initiated.');
+      setGoogleBusy(false);
+    }
+  }
 
   interface SignupCodeValidationResult {
     valid: boolean;
@@ -450,131 +488,180 @@ function AuthPage() {
           </div>
         </div>
       ) : (
-        <form onSubmit={submit} className="mt-8 space-y-4">
-          {mode === 'up' && (
-            <div>
-              <Label htmlFor="name">Full Name</Label>
-              <Input
-                id="name"
-                name="name"
-                required
-                minLength={2}
-                autoComplete="name"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                placeholder="Jane Doe"
-              />
-            </div>
-          )}
-
-          <div>
-            <Label htmlFor="email">Email</Label>
-            <Input
-              id="email"
-              name="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={e => setEmail(e.target.value.trim())}
-              placeholder="you@example.com"
-            />
-          </div>
-
-          <div>
-            <Label htmlFor="password">Password</Label>
-            <div className="relative">
-              <Input
-                id="password"
-                name="password"
-                type={showPassword ? 'text' : 'password'}
-                required
-                minLength={8}
-                autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="pr-10"
-              />
-              <button
-                type="button"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                onClick={() => setShowPassword(p => !p)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              >
-                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-              </button>
-            </div>
-          </div>
-
-          {mode === 'up' && (
-            <>
-              <div>
-                <Label htmlFor="confirm-password">Confirm Password</Label>
-                <div className="relative">
-                  <Input
-                    id="confirm-password"
-                    name="confirmPassword"
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={e => setConfirmPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="pr-10"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                    onClick={() => setShowConfirmPassword(p => !p)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  >
-                    {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <Label htmlFor="referral-code" className="flex items-center justify-between">
-                  <span>Referral or Marketer Code (Optional)</span>
-                  {validatingRef && <span className="text-[11px] text-muted-foreground">Checking code…</span>}
-                </Label>
-                <Input
-                  id="referral-code"
-                  name="referralCode"
-                  value={referralInput}
-                  onChange={e => void handleCheckManualReferralCode(e.target.value)}
-                  placeholder="e.g. ZM-8K4P9X"
-                  className="font-mono uppercase"
+        <div className="mt-8 space-y-5">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || googleBusy}
+            onClick={() => void handleGoogleSignIn()}
+            className="w-full h-11 text-sm font-semibold flex items-center justify-center gap-3 border-border/80 hover:bg-muted/50 transition-colors shadow-xs"
+          >
+            {googleBusy ? (
+              <RotateCw className="size-4 animate-spin text-muted-foreground" />
+            ) : (
+              <svg className="size-4.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.15z"
                 />
-                {referralError && (
-                  <p className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
-                    <AlertCircle className="size-3.5 shrink-0" />
-                    <span>{referralError}</span>
-                  </p>
-                )}
-              </div>
-            </>
-          )}
-
-          {err && <p role="alert" className="text-sm font-medium text-destructive">{err}</p>}
-
-          <Button type="submit" className="w-full h-11 text-base font-semibold" disabled={busy}>
-            {busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'}
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.34 24 12 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 10.03 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
+                />
+              </svg>
+            )}
+            <span>{googleBusy ? 'Connecting to Google…' : 'Continue with Google'}</span>
           </Button>
 
-          <button
-            type="button"
-            className="w-full text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
-            onClick={() => {
-              setMode(mode === 'in' ? 'up' : 'in');
-              setErr('');
-            }}
-          >
-            {mode === 'in' ? 'New to Zitro Market? Create an account' : 'Already have an account? Sign in'}
-          </button>
-        </form>
+          <div className="relative flex items-center justify-center">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-border/60" />
+            </div>
+            <span className="relative bg-background px-3 text-xs uppercase text-muted-foreground font-medium">
+              Or continue with email
+            </span>
+          </div>
+
+          <form onSubmit={submit} className="space-y-4">
+            {mode === 'up' && (
+              <div>
+                <Label htmlFor="name">Full Name</Label>
+                <Input
+                  id="name"
+                  name="name"
+                  required
+                  minLength={2}
+                  autoComplete="name"
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  placeholder="Jane Doe"
+                  disabled={busy || googleBusy}
+                />
+              </div>
+            )}
+
+            <div>
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={e => setEmail(e.target.value.trim())}
+                placeholder="you@example.com"
+                disabled={busy || googleBusy}
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="password">Password</Label>
+              <div className="relative">
+                <Input
+                  id="password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="pr-10"
+                  disabled={busy || googleBusy}
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword(p => !p)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
+            </div>
+
+            {mode === 'up' && (
+              <>
+                <div>
+                  <Label htmlFor="confirm-password">Confirm Password</Label>
+                  <div className="relative">
+                    <Input
+                      id="confirm-password"
+                      name="confirmPassword"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={e => setConfirmPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="pr-10"
+                      disabled={busy || googleBusy}
+                    />
+                    <button
+                      type="button"
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      onClick={() => setShowConfirmPassword(p => !p)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="referral-code" className="flex items-center justify-between">
+                    <span>Referral or Marketer Code (Optional)</span>
+                    {validatingRef && <span className="text-[11px] text-muted-foreground">Checking code…</span>}
+                  </Label>
+                  <Input
+                    id="referral-code"
+                    name="referralCode"
+                    value={referralInput}
+                    onChange={e => void handleCheckManualReferralCode(e.target.value)}
+                    placeholder="e.g. ZM-8K4P9X"
+                    className="font-mono uppercase"
+                    disabled={busy || googleBusy}
+                  />
+                  {referralError && (
+                    <p className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+                      <AlertCircle className="size-3.5 shrink-0" />
+                      <span>{referralError}</span>
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
+            {err && <p role="alert" className="text-sm font-medium text-destructive">{err}</p>}
+
+            <Button type="submit" className="w-full h-11 text-base font-semibold" disabled={busy || googleBusy}>
+              {busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'}
+            </Button>
+
+            <button
+              type="button"
+              className="w-full text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+              disabled={busy || googleBusy}
+              onClick={() => {
+                setMode(mode === 'in' ? 'up' : 'in');
+                setErr('');
+              }}
+            >
+              {mode === 'in' ? 'New to Zitro Market? Create an account' : 'Already have an account? Sign in'}
+            </button>
+          </form>
+        </div>
       )}
     </main>
   );

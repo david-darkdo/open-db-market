@@ -17,6 +17,29 @@ function AuthCallbackPage() {
   useEffect(() => {
     async function handleAuthCallback() {
       try {
+        // Check for OAuth cancellation or error params in URL query or hash
+        const params = new URLSearchParams(window.location.search);
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+        const errorParam = params.get('error') || hashParams.get('error');
+        const errorDesc = params.get('error_description') || hashParams.get('error_description');
+
+        if (errorParam) {
+          if (errorParam === 'access_denied' || (errorDesc && errorDesc.toLowerCase().includes('cancel'))) {
+            toast.info('Sign-in with Google was cancelled.');
+            navigate({ to: '/auth', replace: true });
+            return;
+          }
+          throw new Error(errorDesc || errorParam || 'Authentication could not be completed.');
+        }
+
+        const resolveDestination = () => {
+          const redirectTarget = sessionStorage.getItem('postAuthRedirect');
+          if (redirectTarget) sessionStorage.removeItem('postAuthRedirect');
+          return (redirectTarget && redirectTarget.startsWith('/') && !redirectTarget.startsWith('//'))
+            ? redirectTarget
+            : '/';
+        };
+
         const { data, error: sessionErr } = await supabase.auth.getSession();
         if (sessionErr) throw sessionErr;
 
@@ -25,13 +48,17 @@ function AuthCallbackPage() {
             syncPendingReferralAttribution(data.session.user?.id),
             syncPendingMarketerAttribution(data.session.user?.id),
           ]);
-          toast.success('Email verified successfully!');
-          navigate({ to: '/', search: { category: '' }, replace: true });
+          toast.success('Welcome to Zitro Market!');
+          const dest = resolveDestination();
+          if (dest === '/') {
+            navigate({ to: '/', search: { category: '' }, replace: true });
+          } else {
+            navigate({ to: dest as any, replace: true });
+          }
           return;
         }
 
         // Check if there is an auth code in the query params to exchange
-        const params = new URLSearchParams(window.location.search);
         const code = params.get('code');
         if (code) {
           const { data: exData, error: exchangeErr } = await supabase.auth.exchangeCodeForSession(code);
@@ -40,8 +67,13 @@ function AuthCallbackPage() {
             syncPendingReferralAttribution(exData?.session?.user?.id),
             syncPendingMarketerAttribution(exData?.session?.user?.id),
           ]);
-          toast.success('Account verified!');
-          navigate({ to: '/', search: { category: '' }, replace: true });
+          toast.success('Welcome to Zitro Market!');
+          const dest = resolveDestination();
+          if (dest === '/') {
+            navigate({ to: '/', search: { category: '' }, replace: true });
+          } else {
+            navigate({ to: dest as any, replace: true });
+          }
           return;
         }
 
@@ -59,7 +91,12 @@ function AuthCallbackPage() {
             syncPendingMarketerAttribution(otpData?.user?.id),
           ]);
           toast.success('Account verified!');
-          navigate({ to: '/', search: { category: '' }, replace: true });
+          const dest = resolveDestination();
+          if (dest === '/') {
+            navigate({ to: '/', search: { category: '' }, replace: true });
+          } else {
+            navigate({ to: dest as any, replace: true });
+          }
           return;
         }
 
