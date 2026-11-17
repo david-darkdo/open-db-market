@@ -19,6 +19,7 @@ export type CardListing = {
   city?: string | null;
   state?: string | null;
   primary_path?: string | null;
+  primary_media_path?: string | null;
   image_url?: string | null;
   seller_name?: string | null;
   seller_slug?: string | null;
@@ -43,7 +44,7 @@ export const ListingCard = memo(function ListingCard({
 }) {
   const listingId = (l.id ?? l.listing_id) || undefined;
   const { inCart, pending, addOrIncrement } = useCartMembership(listingId);
-  const img = l.image_url ?? publicMediaUrl(l.primary_path, "card");
+  const img = l.image_url ?? publicMediaUrl(l.primary_path ?? l.primary_media_path, "card");
   const avatar = publicMediaUrl(l.seller_avatar_path, "thumb");
 
   const handleSelect = () => {

@@ -229,9 +229,10 @@ function AccountRow({
   const [msg, setMsg] = useState('');
   const [openQuickManage, setOpenQuickManage] = useState(false);
 
+  const sellerMode = u.seller_mode || (u as any).mode;
   const compatiblePlans = useMemo(
-    () => plans.filter((p) => !p.target_mode || p.target_mode === u.seller_mode),
-    [plans, u.seller_mode]
+    () => plans.filter((p) => !p.target_mode || p.target_mode === sellerMode),
+    [plans, sellerMode]
   );
 
   const run = async (fn: () => PromiseLike<{ error: unknown }>, done: string) => {
@@ -285,7 +286,7 @@ function AccountRow({
 
             {u.seller_id ? (
               <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase text-foreground">
-                {u.seller_mode === 'service' ? 'Service Provider' : 'Product Seller'}
+                {sellerMode === 'service' ? 'Service Provider' : 'Product Seller'}
               </span>
             ) : (
               <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">

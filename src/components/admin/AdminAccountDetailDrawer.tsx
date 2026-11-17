@@ -79,6 +79,7 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
   const [overrideHours, setOverrideHours] = useState('');
   const [manualRefreshEnabled, setManualRefreshEnabled] = useState(true);
   const [policyReason, setPolicyReason] = useState('');
+  const [statusReason, setStatusReason] = useState('Admin account governance');
 
   const { data: dossier, isLoading } = useQuery<AdminAccountDetailDossier | null>({
     queryKey: ['admin-account-detail', accountId],
@@ -172,19 +173,50 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
     if (!accountId) return;
     void runAction(async () => {
       const { error } = await (supabase as any).rpc('admin_update_account_profile', {
+        p_user_id: accountId,
         p_account_id: accountId,
+        p_display_name: fullName.trim() || null,
         p_full_name: fullName.trim() || null,
+        p_phone: phoneE164.trim() || null,
         p_phone_e164: phoneE164.trim() || null,
         p_city: city.trim() || null,
         p_state: stateName.trim() || null,
         p_country_code: countryCode.trim() || null,
+        p_store_display_name: storefrontName.trim() || null,
         p_storefront_name: storefrontName.trim() || null,
+        p_store_tagline: storefrontTagline.trim() || null,
         p_storefront_tagline: storefrontTagline.trim() || null,
+        p_store_bio: storefrontBio.trim() || null,
         p_storefront_bio: storefrontBio.trim() || null,
         p_is_verified: isVerified,
+        p_reason: statusReason.trim() || 'Admin profile update',
       });
       if (error) throw error;
     }, 'Account profile updated successfully');
+  };
+
+  const handleSetSellerStatus = (status: 'active' | 'suspended') => {
+    if (!dossier?.seller?.id) return;
+    void runAction(async () => {
+      const { error } = await supabase.rpc('admin_set_seller_status', {
+        p_seller: dossier.seller!.id,
+        p_status: status as any,
+        p_reason: statusReason.trim() || `Admin set seller status to ${status}`,
+      });
+      if (error) throw error;
+    }, `Seller status changed to ${status}`);
+  };
+
+  const handleModerateListing = (listingId: string, itemKind: string, action: 'approve' | 'revert_draft' | 'suspend') => {
+    void runAction(async () => {
+      const { error } = await supabase.rpc('admin_moderate', {
+        p_kind: itemKind === 'service' ? 'service' : 'listing',
+        p_id: listingId,
+        p_action: action,
+        p_note: statusReason.trim() || `Admin manual ${action}`,
+      });
+      if (error) throw error;
+    }, `Listing status updated: ${action}`);
   };
 
   const handleSaveNiche = () => {
@@ -378,9 +410,15 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
             <div className="flex border-b overflow-x-auto scrollbar-none gap-2 text-xs">
               {[
                 { id: 'overview', label: 'Overview & Profile' },
-                { id: 'niche_taxonomy', label: `Niche & Taxonomy (${dossier.listings_summary.total})` },
+                {
+                  id: 'niche_taxonomy',
+                  label: `Niche & Taxonomy (${dossier.listings_summary?.total ?? dossier.listings?.length ?? 0})`,
+                },
                 { id: 'subscription_refresh', label: 'Subscription & Refresh' },
-                { id: 'audit', label: `Audit Trail (${dossier.audit_trail.length})` },
+                {
+                  id: 'audit',
+                  label: `Audit Trail (${dossier.audit_trail?.length ?? 0})`,
+                },
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -491,19 +529,72 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
                 )}
 
                 {dossier.seller && (
-                  <div className="flex items-center gap-2 pt-2 border-t">
-                    <input
-                      type="checkbox"
-                      id="verified_toggle"
-                      checked={isVerified}
-                      onChange={(e) => setIsVerified(e.target.checked)}
-                      className="size-4 rounded border-input text-primary focus:ring-primary"
-                    />
-                    <label htmlFor="verified_toggle" className="text-xs font-semibold text-foreground cursor-pointer">
-                      Verified Seller Badge (grants verified trust badge on storefront and cards)
-                    </label>
-                  </div>
+                  <>
+                    <div className="flex items-center gap-2 pt-2 border-t">
+                      <input
+                        type="checkbox"
+                        id="verified_toggle"
+                        checked={isVerified}
+                        onChange={(e) => setIsVerified(e.target.checked)}
+                        className="size-4 rounded border-input text-primary focus:ring-primary"
+                      />
+                      <label htmlFor="verified_toggle" className="text-xs font-semibold text-foreground cursor-pointer">
+                        Verified Seller Badge (grants verified trust badge on storefront and cards)
+                      </label>
+                    </div>
+
+                    <div className="space-y-2 pt-3 border-t">
+                      <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Seller Operational Status Governance
+                      </Label>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 p-3">
+                        <div>
+                          <p className="text-xs font-semibold">
+                            Current Status: <span className={dossier.seller.status === 'active' ? 'text-emerald-600 font-bold uppercase' : 'text-destructive font-bold uppercase'}>{dossier.seller.status}</span>
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {dossier.seller.status === 'active'
+                              ? 'Seller is active and visible in marketplace discovery.'
+                              : 'Seller is suspended. Showroom and listings are suppressed from discovery.'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {dossier.seller.status === 'active' ? (
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => handleSetSellerStatus('suspended')}
+                              disabled={busy}
+                              className="text-xs font-semibold"
+                            >
+                              Suspend Seller
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="default"
+                              onClick={() => handleSetSellerStatus('active')}
+                              disabled={busy}
+                              className="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                              Reactivate Seller
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </>
                 )}
+
+                <div className="pt-2">
+                  <Label className="text-xs">Audit Update Reason</Label>
+                  <Input
+                    value={statusReason}
+                    onChange={(e) => setStatusReason(e.target.value)}
+                    placeholder="Audit reason for changes"
+                    className="h-8 text-xs mt-1"
+                  />
+                </div>
 
                 <div className="pt-3 flex justify-end">
                   <Button size="sm" onClick={handleSaveProfile} disabled={busy} className="font-bold">
@@ -554,13 +645,13 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
                       </Button>
                     </div>
 
-                    {dossier.listings_summary.mismatched_niche_count > 0 && (
+                    {(dossier.listings_summary?.mismatched_niche_count ?? dossier.listings?.filter((l: any) => l.is_niche_mismatch || l.niche_mismatch).length ?? 0) > 0 && (
                       <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-800 flex items-start gap-2">
                         <AlertTriangle className="size-4 shrink-0 mt-0.5 text-amber-600" />
                         <div>
                           <p className="font-bold">Taxonomy Mismatch Alert</p>
                           <p>
-                            {dossier.listings_summary.mismatched_niche_count} listing(s) have categories that do not
+                            {dossier.listings_summary?.mismatched_niche_count ?? dossier.listings?.filter((l: any) => l.is_niche_mismatch || l.niche_mismatch).length ?? 0} listing(s) have categories that do not
                             match this seller's assigned niche. Repair them below.
                           </p>
                         </div>
@@ -575,21 +666,31 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                      Listings & Taxonomy Health ({dossier.listings.length})
+                      Listings & Taxonomy Health ({dossier.listings?.length ?? 0})
                     </Label>
                     <span className="text-[10px] text-muted-foreground">
-                      {dossier.listings_summary.published} published · {dossier.listings_summary.draft} draft
+                      {dossier.listings_summary?.published ?? dossier.listings?.filter((l: any) => l.status === 'published').length ?? 0} published · {dossier.listings_summary?.draft ?? dossier.listings?.filter((l: any) => l.status === 'draft').length ?? 0} draft
                     </span>
                   </div>
 
                   <ul className="divide-y rounded-xl border bg-card max-h-96 overflow-y-auto">
-                    {dossier.listings.map((l) => {
+                    {(dossier.listings ?? []).map((l: any) => {
                       const isRepairing = repairListingId === l.id;
+                      const itemKind = l.item_kind || (dossier.seller?.mode === 'service' ? 'service' : 'product');
                       return (
                         <li key={l.id} className="p-3 text-xs space-y-2">
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="font-semibold text-foreground truncate">{l.title}</p>
+                              <div className="flex items-center gap-2">
+                                <p className="font-semibold text-foreground truncate">{l.title}</p>
+                                <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold uppercase ${
+                                  l.status === 'published' ? 'bg-emerald-500/15 text-emerald-700' :
+                                  l.status === 'draft' ? 'bg-amber-500/15 text-amber-800' :
+                                  'bg-destructive/15 text-destructive'
+                                }`}>
+                                  {l.status}
+                                </span>
+                              </div>
                               <p className="text-muted-foreground text-[11px]">
                                 {l.category_name || 'No Category'}
                                 {l.subcategory_name ? ` · ${l.subcategory_name}` : ''}
@@ -597,10 +698,42 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
                               </p>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              {l.is_niche_mismatch && (
+                              {(l.is_niche_mismatch || l.niche_mismatch) && (
                                 <span className="rounded bg-amber-500/15 text-amber-800 font-bold px-1.5 py-0.5 text-[10px]">
                                   Mismatch
                                 </span>
+                              )}
+                              {l.status === 'published' ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 text-[10px] text-muted-foreground hover:text-foreground"
+                                  onClick={() => handleModerateListing(l.id, itemKind, 'revert_draft')}
+                                  disabled={busy}
+                                >
+                                  Unpublish
+                                </Button>
+                              ) : l.status === 'draft' ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 text-[10px] text-emerald-600 hover:text-emerald-700"
+                                  onClick={() => handleModerateListing(l.id, itemKind, 'approve')}
+                                  disabled={busy}
+                                >
+                                  Publish
+                                </Button>
+                              ) : null}
+                              {l.slug && itemKind === 'product' && (
+                                <Link
+                                  to="/product/$slug"
+                                  params={{ slug: l.slug }}
+                                  target="_blank"
+                                  className="inline-flex items-center gap-0.5 rounded border px-1.5 py-1 text-[10px] text-muted-foreground hover:text-foreground"
+                                >
+                                  <span>View</span>
+                                  <ExternalLink className="size-2.5" />
+                                </Link>
                               )}
                               <Button
                                 size="sm"
@@ -616,7 +749,7 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
                                   }
                                 }}
                               >
-                                {isRepairing ? 'Cancel' : 'Repair Category'}
+                                {isRepairing ? 'Cancel' : 'Repair'}
                               </Button>
                             </div>
                           </div>
@@ -775,6 +908,41 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
                     )}
                   </div>
                 </div>
+
+                {/* Active Entitlements Overview */}
+                {dossier.seller && (
+                  <div className="rounded-xl border bg-card p-4 space-y-3">
+                    <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Active Seller Entitlements
+                    </Label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                      <div className="rounded-lg bg-muted/30 p-2.5">
+                        <span className="text-[10px] text-muted-foreground block">Max Active Listings</span>
+                        <span className="font-bold text-foreground text-sm">{String(dossier.entitlements?.['max_active_listings'] ?? 'Unlimited')}</span>
+                      </div>
+                      <div className="rounded-lg bg-muted/30 p-2.5">
+                        <span className="text-[10px] text-muted-foreground block">Max Active Services</span>
+                        <span className="font-bold text-foreground text-sm">{String(dossier.entitlements?.['max_active_services'] ?? 'Unlimited')}</span>
+                      </div>
+                      <div className="rounded-lg bg-muted/30 p-2.5">
+                        <span className="text-[10px] text-muted-foreground block">Max Categories</span>
+                        <span className="font-bold text-foreground text-sm">{String(dossier.entitlements?.['max_categories'] ?? 'Unlimited')}</span>
+                      </div>
+                      <div className="rounded-lg bg-muted/30 p-2.5">
+                        <span className="text-[10px] text-muted-foreground block">Max Images / Listing</span>
+                        <span className="font-bold text-foreground text-sm">{String(dossier.entitlements?.['max_images'] ?? '10')}</span>
+                      </div>
+                      <div className="rounded-lg bg-muted/30 p-2.5">
+                        <span className="text-[10px] text-muted-foreground block">Max Videos / Listing</span>
+                        <span className="font-bold text-foreground text-sm">{String(dossier.entitlements?.['max_videos'] ?? '0')}</span>
+                      </div>
+                      <div className="rounded-lg bg-muted/30 p-2.5">
+                        <span className="text-[10px] text-muted-foreground block">Featured Slots</span>
+                        <span className="font-bold text-foreground text-sm">{String(dossier.entitlements?.['featured_slots'] ?? '0')}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Discovery Refresh Policy Engine */}
                 <div className="rounded-xl border bg-card p-4 space-y-3">

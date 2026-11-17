@@ -52,10 +52,9 @@ function AuthPage() {
     }
   };
 
-  const [mode, setMode] = useState<'in' | 'up' | 'confirm_sent' | 'code'>(() => (urlMode || (urlRef || urlMkt ? 'up' : 'in')));
+  const [mode, setMode] = useState<'in' | 'up' | 'confirm_sent'>(() => (urlMode || (urlRef || urlMkt ? 'up' : 'in')));
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [password, setPassword] = useState('');
@@ -331,62 +330,6 @@ function AuthPage() {
     }
   }
 
-  async function verify(e: React.FormEvent) {
-    e.preventDefault();
-    setErr('');
-    setBusy(true);
-
-    const token = code.trim();
-    if (!token || token.length < 6) {
-      setErr('Please enter the full 6-digit verification code.');
-      setBusy(false);
-      return;
-    }
-
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token,
-        type: 'signup',
-      });
-
-      if (error) {
-        if (/already|confirmed/i.test(error.message)) {
-          toast.success('Your account is already verified.');
-          postAuthNavigate();
-          return;
-        }
-        setErr(
-          /expired|invalid/i.test(error.message)
-            ? 'That verification code is invalid or has expired. Please check your email or request a new code.'
-            : error.message
-        );
-        return;
-      }
-
-      if (data?.user) {
-        if (name.trim()) {
-          try {
-            await supabase.from('profiles').upsert({ id: data.user.id, display_name: name.trim() });
-          } catch {
-            // Non-blocking
-          }
-        }
-        await Promise.all([
-          syncPendingReferralAttribution(data.user.id),
-          syncPendingMarketerAttribution(data.user.id),
-        ]);
-      }
-
-      toast.success('Email verified successfully!');
-      postAuthNavigate();
-    } catch (x: any) {
-      setErr(x?.message || 'Verification failed. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function resend() {
     if (resendCooldown > 0 || busy || !email) return;
     setErr('');
@@ -401,14 +344,7 @@ function AuthPage() {
         options: { emailRedirectTo: callbackUrl },
       });
 
-      if (error) {
-        const fb = await supabase.auth.resend({
-          type: 'email_change',
-          email: email.trim(),
-          options: { emailRedirectTo: callbackUrl },
-        });
-        if (fb.error) throw error;
-      }
+      if (error) throw error;
 
       setInfo(`A new confirmation email has been sent to ${email}.`);
       toast.success('Confirmation email sent! Please check your inbox.');
@@ -432,13 +368,11 @@ function AuthPage() {
       </div>
 
       <h1 className="text-3xl font-bold tracking-tight">
-        {mode === 'in' ? 'Welcome back.' : mode === 'up' ? 'Create your account.' : mode === 'confirm_sent' ? 'Check your email.' : 'Verify your email.'}
+        {mode === 'in' ? 'Welcome back.' : mode === 'up' ? 'Create your account.' : 'Check your email.'}
       </h1>
       <p className="mt-2 text-sm text-muted-foreground">
         {mode === 'confirm_sent'
           ? 'Please check your email and click the confirmation link to verify your account.'
-          : mode === 'code'
-          ? 'Enter the 6-digit numerical code sent to your email to verify your account.'
           : 'Browse freely as a guest. An account lets you open a seller showroom, manage listings, and save items.'}
       </p>
 
@@ -515,64 +449,6 @@ function AuthPage() {
             </Button>
           </div>
         </div>
-      ) : mode === 'code' ? (
-        <form onSubmit={verify} className="mt-8 space-y-5">
-          {info && (
-            <div role="status" className="flex items-start gap-2.5 rounded-lg border border-primary/20 bg-primary/5 p-3.5 text-sm text-foreground">
-              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
-              <span>{info}</span>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="code" className="text-sm font-semibold">6-Digit Verification Code</Label>
-            <Input
-              id="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6,10}"
-              maxLength={8}
-              required
-              autoFocus
-              placeholder="123456"
-              value={code}
-              onChange={e => setCode(e.target.value.replace(/\D/g, ''))}
-              className="text-center font-mono text-2xl tracking-[0.5em] h-12"
-            />
-            <p className="text-xs text-muted-foreground">
-              Check your inbox or spam folder for an email from Zitro Market.
-            </p>
-          </div>
-
-          {err && <p role="alert" className="text-sm font-medium text-destructive">{err}</p>}
-
-          <Button type="submit" className="w-full h-11 text-base font-semibold" disabled={busy || code.length < 6}>
-            {busy ? 'Verifying code…' : 'Verify and continue'}
-          </Button>
-
-          <div className="flex items-center justify-between text-sm pt-2">
-            <button
-              type="button"
-              disabled={busy || resendCooldown > 0}
-              className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50 disabled:no-underline"
-              onClick={() => void resend()}
-            >
-              <RotateCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} />
-              {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : 'Resend code'}
-            </button>
-            <button
-              type="button"
-              className="text-muted-foreground underline-offset-4 hover:underline hover:text-foreground"
-              onClick={() => {
-                setMode('in');
-                setErr('');
-                setInfo('');
-              }}
-            >
-              Back to sign in
-            </button>
-          </div>
-        </form>
       ) : (
         <form onSubmit={submit} className="mt-8 space-y-4">
           {mode === 'up' && (
@@ -698,19 +574,6 @@ function AuthPage() {
           >
             {mode === 'in' ? 'New to Zitro Market? Create an account' : 'Already have an account? Sign in'}
           </button>
-
-          {mode === 'in' && email && (
-            <button
-              type="button"
-              className="w-full text-center text-xs text-primary hover:underline"
-              onClick={() => {
-                setMode('code');
-                setInfo('Enter the 6-digit code from your verification email, or request a new code.');
-              }}
-            >
-              I have a verification code
-            </button>
-          )}
         </form>
       )}
     </main>

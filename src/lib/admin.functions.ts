@@ -255,6 +255,8 @@ export const adminUpdateAccountProfileFn = createServerFn({ method: "POST" })
       p_display_name: data.fullName ?? null,
       p_phone: data.phoneE164 ?? null,
       p_country_code: data.countryCode ?? null,
+      p_city: data.city ?? null,
+      p_state: data.state ?? null,
       p_store_display_name: data.storefrontName ?? null,
       p_store_tagline: data.storefrontTagline ?? null,
       p_store_bio: data.storefrontBio ?? null,
