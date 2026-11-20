@@ -6,13 +6,16 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "build:cloudflare": "NITRO_PRESET=cloudflare_module bun run build",
+    "build:cloudflare": "vite build --config vite.cloudflare.config.ts",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "preview:cloudflare": "vite preview --config vite.cloudflare.config.ts",
+    "deploy:cloudflare": "bun run build:cloudflare && wrangler deploy",
+    "cf-typegen": "wrangler types"
   },
   "overrides": {
     "rolldown": "1.2.1"
@@ -100,6 +103,8 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
     "vite": "8.1.5",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "@cloudflare/vite-plugin": "^1.13.0",
+    "wrangler": "^4.50.0"
   }
 }
