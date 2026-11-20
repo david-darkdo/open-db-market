@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "preview:cloudflare": "vite preview --config vite.cloudflare.config.ts",
-    "deploy:cloudflare": "npm run build:cloudflare && wrangler deploy",
+    "deploy:cloudflare": "bun run build:cloudflare && bunx wrangler deploy",
     "cf-typegen": "wrangler types"
   },
   "overrides": {
