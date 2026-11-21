@@ -435,6 +435,95 @@ export type Database = {
         }
         Relationships: []
       }
+      customer_service_assignments: {
+        Row: {
+          agent_user_id: string
+          city_ids: string[]
+          country_codes: string[]
+          created_at: string
+          created_by: string | null
+          id: string
+          is_enabled: boolean
+          note: string | null
+          region_ids: string[]
+          revoked_at: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          agent_user_id: string
+          city_ids?: string[]
+          country_codes: string[]
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_enabled?: boolean
+          note?: string | null
+          region_ids?: string[]
+          revoked_at?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          agent_user_id?: string
+          city_ids?: string[]
+          country_codes?: string[]
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          is_enabled?: boolean
+          note?: string | null
+          region_ids?: string[]
+          revoked_at?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_service_assignments_agent_user_id_fkey"
+            columns: ["agent_user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customer_service_contact_logs: {
+        Row: {
+          agent_user_id: string
+          channel: string
+          created_at: string
+          directory: string
+          id: string
+          note: string | null
+          outcome: string
+          target_user_id: string
+          template_key: string | null
+        }
+        Insert: {
+          agent_user_id: string
+          channel: string
+          created_at?: string
+          directory: string
+          id?: string
+          note?: string | null
+          outcome: string
+          target_user_id: string
+          template_key?: string | null
+        }
+        Update: {
+          agent_user_id?: string
+          channel?: string
+          created_at?: string
+          directory?: string
+          id?: string
+          note?: string | null
+          outcome?: string
+          target_user_id?: string
+          template_key?: string | null
+        }
+        Relationships: []
+      }
       listing_attribute_values: {
         Row: {
           attribute_id: string
@@ -569,6 +658,7 @@ export type Database = {
           kind: Database["public"]["Enums"]["seller_mode"]
           location_city_id: string | null
           location_country: string | null
+          location_region_id: string | null
           moderation_note: string | null
           origin_country: string | null
           price_ngn: number | null
@@ -602,6 +692,7 @@ export type Database = {
           kind?: Database["public"]["Enums"]["seller_mode"]
           location_city_id?: string | null
           location_country?: string | null
+          location_region_id?: string | null
           moderation_note?: string | null
           origin_country?: string | null
           price_ngn?: number | null
@@ -635,6 +726,7 @@ export type Database = {
           kind?: Database["public"]["Enums"]["seller_mode"]
           location_city_id?: string | null
           location_country?: string | null
+          location_region_id?: string | null
           moderation_note?: string | null
           origin_country?: string | null
           price_ngn?: number | null
@@ -694,6 +786,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "countries"
             referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "listings_location_region_id_fkey"
+            columns: ["location_region_id"]
+            isOneToOne: false
+            referencedRelation: "regions"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "listings_origin_country_fkey"
@@ -858,6 +957,109 @@ export type Database = {
         }
         Relationships: []
       }
+      payment_submissions: {
+        Row: {
+          account_id: string | null
+          activated_at: string | null
+          amount: number
+          auto_activate_at: string
+          created_at: string
+          currency_code: string
+          id: string
+          plan_id: string
+          processing_started_at: string
+          proof_media_id: string | null
+          reference: string
+          review_note: string | null
+          reviewed_by: string | null
+          seller_id: string
+          status: Database["public"]["Enums"]["payment_submission_status"]
+          subscription_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          account_id?: string | null
+          activated_at?: string | null
+          amount: number
+          auto_activate_at?: string
+          created_at?: string
+          currency_code: string
+          id?: string
+          plan_id: string
+          processing_started_at?: string
+          proof_media_id?: string | null
+          reference: string
+          review_note?: string | null
+          reviewed_by?: string | null
+          seller_id: string
+          status?: Database["public"]["Enums"]["payment_submission_status"]
+          subscription_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string | null
+          activated_at?: string | null
+          amount?: number
+          auto_activate_at?: string
+          created_at?: string
+          currency_code?: string
+          id?: string
+          plan_id?: string
+          processing_started_at?: string
+          proof_media_id?: string | null
+          reference?: string
+          review_note?: string | null
+          reviewed_by?: string | null
+          seller_id?: string
+          status?: Database["public"]["Enums"]["payment_submission_status"]
+          subscription_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_submissions_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "receiving_bank_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_submissions_currency_code_fkey"
+            columns: ["currency_code"]
+            isOneToOne: false
+            referencedRelation: "currencies"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "payment_submissions_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_submissions_proof_media_id_fkey"
+            columns: ["proof_media_id"]
+            isOneToOne: false
+            referencedRelation: "media_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_submissions_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "sellers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payment_submissions_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "seller_subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       plan_entitlements: {
         Row: {
           id: string
@@ -892,6 +1094,7 @@ export type Database = {
           amount_monthly: number | null
           benefits: string[]
           code: string
+          country_code: string | null
           created_at: string
           currency_code: string
           description: string | null
@@ -902,12 +1105,14 @@ export type Database = {
           name: string
           price_ngn_monthly: number
           sort_order: number
+          target_mode: Database["public"]["Enums"]["seller_mode"]
           updated_at: string
         }
         Insert: {
           amount_monthly?: number | null
           benefits?: string[]
           code: string
+          country_code?: string | null
           created_at?: string
           currency_code?: string
           description?: string | null
@@ -918,12 +1123,14 @@ export type Database = {
           name: string
           price_ngn_monthly?: number
           sort_order?: number
+          target_mode?: Database["public"]["Enums"]["seller_mode"]
           updated_at?: string
         }
         Update: {
           amount_monthly?: number | null
           benefits?: string[]
           code?: string
+          country_code?: string | null
           created_at?: string
           currency_code?: string
           description?: string | null
@@ -934,9 +1141,17 @@ export type Database = {
           name?: string
           price_ngn_monthly?: number
           sort_order?: number
+          target_mode?: Database["public"]["Enums"]["seller_mode"]
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "plans_country_code_fkey"
+            columns: ["country_code"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
           {
             foreignKeyName: "plans_currency_code_fkey"
             columns: ["currency_code"]
@@ -1007,6 +1222,63 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      receiving_bank_accounts: {
+        Row: {
+          account_name: string
+          account_number: string
+          bank_name: string
+          country_code: string | null
+          created_at: string
+          currency_code: string
+          id: string
+          instructions: string | null
+          is_active: boolean
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          account_name: string
+          account_number: string
+          bank_name: string
+          country_code?: string | null
+          created_at?: string
+          currency_code?: string
+          id?: string
+          instructions?: string | null
+          is_active?: boolean
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          account_name?: string
+          account_number?: string
+          bank_name?: string
+          country_code?: string | null
+          created_at?: string
+          currency_code?: string
+          id?: string
+          instructions?: string | null
+          is_active?: boolean
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "receiving_bank_accounts_country_code_fkey"
+            columns: ["country_code"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "receiving_bank_accounts_currency_code_fkey"
+            columns: ["currency_code"]
+            isOneToOne: false
+            referencedRelation: "currencies"
+            referencedColumns: ["code"]
+          },
+        ]
       }
       regions: {
         Row: {
@@ -1173,6 +1445,7 @@ export type Database = {
       }
       sellers: {
         Row: {
+          city_id: string | null
           country_code: string
           created_at: string
           id: string
@@ -1181,11 +1454,13 @@ export type Database = {
           niche_id: string
           owner_id: string
           plan_id: string | null
+          region_id: string | null
           status: Database["public"]["Enums"]["seller_status"]
           updated_at: string
           whatsapp_e164: string
         }
         Insert: {
+          city_id?: string | null
           country_code?: string
           created_at?: string
           id?: string
@@ -1194,11 +1469,13 @@ export type Database = {
           niche_id: string
           owner_id: string
           plan_id?: string | null
+          region_id?: string | null
           status?: Database["public"]["Enums"]["seller_status"]
           updated_at?: string
           whatsapp_e164: string
         }
         Update: {
+          city_id?: string | null
           country_code?: string
           created_at?: string
           id?: string
@@ -1207,11 +1484,19 @@ export type Database = {
           niche_id?: string
           owner_id?: string
           plan_id?: string | null
+          region_id?: string | null
           status?: Database["public"]["Enums"]["seller_status"]
           updated_at?: string
           whatsapp_e164?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "sellers_city_id_fkey"
+            columns: ["city_id"]
+            isOneToOne: false
+            referencedRelation: "cities"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "sellers_country_code_fkey"
             columns: ["country_code"]
@@ -1231,6 +1516,13 @@ export type Database = {
             columns: ["plan_id"]
             isOneToOne: false
             referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sellers_region_id_fkey"
+            columns: ["region_id"]
+            isOneToOne: false
+            referencedRelation: "regions"
             referencedColumns: ["id"]
           },
         ]
@@ -1476,6 +1768,7 @@ export type Database = {
           id: string
           identity_type: string
           logo_path: string | null
+          region_id: string | null
           seller_id: string
           slug: string
           state: string | null
@@ -1495,6 +1788,7 @@ export type Database = {
           id?: string
           identity_type?: string
           logo_path?: string | null
+          region_id?: string | null
           seller_id: string
           slug: string
           state?: string | null
@@ -1514,6 +1808,7 @@ export type Database = {
           id?: string
           identity_type?: string
           logo_path?: string | null
+          region_id?: string | null
           seller_id?: string
           slug?: string
           state?: string | null
@@ -1547,6 +1842,13 @@ export type Database = {
             columns: ["cover_media_id"]
             isOneToOne: false
             referencedRelation: "media_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "storefronts_region_id_fkey"
+            columns: ["region_id"]
+            isOneToOne: false
+            referencedRelation: "regions"
             referencedColumns: ["id"]
           },
           {
@@ -1769,6 +2071,61 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      _cs_account_location: {
+        Args: { p_user: string }
+        Returns: {
+          city_id: string
+          country_code: string
+          region_id: string
+        }[]
+      }
+      _cs_in_scope: {
+        Args: {
+          a: Database["public"]["Tables"]["customer_service_assignments"]["Row"]
+          p_city: string
+          p_country: string
+          p_region: string
+        }
+        Returns: boolean
+      }
+      _cs_my_assignment: {
+        Args: never
+        Returns: {
+          agent_user_id: string
+          city_ids: string[]
+          country_codes: string[]
+          created_at: string
+          created_by: string | null
+          id: string
+          is_enabled: boolean
+          note: string | null
+          region_ids: string[]
+          revoked_at: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "customer_service_assignments"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      _cs_target_directory: {
+        Args: {
+          a: Database["public"]["Tables"]["customer_service_assignments"]["Row"]
+          p_target: string
+        }
+        Returns: string
+      }
+      activate_subscription_submission: {
+        Args: {
+          p_actor_id?: string
+          p_reason?: string
+          p_submission_id: string
+        }
+        Returns: string
+      }
       admin_list_accounts: {
         Args: { p_limit?: number; p_offset?: number; p_q?: string }
         Returns: {
@@ -1786,11 +2143,42 @@ export type Database = {
           user_id: string
         }[]
       }
+      admin_list_customer_service_assignments: {
+        Args: never
+        Returns: {
+          agent_user_id: string
+          city_ids: string[]
+          city_names: string[]
+          contacts_30d: number
+          country_codes: string[]
+          display_name: string
+          email: string
+          is_enabled: boolean
+          note: string
+          region_ids: string[]
+          region_names: string[]
+          updated_at: string
+        }[]
+      }
       admin_moderate: {
         Args: { p_action: string; p_id: string; p_kind: string; p_note: string }
         Returns: string
       }
       admin_overview: { Args: { p_days?: number }; Returns: Json }
+      admin_revoke_customer_service_assignment: {
+        Args: { p_reason?: string; p_user: string }
+        Returns: undefined
+      }
+      admin_set_customer_service_assignment: {
+        Args: {
+          p_city_ids?: string[]
+          p_country_codes: string[]
+          p_note?: string
+          p_region_ids?: string[]
+          p_user: string
+        }
+        Returns: string
+      }
       admin_set_seller_status: {
         Args: {
           p_reason: string
@@ -1817,15 +2205,21 @@ export type Database = {
           services: number
         }[]
       }
+      check_and_activate_due_submissions: {
+        Args: { p_seller_id?: string }
+        Returns: number
+      }
       create_global_seller_identity: {
         Args: {
           p_bio?: string
           p_city: string
+          p_city_id?: string
           p_country: string
           p_display_name: string
           p_identity: string
           p_mode: Database["public"]["Enums"]["seller_mode"]
           p_niche_id: string
+          p_region_id?: string
           p_slug: string
           p_state: string
           p_tagline?: string
@@ -1848,6 +2242,62 @@ export type Database = {
         }
         Returns: string
       }
+      customer_service_contact_history: {
+        Args: { p_limit?: number; p_target: string }
+        Returns: {
+          agent_name: string
+          channel: string
+          created_at: string
+          id: string
+          note: string
+          outcome: string
+          template_key: string
+        }[]
+      }
+      customer_service_directory: {
+        Args: {
+          p_directory: string
+          p_limit?: number
+          p_offset?: number
+          p_q?: string
+        }
+        Returns: {
+          city_name: string
+          country_code: string
+          directory: string
+          display_name: string
+          draft_count: number
+          email: string
+          has_avatar: boolean
+          has_bio: boolean
+          has_cover: boolean
+          has_location: boolean
+          is_verified: boolean
+          joined_at: string
+          last_channel: string
+          last_contact_at: string
+          last_outcome: string
+          phone: string
+          published_count: number
+          region_name: string
+          rejected_count: number
+          seller_status: string
+          store_name: string
+          store_slug: string
+          total_count: number
+          user_id: string
+        }[]
+      }
+      customer_service_log_contact: {
+        Args: {
+          p_channel: string
+          p_note?: string
+          p_outcome: string
+          p_target: string
+          p_template?: string
+        }
+        Returns: string
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -1859,6 +2309,15 @@ export type Database = {
       listing_is_public: { Args: { _listing: string }; Returns: boolean }
       media_is_public: { Args: { _path: string }; Returns: boolean }
       media_reference_count: { Args: { _media: string }; Returns: number }
+      my_customer_service_assignment: {
+        Args: never
+        Returns: {
+          city_names: string[]
+          country_codes: string[]
+          is_agent: boolean
+          region_names: string[]
+        }[]
+      }
       nearest_city: {
         Args: { p_lat: number; p_lng: number }
         Returns: {
@@ -1979,6 +2438,7 @@ export type Database = {
           p_city?: string
           p_country: string
           p_name: string
+          p_region?: string
           p_seller: string
           p_whatsapp: string
         }
@@ -2012,6 +2472,12 @@ export type Database = {
       listing_status: "draft" | "published" | "archived" | "rejected"
       media_kind: "image" | "video"
       media_role: "primary" | "gallery" | "installation" | "portfolio"
+      payment_submission_status:
+        | "pending"
+        | "processing"
+        | "active"
+        | "rejected"
+        | "cancelled"
       request_status:
         | "pending"
         | "accepted"
@@ -2163,6 +2629,13 @@ export const Constants = {
       listing_status: ["draft", "published", "archived", "rejected"],
       media_kind: ["image", "video"],
       media_role: ["primary", "gallery", "installation", "portfolio"],
+      payment_submission_status: [
+        "pending",
+        "processing",
+        "active",
+        "rejected",
+        "cancelled",
+      ],
       request_status: [
         "pending",
         "accepted",

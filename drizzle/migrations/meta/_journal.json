@@ -127,6 +127,13 @@
       "when": 1792532429537,
       "tag": "0017_manual_subscription_workflow",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795258435408,
+      "tag": "0018_customer_service_operations",
+      "breakpoints": true
     }
   ]
 }

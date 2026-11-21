@@ -5,10 +5,6 @@ export default defineConfig({
   schema: "./drizzle/schema.ts",
   out: "./drizzle/migrations",
   dbCredentials: {
-    url:
-      process.env.DATABASE_URL ??
-      process.env.SUPABASE_DB_URL ??
-      process.env.LOVABLE_DB_MIGRATION_URL ??
-      "",
+    url: process.env.LOVABLE_DB_MIGRATION_URL ?? "",
   },
 });
