@@ -726,7 +726,7 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
                               ) : null}
                               {l.slug && itemKind === 'product' && (
                                 <Link
-                                  to="/product/$slug"
+                                  to="/p/$slug"
                                   params={{ slug: l.slug }}
                                   target="_blank"
                                   className="inline-flex items-center gap-0.5 rounded border px-1.5 py-1 text-[10px] text-muted-foreground hover:text-foreground"
