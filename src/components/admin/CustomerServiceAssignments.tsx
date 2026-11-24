@@ -86,7 +86,7 @@ interface AccountHit {
 }
 
 async function searchAccounts(q: string): Promise<AccountHit[]> {
-  const v2 = await csRpc('admin_list_accounts_v2', { p_q: q, p_role: 'all', p_limit: 8, p_offset: 0 });
+  const v2 = await csRpc('admin_list_accounts_v2', { p_q: q, p_search: q, p_role: 'all', p_limit: 8, p_offset: 0 });
   if (!v2.error) return v2.data ?? [];
   const v1 = await csRpc('admin_list_accounts', { p_q: q, p_limit: 8, p_offset: 0 });
   if (v1.error) throw v1.error;
@@ -203,96 +203,139 @@ export function CustomerServiceAssignments() {
     setCities(a.city_ids.map((id, i) => ({ id, name: a.city_names[i] ?? id })));
     setInternalNote(a.note ?? '');
     setActiveTab('representatives');
+    setTimeout(() => {
+      document.getElementById('cs-assign-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
+  const openAssignForm = () => {
+    resetForm();
+    setActiveTab('representatives');
+    setTimeout(() => {
+      const formEl = document.getElementById('cs-assign-form');
+      formEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const searchInput = document.getElementById('cs-user-search-input');
+      searchInput?.focus();
+    }, 50);
+  };
+
+  const isExistingRep = useMemo(
+    () => !!user && (repsList.data ?? []).some((r) => r.agent_user_id === user.user_id),
+    [user, repsList.data]
+  );
+
+  const countryLabel = (code: string) => {
+    const c = (loc.data?.countries ?? []).find((x) => x.code === code);
+    return c ? `${c.name} (${c.code})` : code;
   };
 
   const m = overviewQuery.data;
 
   return (
     <div className="space-y-6">
-      {/* Founder Command Sub-navigation */}
-      <div className="flex items-center gap-2 border-b pb-3 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() => setActiveTab('overview')}
-          className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
-            activeTab === 'overview'
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
-          }`}
-        >
-          <Layers className="size-3.5" />
-          <span>Department Overview</span>
-        </button>
+      {/* Founder Command Sub-navigation & Prominent Assign Action */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+        <div className="flex items-center gap-2 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab('overview')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
+              activeTab === 'overview'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            <Layers className="size-3.5" />
+            <span>Department Overview</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('representatives')}
-          className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
-            activeTab === 'representatives'
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
-          }`}
-        >
-          <HeadphonesIcon className="size-3.5" />
-          <span>Representatives ({repsList.data?.length ?? 0})</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('representatives')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
+              activeTab === 'representatives'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            <HeadphonesIcon className="size-3.5" />
+            <span>Representatives ({repsList.data?.length ?? 0})</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('businesses')}
-          className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
-            activeTab === 'businesses'
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
-          }`}
-        >
-          <Building2 className="size-3.5" />
-          <span>Business Oversight</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('businesses')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
+              activeTab === 'businesses'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            <Building2 className="size-3.5" />
+            <span>Business Oversight</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('escalations')}
-          className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
-            activeTab === 'escalations'
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
-          }`}
-        >
-          <ShieldAlert className="size-3.5" />
-          <span>Escalations</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('escalations')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
+              activeTab === 'escalations'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            <ShieldAlert className="size-3.5" />
+            <span>Escalations</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('qc')}
-          className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
-            activeTab === 'qc'
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
-          }`}
-        >
-          <FileCheck className="size-3.5" />
-          <span>Quality Control</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('qc')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
+              activeTab === 'qc'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            <FileCheck className="size-3.5" />
+            <span>Quality Control</span>
+          </button>
 
-        <button
+          <button
+            type="button"
+            onClick={() => setActiveTab('intelligence')}
+            className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
+              activeTab === 'intelligence'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            }`}
+          >
+            <HelpCircle className="size-3.5" />
+            <span>Customer Intelligence</span>
+          </button>
+        </div>
+
+        <Button
           type="button"
-          onClick={() => setActiveTab('intelligence')}
-          className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap ${
-            activeTab === 'intelligence'
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
-          }`}
+          size="sm"
+          onClick={openAssignForm}
+          className="text-xs font-bold shadow-xs shrink-0"
         >
-          <HelpCircle className="size-3.5" />
-          <span>Customer Intelligence</span>
-        </button>
+          + Assign Customer Service Representative
+        </Button>
       </div>
 
       {/* SECTION 1: DEPARTMENT OVERVIEW */}
       {activeTab === 'overview' && (
         <section className="space-y-5">
+          {overviewQuery.error && (
+            <div role="alert" className="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+              <span>Failed to load department overview: {parseDbError(overviewQuery.error).message}</span>
+              <Button size="sm" variant="outline" onClick={() => void overviewQuery.refetch()} className="h-7 text-xs">
+                Retry
+              </Button>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
               <h3 className="text-base font-bold text-foreground">Department-Wide Performance & Pipeline</h3>
@@ -442,50 +485,87 @@ export function CustomerServiceAssignments() {
       {activeTab === 'representatives' && (
         <div className="space-y-6">
           {/* Assignment / Edit Form */}
-          <section className="space-y-3.5 rounded-xl border bg-card p-5 shadow-xs">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
-              <HeadphonesIcon className="size-4 text-primary" />
-              <span>{user ? 'Configure Representative Coverage' : 'Appoint New Customer Service Representative'}</span>
-            </h2>
+          <section id="cs-assign-form" className="space-y-4 rounded-xl border bg-card p-5 shadow-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-bold text-foreground">
+                  <HeadphonesIcon className="size-4 text-primary" />
+                  <span>Appoint New Customer Service Representative</span>
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Search any existing registered account, assign country/region/city coverage, and activate representative access.
+                </p>
+              </div>
+              {isExistingRep && (
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
+                  Editing Existing Representative
+                </span>
+              )}
+            </div>
 
             {user ? (
-              <div className="flex items-center justify-between rounded-lg bg-secondary px-3.5 py-2.5 text-sm">
+              <div className="flex items-center justify-between rounded-lg border bg-secondary/70 px-3.5 py-2.5 text-sm">
                 <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-primary block">Selected Account</span>
                   <span className="font-bold text-foreground">{user.display_name || user.email}</span>
                   <span className="text-xs text-muted-foreground ml-2">{user.email}</span>
                 </div>
-                <button type="button" aria-label="Clear user" onClick={resetForm} className="text-muted-foreground hover:text-foreground">
-                  <X className="size-4" />
+                <button
+                  type="button"
+                  aria-label="Clear user"
+                  onClick={resetForm}
+                  className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-muted-foreground hover:bg-background hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                  <span>Change</span>
                 </button>
               </div>
             ) : (
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
+                  id="cs-user-search-input"
                   aria-label="Find registered user"
                   placeholder="Search registered user by email or name..."
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   className="pl-9 h-9 text-xs"
                 />
-                {(hits.data ?? []).length > 0 && (
-                  <ul className="absolute z-20 mt-1 w-full rounded-lg border bg-popover shadow-lg divide-y max-h-48 overflow-y-auto">
-                    {hits.data!.map((h) => (
-                      <li key={h.user_id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setUser(h);
-                            setQ('');
-                          }}
-                          className="w-full px-3.5 py-2.5 text-left text-xs hover:bg-secondary flex items-center justify-between"
-                        >
-                          <span className="font-semibold text-foreground">{h.display_name || '—'}</span>
-                          <span className="text-muted-foreground">{h.email}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                {q.trim().length >= 2 && (
+                  <div className="absolute z-20 mt-1 w-full rounded-lg border bg-popover shadow-lg max-h-56 overflow-y-auto">
+                    {hits.isLoading && (
+                      <p className="px-3.5 py-3 text-xs text-muted-foreground">Searching registered accounts…</p>
+                    )}
+                    {hits.error && (
+                      <p role="alert" className="px-3.5 py-3 text-xs text-destructive">
+                        Account search failed: {parseDbError(hits.error).message}
+                      </p>
+                    )}
+                    {!hits.isLoading && !hits.error && (hits.data ?? []).length === 0 && (
+                      <p className="px-3.5 py-3 text-xs text-muted-foreground">
+                        No registered accounts found matching "{q.trim()}".
+                      </p>
+                    )}
+                    {(hits.data ?? []).length > 0 && (
+                      <ul className="divide-y">
+                        {hits.data!.map((h) => (
+                          <li key={h.user_id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUser(h);
+                                setQ('');
+                              }}
+                              className="w-full px-3.5 py-2.5 text-left text-xs hover:bg-secondary flex items-center justify-between gap-2"
+                            >
+                              <span className="font-semibold text-foreground">{h.display_name || '—'}</span>
+                              <span className="text-muted-foreground">{h.email}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -496,6 +576,7 @@ export function CustomerServiceAssignments() {
                 Countries (Required)
                 <select
                   multiple
+                  aria-label="Countries"
                   value={countries}
                   onChange={(e) => {
                     const next = Array.from(e.target.selectedOptions, (o) => o.value);
@@ -518,6 +599,7 @@ export function CustomerServiceAssignments() {
                 Regions / States (Optional)
                 <select
                   multiple
+                  aria-label="Regions / States"
                   value={regions}
                   onChange={(e) => setRegions(Array.from(e.target.selectedOptions, (o) => o.value))}
                   className="h-32 w-full rounded-md border bg-background p-1 text-xs font-normal"
@@ -579,6 +661,40 @@ export function CustomerServiceAssignments() {
               </div>
             </div>
 
+            {/* Explicit Coverage Explanation Banner */}
+            <div className="rounded-lg border bg-secondary/40 p-3 text-xs space-y-1">
+              <div className="flex items-center gap-1.5 font-bold text-foreground">
+                <MapPin className="size-3.5 text-primary" />
+                <span>Assigned Geographic Coverage Summary</span>
+              </div>
+              {countries.length === 0 ? (
+                <p className="text-muted-foreground">
+                  Select at least one country above to define this representative's operational territory.
+                </p>
+              ) : (
+                <div className="space-y-0.5 text-muted-foreground">
+                  <p>
+                    <strong className="text-foreground">Country Coverage:</strong>{' '}
+                    {countries.map(countryLabel).join(', ')}
+                  </p>
+                  <p>
+                    <strong className="text-foreground">Region / State Scope:</strong>{' '}
+                    {regions.length > 0
+                      ? regions.map(regionName).join(', ')
+                      : cities.length === 0
+                      ? `Full-Country Coverage — all states/regions and cities in ${countries.map(countryLabel).join(', ')}`
+                      : 'Restricted to selected cities below'}
+                  </p>
+                  {cities.length > 0 && (
+                    <p>
+                      <strong className="text-foreground">City Scope:</strong>{' '}
+                      {cities.map((c) => c.name).join(', ')}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div>
               <label className="text-xs font-semibold text-foreground block mb-1">Internal Founder Note</label>
               <Input
@@ -592,19 +708,23 @@ export function CustomerServiceAssignments() {
             <div className="flex items-center justify-between pt-2">
               <p className="text-[11px] text-muted-foreground">
                 {countries.length === 0
-                  ? 'Select at least one country coverage.'
+                  ? 'Select a user and at least one country to enable assignment.'
                   : regions.length === 0 && cities.length === 0
-                  ? `Jurisdiction: All regions of ${countries.join(', ')}.`
-                  : `Jurisdiction: ${[...regions.map(regionName), ...cities.map((c) => c.name)].join(', ')}.`}
+                  ? `Full-country coverage active for ${countries.join(', ')}.`
+                  : `Narrowed jurisdiction: ${[...regions.map(regionName), ...cities.map((c) => c.name)].join(', ')}.`}
               </p>
 
               <Button
                 size="sm"
                 disabled={!user || countries.length === 0 || assignMutation.isPending}
                 onClick={() => assignMutation.mutate()}
-                className="text-xs font-semibold"
+                className="text-xs font-bold"
               >
-                {assignMutation.isPending ? 'Saving Coverage…' : 'Save Representative Assignment'}
+                {assignMutation.isPending
+                  ? 'Saving Coverage…'
+                  : isExistingRep
+                  ? 'Save Representative Assignment'
+                  : 'Assign Representative'}
               </Button>
             </div>
           </section>
@@ -614,14 +734,21 @@ export function CustomerServiceAssignments() {
             <h2 className="border-b px-4 py-3 text-sm font-bold text-foreground">
               Active & Appointed Representatives
             </h2>
-            {repsList.error && <p role="alert" className="px-4 py-3 text-sm text-destructive">{parseDbError(repsList.error).message}</p>}
+            {repsList.error && (
+              <div role="alert" className="flex items-center justify-between px-4 py-3 text-xs text-destructive bg-destructive/10">
+                <span>{parseDbError(repsList.error).message}</span>
+                <Button size="sm" variant="outline" onClick={() => void repsList.refetch()} className="h-7 text-xs">
+                  Retry
+                </Button>
+              </div>
+            )}
 
             <ul className="divide-y">
               {(repsList.data ?? []).map((a) => (
                 <li key={a.agent_user_id} className="p-4 space-y-3 hover:bg-secondary/15 transition">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-sm text-foreground">{a.display_name || a.email}</span>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
@@ -630,12 +757,15 @@ export function CustomerServiceAssignments() {
                         >
                           {a.is_enabled ? 'Active' : 'Revoked'}
                         </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          Assigned: {a.created_at ? new Date(a.created_at).toLocaleDateString() : '—'}
+                        </span>
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">
-                        {a.email} · Coverage: {a.country_codes.join(', ')}
+                        {a.email} · Countries: <strong className="text-foreground">{a.country_codes.join(', ')}</strong> · Scope:{' '}
                         {[...a.region_names, ...a.city_names].length
-                          ? ` (${[...a.region_names, ...a.city_names].join(', ')})`
-                          : ' (Nationwide)'}
+                          ? [...a.region_names, ...a.city_names].join(', ')
+                          : 'Full-country coverage (All regions & cities)'}
                         {a.note ? ` · "${a.note}"` : ''}
                       </p>
                     </div>
@@ -756,6 +886,14 @@ function RepresentativeDossierModal({ agentId, onClose }: { agentId: string; onC
         </div>
 
         {dossierQuery.isLoading && <p className="text-xs text-muted-foreground py-6 text-center">Loading dossier…</p>}
+        {dossierQuery.error && (
+          <div role="alert" className="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+            <span>Failed to load dossier: {parseDbError(dossierQuery.error).message}</span>
+            <Button size="sm" variant="outline" onClick={() => void dossierQuery.refetch()} className="h-7 text-xs">
+              Retry
+            </Button>
+          </div>
+        )}
 
         {d && (
           <div className="space-y-4">
@@ -939,6 +1077,14 @@ function FounderBusinessOversight({ reps }: { reps: AssignmentRow[] }) {
       </div>
 
       {listQuery.isLoading && <p className="text-xs text-muted-foreground py-6 text-center">Loading businesses…</p>}
+      {listQuery.error && (
+        <div role="alert" className="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+          <span>Failed to load business directory: {parseDbError(listQuery.error).message}</span>
+          <Button size="sm" variant="outline" onClick={() => void listQuery.refetch()} className="h-7 text-xs">
+            Retry
+          </Button>
+        </div>
+      )}
 
       <ul className="divide-y rounded-2xl border bg-card shadow-xs">
         {items.map((b) => (
@@ -968,7 +1114,7 @@ function FounderBusinessOversight({ reps }: { reps: AssignmentRow[] }) {
                 <span className="text-muted-foreground block text-[11px]">
                   Assigned Agent: <span className="font-semibold text-foreground">{b.assigned_agent_name || 'Unassigned'}</span>
                 </span>
-                {b.dir === 'product' && (
+                {(b.directory === 'product' || b.directory === 'product_merchant') && (
                   <span className={`text-[11px] font-bold ${b.has_three_products ? 'text-emerald-600' : 'text-amber-600'}`}>
                     {b.qualifying_count}/3 Products
                   </span>
@@ -1073,6 +1219,15 @@ function FounderEscalationsCenter({ reps }: { reps: AssignmentRow[] }) {
           </select>
         </div>
       </div>
+
+      {listQuery.error && (
+        <div role="alert" className="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+          <span>Failed to load escalations: {parseDbError(listQuery.error).message}</span>
+          <Button size="sm" variant="outline" onClick={() => void listQuery.refetch()} className="h-7 text-xs">
+            Retry
+          </Button>
+        </div>
+      )}
 
       <ul className="divide-y rounded-2xl border bg-card shadow-xs">
         {items.map((esc) => (
@@ -1434,6 +1589,15 @@ function FounderCustomerIntelligence({ reps }: { reps: AssignmentRow[] }) {
           ))}
         </select>
       </div>
+
+      {feedbackQuery.error && (
+        <div role="alert" className="flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+          <span>Failed to load customer feedback: {parseDbError(feedbackQuery.error).message}</span>
+          <Button size="sm" variant="outline" onClick={() => void feedbackQuery.refetch()} className="h-7 text-xs">
+            Retry
+          </Button>
+        </div>
+      )}
 
       <ul className="divide-y rounded-2xl border bg-card shadow-xs">
         {items.map((fb) => (

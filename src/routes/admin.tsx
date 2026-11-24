@@ -41,6 +41,7 @@ const NAV_ICONS: Record<string, any> = {
   '/admin/service-architecture': Wrench,
   '/admin/seo': Search,
   '/admin/users': Users,
+  '/admin/customer-service': Headset,
   '/admin/payments': CreditCard,
   '/admin/plans': Layers,
   '/admin/bank-accounts': Landmark,

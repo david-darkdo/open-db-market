@@ -168,4 +168,14 @@ describe('workflow statuses and metadata', () => {
     expect(CS_ESCALATION_CATEGORIES.length).toBe(13);
     expect(CS_FEEDBACK_CATEGORIES.length).toBe(10);
   });
+
+  it('exposes /admin/customer-service directly in Command Center navigation', async () => {
+    const { ADMIN_NAV, ADMIN_NAV_SECTIONS } = await import('@/lib/admin');
+    expect(ADMIN_NAV.some((item) => item.to === '/admin/customer-service')).toBe(true);
+    expect(
+      ADMIN_NAV_SECTIONS.some((sec) =>
+        sec.items.some((item) => item.to === '/admin/customer-service' && item.label === 'Customer Service')
+      )
+    ).toBe(true);
+  });
 });

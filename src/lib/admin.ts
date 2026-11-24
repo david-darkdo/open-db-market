@@ -39,7 +39,10 @@ export const ADMIN_NAV_SECTIONS = [
   },
   {
     section: 'User & Seller Management',
-    items: [{ to: '/admin/users', label: 'Users & Sellers' }],
+    items: [
+      { to: '/admin/users', label: 'Users & Sellers' },
+      { to: '/admin/customer-service', label: 'Customer Service' },
+    ],
   },
   {
     section: 'Subscriptions & Revenue Operations',
@@ -79,6 +82,7 @@ export const ADMIN_NAV = [
   { to: '/admin/service-architecture', label: 'Service Architecture' },
   { to: '/admin/seo', label: 'Search & SEO Intelligence' },
   { to: '/admin/users', label: 'Users & Sellers' },
+  { to: '/admin/customer-service', label: 'Customer Service' },
   { to: '/admin/payments', label: 'Payment Submissions' },
   { to: '/admin/plans', label: 'Subscription Plans' },
   { to: '/admin/bank-accounts', label: 'Receiving Accounts' },

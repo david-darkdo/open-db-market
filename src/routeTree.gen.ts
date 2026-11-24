@@ -35,6 +35,7 @@ import { Route as AdminAnalyticsRouteImport } from './routes/admin.analytics'
 import { Route as AdminAuditRouteImport } from './routes/admin.audit'
 import { Route as AdminBankAccountsRouteImport } from './routes/admin.bank-accounts'
 import { Route as AdminCoinsRouteImport } from './routes/admin.coins'
+import { Route as AdminCustomerServiceRouteImport } from './routes/admin.customer-service'
 import { Route as AdminMarketersRouteImport } from './routes/admin.marketers'
 import { Route as AdminModerationRouteImport } from './routes/admin.moderation'
 import { Route as AdminPaymentsRouteImport } from './routes/admin.payments'
@@ -190,6 +191,11 @@ const AdminBankAccountsRoute = AdminBankAccountsRouteImport.update({
 const AdminCoinsRoute = AdminCoinsRouteImport.update({
   id: '/coins',
   path: '/coins',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCustomerServiceRoute = AdminCustomerServiceRouteImport.update({
+  id: '/customer-service',
+  path: '/customer-service',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminMarketersRoute = AdminMarketersRouteImport.update({
@@ -351,6 +357,7 @@ export interface FileRoutesByFullPath {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/customer-service': typeof AdminCustomerServiceRoute
   '/admin/marketers': typeof AdminMarketersRoute
   '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
@@ -403,6 +410,7 @@ export interface FileRoutesByTo {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/customer-service': typeof AdminCustomerServiceRoute
   '/admin/marketers': typeof AdminMarketersRoute
   '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
@@ -458,6 +466,7 @@ export interface FileRoutesById {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/customer-service': typeof AdminCustomerServiceRoute
   '/admin/marketers': typeof AdminMarketersRoute
   '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
@@ -513,6 +522,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/customer-service'
     | '/admin/marketers'
     | '/admin/moderation'
     | '/admin/payments'
@@ -565,6 +575,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/customer-service'
     | '/admin/marketers'
     | '/admin/moderation'
     | '/admin/payments'
@@ -619,6 +630,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/customer-service'
     | '/admin/marketers'
     | '/admin/moderation'
     | '/admin/payments'
@@ -865,6 +877,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminCoinsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/customer-service': {
+      id: '/admin/customer-service'
+      path: '/customer-service'
+      fullPath: '/admin/customer-service'
+      preLoaderRoute: typeof AdminCustomerServiceRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/marketers': {
       id: '/admin/marketers'
       path: '/marketers'
@@ -1068,6 +1087,7 @@ interface AdminRouteChildren {
   AdminAuditRoute: typeof AdminAuditRoute
   AdminBankAccountsRoute: typeof AdminBankAccountsRoute
   AdminCoinsRoute: typeof AdminCoinsRoute
+  AdminCustomerServiceRoute: typeof AdminCustomerServiceRoute
   AdminMarketersRoute: typeof AdminMarketersRoute
   AdminModerationRoute: typeof AdminModerationRoute
   AdminPaymentsRoute: typeof AdminPaymentsRoute
@@ -1090,6 +1110,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminAuditRoute: AdminAuditRoute,
   AdminBankAccountsRoute: AdminBankAccountsRoute,
   AdminCoinsRoute: AdminCoinsRoute,
+  AdminCustomerServiceRoute: AdminCustomerServiceRoute,
   AdminMarketersRoute: AdminMarketersRoute,
   AdminModerationRoute: AdminModerationRoute,
   AdminPaymentsRoute: AdminPaymentsRoute,
