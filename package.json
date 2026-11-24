@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
+    "build:cloudflare": "vite build --config vite.cloudflare.config.ts",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
+    "preview:cloudflare": "vite preview --config vite.cloudflare.config.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",

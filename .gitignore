@@ -17,6 +17,8 @@ dist-ssr
 *.local
 .env
 .env.*
+ENV.env
+*.env
 !.env.example
 
 # Protected local workspace directories & Vercel metadata
