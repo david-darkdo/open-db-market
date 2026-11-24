@@ -226,8 +226,14 @@ export interface CsInspectionItem {
 export interface CsScope { country_codes: string[]; region_ids: string[]; city_ids: string[] }
 export function accountInScope(scope: CsScope, country: string | null, regionId: string | null, cityId: string | null): boolean {
   if (!country || !scope.country_codes.includes(country)) return false;
-  if (scope.region_ids.length === 0 && scope.city_ids.length === 0) return true;
-  return (!!regionId && scope.region_ids.includes(regionId)) || (!!cityId && scope.city_ids.includes(cityId));
+  // Match the database's hierarchical rule: a selected city narrows selected
+  // regions; region-only covers the full region; country-only covers all areas.
+  if (scope.city_ids.length > 0) {
+    if (!cityId || !scope.city_ids.includes(cityId)) return false;
+    return scope.region_ids.length === 0 || (!!regionId && scope.region_ids.includes(regionId));
+  }
+  if (scope.region_ids.length > 0) return !!regionId && scope.region_ids.includes(regionId);
+  return true;
 }
 
 /** Digits-only international number for wa.me, or null when unusable. */

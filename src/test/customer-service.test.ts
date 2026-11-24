@@ -4,6 +4,7 @@ import { accountInScope, normalizePhone, whatsappChatUrl, telUrl, inspectionChec
 const ng = { country_codes: ['NG'], region_ids: [], city_ids: [] };
 const lagos = { country_codes: ['NG'], region_ids: ['r-lagos'], city_ids: [] };
 const abujaCity = { country_codes: ['NG'], region_ids: [], city_ids: ['c-abuja'] };
+const lagosSelectedCities = { country_codes: ['NG'], region_ids: ['r-lagos'], city_ids: ['c-ikeja'] };
 
 describe('customer service scope', () => {
   it('country-wide assignment covers every region in that country', () => {
@@ -22,6 +23,11 @@ describe('customer service scope', () => {
   it('city assignment only covers that city', () => {
     expect(accountInScope(abujaCity, 'NG', 'r-fct', 'c-abuja')).toBe(true);
     expect(accountInScope(abujaCity, 'NG', 'r-fct', 'c-gwagwalada')).toBe(false);
+  });
+  it('selected cities narrow selected regions instead of expanding coverage by union', () => {
+    expect(accountInScope(lagosSelectedCities, 'NG', 'r-lagos', 'c-ikeja')).toBe(true);
+    expect(accountInScope(lagosSelectedCities, 'NG', 'r-lagos', 'c-lekki')).toBe(false);
+    expect(accountInScope(lagosSelectedCities, 'NG', 'r-ogun', 'c-ikeja')).toBe(false);
   });
 });
 
