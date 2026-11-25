@@ -99,4 +99,28 @@ describe('file selection and recovery', () => {
     expect(report).toHaveBeenCalledWith(files[1], { state: 'error', message: 'Retry this photo.' });
     expect(report).toHaveBeenCalledWith(files[2], { state: 'uploaded' });
   });
+
+  it('renders mobile tap-to-select without drag-and-drop instructions on coarse pointer / touch devices', () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(pointer: coarse)' || query === '(hover: none)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      setup({ title: 'Drop a profile photo here', mobileTitle: 'Tap to select profile photo' });
+      expect(screen.getByText('Tap to select profile photo')).toBeInTheDocument();
+      expect(screen.queryByText('Drop a profile photo here')).not.toBeInTheDocument();
+      const click = vi.spyOn(screen.getByLabelText('Drop a profile photo here'), 'click');
+      fireEvent.click(screen.getByRole('button', { name: /Browse files for Drop a profile photo here/i }));
+      expect(click).toHaveBeenCalledOnce();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

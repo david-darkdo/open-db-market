@@ -7,12 +7,15 @@ import { LocationSelector, type LocationValue } from '@/components/LocationSelec
 import { InternationalPhoneInput } from '@/components/InternationalPhoneInput';
 import { ImageEditor } from '@/components/ImageEditor';
 import { supabase } from '@/integrations/supabase/client';
-import { normalizeInternationalPhone } from '@/lib/format';
+import { normalizeInternationalPhone, publicMediaUrl } from '@/lib/format';
 import { uploadMedia, validateImage, IMAGE_ACCEPT, MAX_IMAGE_BYTES } from '@/lib/seller';
 import { parseDbError } from '@/lib/db-errors';
 import { FileDropzone } from '@/components/FileDropzone';
 
-const SPECS = { avatar: { label: 'Profile photo', aspect: 1, round: true, out: 800 }, cover: { label: 'Cover photo', aspect: 3, round: false, out: 1800 } } as const;
+const SPECS = {
+  avatar: { label: 'Profile photo', aspect: 1, round: true, out: 800 },
+  cover: { label: 'Cover photo', aspect: 3, round: false, out: 1800 },
+} as const;
 
 export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: string; slug: string; onDone: () => void }) {
   const qc = useQueryClient();
@@ -22,16 +25,20 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
   const [location, setLocation] = useState<LocationValue | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ role: 'avatar' | 'cover'; file: File } | null>(null);
-  const [dragRole, setDragRole] = useState<'avatar' | 'cover' | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const { data, isLoading } = useQuery({ queryKey: ['owner-profile', sellerId], queryFn: async () => {
-    const [store, seller] = await Promise.all([(supabase as any).from('storefronts').select('display_name,bio,country_code,region_id,city_id,address_line,city:cities(region_id)').eq('seller_id', sellerId).single(), (supabase as any).from('sellers').select('whatsapp_e164,niche:niches(name)').eq('id', sellerId).single()]);
+    const [store, seller] = await Promise.all([
+      (supabase as any).from('storefronts').select('display_name,bio,country_code,region_id,city_id,address_line,city:cities(region_id),avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path)').eq('seller_id', sellerId).single(),
+      (supabase as any).from('sellers').select('whatsapp_e164,niche:niches(name)').eq('id', sellerId).single(),
+    ]);
     if (store.error) throw store.error; if (seller.error) throw seller.error;
     return { store: store.data, seller: seller.data };
   } });
   if (isLoading) return <p className="py-5 text-muted-foreground">Loading profile…</p>;
   if (!data) return <p role="alert">Your profile could not load.</p>;
   const loc = location ?? { country: data.store.country_code, city: data.store.city_id ?? '', region: data.store.region_id ?? data.store.city?.region_id ?? '' };
+  const currentAvatarUrl = publicMediaUrl(data.store.avatar?.storage_path, 'thumb');
+  const currentCoverUrl = publicMediaUrl(data.store.cover?.storage_path, 'card');
   const savePhoto = async (role: 'avatar' | 'cover', file: File) => {
     if (photoLock.current) return;
     photoLock.current = true;
@@ -55,13 +62,46 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
       await Promise.all([qc.invalidateQueries({ queryKey: ['showroom', slug] }), qc.invalidateQueries({ queryKey: ['my-seller'] }), qc.invalidateQueries({ queryKey: ['owner-profile'] })]); onDone();
     } catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); }
   }}>
-    <h2 className="font-bold">Edit showroom profile</h2>
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="font-bold">Edit showroom profile</h2>
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onDone}>Close</Button>
+    </div>
     <div className="grid gap-3 sm:grid-cols-2">
-      {(['avatar', 'cover'] as const).map(role => <FileDropzone key={role} title={`Drop a ${SPECS[role].label.toLowerCase()} here`} guidance={`JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, JXL · up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB · one photo`} accept={IMAGE_ACCEPT} disabled={busy || editing !== null} validate={validateImage} onFiles={(files, report) => {
-        const file = files[0]; if (!file || editingLock.current) return;
-        editingLock.current = true;
-        setError(''); report(file, { state: 'selected' }); setEditing({ role, file });
-      }} />)}
+      {(['avatar', 'cover'] as const).map(role => {
+        const currentUrl = role === 'avatar' ? currentAvatarUrl : currentCoverUrl;
+        return (
+          <div key={role} className="space-y-2">
+            <div className="flex items-center gap-2.5 rounded-lg border bg-card/60 px-3 py-2">
+              {role === 'avatar' ? (
+                <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full border bg-secondary text-xs font-bold text-primary">
+                  {currentUrl ? <img src={currentUrl} alt="Current profile photo" className="h-full w-full object-cover" /> : (data.store.display_name ?? '').slice(0, 2).toUpperCase()}
+                </span>
+              ) : (
+                <span className="grid h-10 w-16 shrink-0 place-items-center overflow-hidden rounded border bg-secondary text-[10px] font-semibold text-muted-foreground">
+                  {currentUrl ? <img src={currentUrl} alt="Current cover photo" className="h-full w-full object-cover" /> : 'No cover'}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-foreground">{SPECS[role].label}</p>
+                <p className="text-[11px] text-muted-foreground">{currentUrl ? 'Current image active' : 'No image uploaded yet'}</p>
+              </div>
+            </div>
+            <FileDropzone
+              title={`Drop a ${SPECS[role].label.toLowerCase()} here`}
+              mobileTitle={`Tap to select ${SPECS[role].label.toLowerCase()}`}
+              guidance={`JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, JXL · up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB · one photo`}
+              accept={IMAGE_ACCEPT}
+              disabled={busy || editing !== null}
+              validate={validateImage}
+              onFiles={(files, report) => {
+                const file = files[0]; if (!file || editingLock.current) return;
+                editingLock.current = true;
+                setError(''); report(file, { state: 'selected' }); setEditing({ role, file });
+              }}
+            />
+          </div>
+        );
+      })}
     </div>
     {editing && <ImageEditor file={editing.file} aspect={SPECS[editing.role].aspect} round={SPECS[editing.role].round} outWidth={SPECS[editing.role].out} busy={busy} feedback={<>
       {progress !== null && <progress aria-label="Photo upload progress" value={progress} max={100} className="w-full accent-primary" />}

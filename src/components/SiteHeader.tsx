@@ -1,11 +1,12 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Briefcase, Check, Coins, Copy, CreditCard, Gift, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useIsAdmin } from '@/lib/admin';
 import { supabase } from '@/integrations/supabase/client';
-import { useMySeller } from '@/lib/seller';
+import { PRODUCT_MEDIA_ACCEPT, useMySeller } from '@/lib/seller';
+import { setPendingProductMediaFiles } from '@/lib/pending-product-media';
 import { useMyMarketerAccess } from '@/lib/marketers';
 import { useMyCustomerServiceAccess } from '@/lib/customer-service';
 import { useSubscriptionState } from '@/lib/use-subscription-state';
@@ -215,19 +216,47 @@ export function SiteHeader() {
 
 export function BottomNav() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { data: cartCount } = useCartCount(user?.id);
   const { data: seller } = useMySeller(user?.id);
+  const createInputRef = useRef<HTMLInputElement>(null);
   if (pathname.startsWith('/conversation/')) return null;
   const item = 'flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-semibold text-ink-muted [&.active]:text-primary';
+
+  const handleCreateClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (user && seller?.mode === 'product') {
+      e.preventDefault();
+      // Immediately trigger the native device media picker on tap as Step 1, and route into the Step 1 wizard
+      createInputRef.current?.click();
+      void navigate({ to: '/sell', search: { new: true } });
+    }
+  };
+
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-ink-border bg-ink pb-[env(safe-area-inset-bottom)]">
       <Link to="/" search={{ category: '' }} className={item} activeOptions={{ exact: true }}><Home className="size-5" />Feed</Link>
       <Link to="/search" search={{ q: '', category: '', niche: '', city: '', scope: 'all' }} className={item}><Search className="size-5" />Search</Link>
-      <Link to="/create" aria-label="Create" className="flex flex-1 flex-col items-center">
+      <Link to="/create" aria-label="Create" onClick={handleCreateClick} className="flex flex-1 flex-col items-center">
         <span className="-mt-5 grid size-12 place-items-center rounded-full bg-primary text-primary-foreground shadow-glow"><Plus className="size-6" /></span>
         <span className="py-1 text-[10px] font-semibold text-ink-muted">Create</span>
       </Link>
+      <input
+        ref={createInputRef}
+        type="file"
+        multiple
+        accept={PRODUCT_MEDIA_ACCEPT}
+        aria-label="Select product photos and videos"
+        className="hidden"
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = '';
+          if (files.length > 0) {
+            setPendingProductMediaFiles(files);
+          }
+          void navigate({ to: '/sell', search: { new: true } });
+        }}
+      />
       <Link to="/cart" className={item} aria-label={cartCount ? `Cart, ${cartCount} items` : 'Cart'}>
         <span className="relative"><ShoppingCart className="size-5" />{!!cartCount && <span className="absolute -right-2 -top-1.5 grid min size-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 text-[9px] font-bold text-primary-foreground">{cartCount}</span>}</span>Cart
       </Link>

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { validateImage, MAX_IMAGE_BYTES, ROLE_LIMITS, IMAGE_ACCEPT, SERVICE_MEDIA_ACCEPT } from '@/lib/seller';
 import { normalizeNgPhone, whatsappLink } from '@/lib/format';
+import { PRODUCT_CREATION_STEPS, SINGLE_PRODUCT_MEDIA_INSTRUCTION } from '@/components/ListingWizard';
+import { consumePendingProductMediaFiles, peekPendingProductMediaFiles, setPendingProductMediaFiles } from '@/lib/pending-product-media';
 
 describe('product seller rules', () => {
   it('rejects video product uploads with friendly format error', () => {
@@ -118,5 +120,32 @@ describe('product seller rules', () => {
 
   it('contacts the supplied seller rather than a central number', () => {
     expect(whatsappLink('+2348012345678', 'Seller', [])).toMatch(/^https:\/\/wa.me\/2348012345678\?/);
+  });
+
+  it('enforces the 9-step media-first product creation sequence and single-product media instruction', () => {
+    expect(PRODUCT_CREATION_STEPS).toEqual([
+      'Select Media',
+      'Select Category',
+      'Select Subcategory',
+      'Select Product Family',
+      'Enter Product Specifications',
+      'Enter Product Details and Description',
+      'Enter Location and Other Required Information',
+      'Review Product',
+      'Publish',
+    ]);
+    expect(SINGLE_PRODUCT_MEDIA_INSTRUCTION).toBe(
+      'Upload one product type at a time. You can add multiple photos and videos of that same product.'
+    );
+  });
+
+  it('stages and consumes pending product media files selected from the Create (+) native picker', () => {
+    const f1 = new File(['a'], 'p1.jpg', { type: 'image/jpeg' });
+    const f2 = new File(['b'], 'p2.jpg', { type: 'image/jpeg' });
+    setPendingProductMediaFiles([f1, f2]);
+    expect(peekPendingProductMediaFiles()).toHaveLength(2);
+    const consumed = consumePendingProductMediaFiles();
+    expect(consumed).toEqual([f1, f2]);
+    expect(peekPendingProductMediaFiles()).toHaveLength(0);
   });
 });

@@ -2,7 +2,7 @@ import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { BadgeCheck, Calendar, CreditCard, MapPin, MessageCircle, Pencil, Plus, Store } from 'lucide-react';
+import { BadgeCheck, Calendar, MapPin, MessageCircle } from 'lucide-react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildShowroomJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
@@ -13,8 +13,30 @@ import { ShowroomProfileEditor } from '@/components/ShowroomProfileEditor';
 import { OwnerProductMenu, type OwnerProductMetrics } from '@/components/OwnerProductMenu';
 import { ShowroomVisitorsControl, useSellerAnalytics } from '@/components/ShowroomVisitorsControl';
 import { useAuth } from '@/lib/auth';
+import { useIsAdmin } from '@/lib/admin';
 import { useMySeller } from '@/lib/seller';
 import { businessTenureLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
+
+function CameraPencilIcon({ className = 'size-4' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      {/* Camera body & lens */}
+      <path d="M13.5 21H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2l1.6-2.4A1.5 1.5 0 0 1 9.85 4h3.3a1.5 1.5 0 0 1 1.25.67L15.3 6" />
+      <circle cx="10.5" cy="13.5" r="3" />
+      {/* Combined pencil badge */}
+      <path d="M18.3 13.7a1.5 1.5 0 0 1 2.12 2.12l-3.92 3.93-2.5.45.45-2.5 3.85-4Z" />
+    </svg>
+  );
+}
 
 const showroomQuery = (slug: string) => queryOptions({
   queryKey: ['showroom', slug],
@@ -96,7 +118,9 @@ function Showroom() {
   const { data } = useSuspenseQuery(showroomQuery(slug));
   const { user, loading: authLoading } = useAuth();
   const { data: mySeller, isLoading: sellerLoading } = useMySeller(user?.id);
+  const { data: isAdmin } = useIsAdmin(user?.id);
   const isOwner = !!mySeller && mySeller.id === data.seller.id;
+  const canEditProfile = isOwner || Boolean(isAdmin);
   const [editing, setEditing] = useState(false);
   const store = data.store;
   const seller = data.seller;
@@ -136,9 +160,23 @@ function Showroom() {
       {/* Overlapping avatar + identity */}
       <div className="px-4">
         <div className="relative z-10 -mt-12 mb-3 flex items-end justify-center">
-          <span className="grid size-24 shrink-0 place-items-center overflow-hidden rounded-full border-4 border-background bg-secondary font-display text-2xl font-extrabold text-primary md:size-28">
-            {avatar ? <img src={avatar} alt={`${store.display_name} profile photo`} className="h-full w-full object-cover" /> : store.display_name.slice(0, 2).toUpperCase()}
-          </span>
+          <div className="relative inline-flex">
+            <span className="grid size-24 shrink-0 place-items-center overflow-hidden rounded-full border-4 border-background bg-secondary font-display text-2xl font-extrabold text-primary md:size-28">
+              {avatar ? <img src={avatar} alt={`${store.display_name} profile photo`} className="h-full w-full object-cover" /> : store.display_name.slice(0, 2).toUpperCase()}
+            </span>
+            {canEditProfile && (
+              <button
+                type="button"
+                aria-label="Edit profile and profile picture"
+                aria-expanded={editing}
+                title="Edit profile"
+                onClick={() => setEditing(e => !e)}
+                className="absolute bottom-0 right-0 z-20 grid size-9 place-items-center rounded-full border-2 border-background bg-primary text-primary-foreground shadow-md transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <CameraPencilIcon className="size-4" />
+              </button>
+            )}
+          </div>
         </div>
         <h1 className="flex items-center gap-2 font-display text-2xl font-extrabold">
           {store.display_name}
@@ -164,27 +202,6 @@ function Showroom() {
             <Link to="/search" rel="nofollow" search={{ q: '', category: '', niche: niche.slug, city: '', scope: 'all' }} className="font-semibold text-primary hover:underline">{niche.name}</Link>
           )}
         </div>
-        {data.facets && data.facets.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">Categories:</span>
-            {Array.from(
-              new Map(
-                data.facets
-                  .filter((f: any) => f.category_slug && f.category_name)
-                  .map((f: any) => [f.category_slug, f])
-              ).values()
-            ).map((f: any) => (
-              <Link
-                key={f.category_slug}
-                to="/c/$category"
-                params={{ category: f.category_slug }}
-                className="rounded-md border bg-card px-2 py-0.5 font-medium text-muted-foreground transition hover:border-primary hover:text-foreground"
-              >
-                {f.category_name}
-              </Link>
-            ))}
-          </div>
-        )}
 
         {/* Factual Buyer Trust & Business Credibility Signals */}
         <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
@@ -209,29 +226,19 @@ function Showroom() {
             {isOwner && <Button asChild size="sm" className="mt-3"><Link to="/subscription">Reactivate subscription</Link></Button>}
           </section>
         )}
-        {/* Actions: owner vs visitor */}
-        <div className="mt-4 flex flex-wrap gap-2">
-          {isOwner ? (
-            <>
-              <Button onClick={() => setEditing(e => !e)}><Pencil className="size-4" />{editing ? 'Close editor' : 'Edit Profile'}</Button>
-              {seller.mode === 'product' ? (
-                <Button asChild variant="outline"><Link to={subscriptionActive ? '/create' : '/subscription'}><Plus className="size-4" />{subscriptionActive ? 'Add Product' : 'Choose a Plan'}</Link></Button>
-              ) : (
-                <Button asChild variant="outline"><Link to={subscriptionActive ? '/sell' : '/subscription'} search={subscriptionActive ? { new: true } : undefined}><Plus className="size-4" />{subscriptionActive ? 'Add Service' : 'Choose a Plan'}</Link></Button>
-              )}
-              <Button asChild variant="outline"><Link to="/sell"><Store className="size-4" />Seller Centre</Link></Button>
-              <Button asChild variant="outline"><Link to="/subscription"><CreditCard className="size-4" />Subscription</Link></Button>
-            </>
-          ) : (
+
+        {/* Visitor inquiry action only (large owner buttons removed; owner uses floating edit icon on avatar) */}
+        {!isOwner && (
+          <div className="mt-4 flex flex-wrap gap-2">
             <Button asChild variant="whatsapp">
               <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={() => { trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile' }); }}>
                 <MessageCircle className="size-4" />Message on WhatsApp
               </a>
             </Button>
-          )}
-        </div>
+          </div>
+        )}
 
-        {isOwner && editing && <ShowroomProfileEditor sellerId={seller.id} slug={slug} onDone={() => setEditing(false)} />}
+        {canEditProfile && editing && <ShowroomProfileEditor sellerId={seller.id} slug={slug} onDone={() => setEditing(false)} />}
 
         {/* Owner-only Showroom Visitors Control (replaces retired public follower button) */}
         <ShowroomVisitorsControl sellerId={seller.id} isOwner={isOwner} />

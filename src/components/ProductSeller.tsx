@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import type { MySeller } from '@/lib/seller';
+import { peekPendingProductMediaFiles, subscribePendingProductMediaFiles } from '@/lib/pending-product-media';
 import { ListingWizard } from '@/components/ListingWizard';
 import type { Database } from '@/integrations/supabase/types';
 
@@ -46,8 +47,25 @@ export function ProductStudio({
 }) {
   const qc = useQueryClient();
   const [selected, setSelected] = useState<Listing | null>(null);
-  const [creating, setCreating] = useState(initialNew);
+  const [creating, setCreating] = useState(() => initialNew || peekPendingProductMediaFiles().length > 0);
   const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    if (initialNew) {
+      setCreating(true);
+      setDismissed(false);
+    }
+  }, [initialNew]);
+
+  useEffect(() => {
+    return subscribePendingProductMediaFiles(() => {
+      if (peekPendingProductMediaFiles().length > 0) {
+        setSelected(null);
+        setCreating(true);
+        setDismissed(false);
+      }
+    });
+  }, []);
 
   const { data: listings = [] } = useQuery({
     queryKey: ['seller-listings', seller.id],
