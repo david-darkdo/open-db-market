@@ -80,6 +80,8 @@ describe('inspection checklist', () => {
     acquisition_code: null,
     active_plan_id: null,
     active_plan_name: null,
+    niche_name: null,
+    display_plan_name: null,
     is_paid_active: false,
     last_inspection_outcome: null,
     last_inspection_at: null,
