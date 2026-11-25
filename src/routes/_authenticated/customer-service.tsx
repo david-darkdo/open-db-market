@@ -577,10 +577,16 @@ function BusinessQueueCard({
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-bold text-sm text-foreground truncate">{name}</span>
 
-            {/* Workflow status badge */}
+            {/* Primary workflow state */}
             <span className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase bg-secondary text-foreground border">
               {statusMeta.label}
             </span>
+            {/* Contact activity remains distinct from the primary workflow state. */}
+            {row.last_contact_at && (
+              <span className="rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                {row.last_outcome === 'no_answer' || row.last_outcome === 'wrong_number' || row.last_outcome === 'attempted' ? 'CONTACT ATTEMPTED' : 'CONTACTED'}
+              </span>
+            )}
 
             {/* Verified subscription tier and actual plan */}
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold border flex items-center gap-1 ${row.is_paid_active ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' : 'bg-secondary text-muted-foreground border-border'}`}>
@@ -641,7 +647,7 @@ function BusinessQueueCard({
         )}
         {row.next_follow_up_at && (
           <span className="text-purple-600 dark:text-purple-400 font-semibold flex items-center gap-1">
-            <Calendar className="size-3" /> Follow-up: {new Date(row.next_follow_up_at).toLocaleDateString()}
+            <Calendar className="size-3" /> FOLLOW-UP SCHEDULED · {new Date(row.next_follow_up_at).toLocaleDateString()}
           </span>
         )}
         {row.last_inspection_outcome && (
