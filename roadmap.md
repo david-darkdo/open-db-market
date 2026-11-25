@@ -1,6 +1,7 @@
 # Open Markets — Roadmap
 
 ## Done
+- Customer Service workspace: admin assigns agents with country/region/city coverage; agents get a scoped directory (service providers, product merchants, customers), profile checks, WhatsApp/call templates and contact logs; scope enforced in database functions.
 - Search discovery foundation: central SEO head builder (fixed production canonical origin, og/twitter, robots, JSON-LD slot), wired to home/product/showroom/service; homepage redirect removed; robots updated. Open for later: DB sitemaps, structured data content, breadcrumbs, category pages, IndexNow, GSC/Bing, Command Centre.
 - Focused subscription display: shared account-scoped activation state, centred configured drawer icon and disabled active plan cards; 20 focused tests passed, signed-out drawer checked. Live activated-account checks unavailable; existing schema/type errors block clean certification.
 - Backend foundation: schema, RLS, guards, search RPC, quotas, cart, Cloudinary adapter (migrations 0000–0006 applied)
@@ -19,6 +20,7 @@
 - Spec 2: email code verification screen, 4-step seller onboarding (identity/mode/niche/profile), image editor (crop/zoom/rotate/flip) for avatar/cover, guided 6-step product upload with inline errors, photo reorder/primary, structured locations with device-location nearest city (NG/CN/GH/KE/US/GB reference cities), showroom category/subcategory filters with incremental loading, seller identity on cards, fixed All Products/All Services belts, search Load more
 
 ## Open
+- Customer Service operations: production rollout — apply the customer service migration to the production database as step 0060, then deploy the Worker (not possible from this workspace).
 - Drag-and-drop uploads: reusable accessible target for product, service and showroom media; preserve helpers, editing and safeguards; test failure recovery and interactions.
 - Verification code inside the email requires a custom email domain (auth email template must include the code)
 - Service listing studio (service providers can onboard but not yet create services)

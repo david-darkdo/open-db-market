@@ -35,3 +35,5 @@
 - The homepage strips default search params (stripSearchParams) so `/` is served directly; filtered feed and search views are noindex,follow until dedicated category pages exist.
 - Code for manual payments, plan target_mode and bank accounts targets migrations 0017–0031, which are not applied to this workspace database; those calls are cast to any until the generated types match the production schema. Re-tighten them once types are regenerated from production.
 - Route search params use zod schemas (Standard Schema) with defaults plus stripSearchParams, so links may omit filters and default values never appear in URLs.
+
+- Customer Service scope is enforced only in SECURITY DEFINER RPCs (customer_service_directory, customer_service_log_contact, customer_service_contact_history) via _cs_in_scope; agents get no direct read on other accounts, and src/lib/customer-service.ts accountInScope must mirror the SQL rule.

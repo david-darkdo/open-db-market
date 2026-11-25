@@ -7,6 +7,7 @@ import { useIsAdmin } from '@/lib/admin';
 import { supabase } from '@/integrations/supabase/client';
 import { useMySeller } from '@/lib/seller';
 import { useMyMarketerAccess } from '@/lib/marketers';
+import { useMyCustomerServiceAccess } from '@/lib/customer-service';
 import { useSubscriptionState } from '@/lib/use-subscription-state';
 import { PlanIcon } from '@/components/PlanIcon';
 import { Button } from '@/components/ui/button';
@@ -44,6 +45,7 @@ export function SiteHeader() {
   const { data: isAdmin } = useIsAdmin(user?.id);
   const { data: seller } = useMySeller(user?.id);
   const { data: marketerAccess } = useMyMarketerAccess(!!user?.id);
+  const { data: csAccess } = useMyCustomerServiceAccess(!!user?.id);
   const { activePlan } = useSubscriptionState(user?.id, seller?.id);
   const { data: walletSummary } = useQuery({
     queryKey: ['user-wallet-summary', user?.id],
@@ -166,6 +168,12 @@ export function SiteHeader() {
                 <span className="ml-auto rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
                   {marketerAccess.status || 'Active'}
                 </span>
+              </Link>
+            )}
+
+            {csAccess?.is_agent && (
+              <Link to="/customer-service" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+                <HeadphonesIcon className="size-5 text-primary" />Customer Service Workspace
               </Link>
             )}
 

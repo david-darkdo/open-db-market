@@ -27,6 +27,7 @@ import { formatMoney } from '@/lib/format';
 import { pageHead } from '@/lib/seo';
 import { AdminAccountDetailDrawer } from '@/components/admin/AdminAccountDetailDrawer';
 import { AdminDiscoveryOversight } from '@/components/admin/AdminDiscoveryOversight';
+import { CustomerServiceAssignments } from '@/components/admin/CustomerServiceAssignments';
 import type { AdminAccountV2Item } from '@/lib/admin.functions';
 
 export const Route = createFileRoute('/admin/users')({
@@ -43,7 +44,7 @@ interface PlanOption {
 }
 
 type RoleFilter = 'all' | 'product' | 'service' | 'marketer' | 'buyer' | 'admin';
-type AdminViewTab = 'accounts' | 'discovery_oversight';
+type AdminViewTab = 'accounts' | 'discovery_oversight' | 'customer_service';
 
 function UsersPage() {
   const qc = useQueryClient();
@@ -97,7 +98,7 @@ function UsersPage() {
       />
 
       {/* Primary Top View Mode Switcher */}
-      <div className="flex items-center gap-2 border-b pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b pb-3">
         <button
           type="button"
           onClick={() => setViewTab('accounts')}
@@ -123,9 +124,24 @@ function UsersPage() {
           <Layers className="size-4" />
           <span>Operational Discovery Oversight</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setViewTab('customer_service')}
+          className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+            viewTab === 'customer_service'
+              ? 'bg-primary text-primary-foreground shadow-xs'
+              : 'bg-secondary/60 text-muted-foreground hover:bg-secondary hover:text-foreground'
+          }`}
+        >
+          <HeadphonesIcon className="size-4" />
+          <span>Customer Service</span>
+        </button>
       </div>
 
-      {viewTab === 'discovery_oversight' ? (
+      {viewTab === 'customer_service' ? (
+        <CustomerServiceAssignments />
+      ) : viewTab === 'discovery_oversight' ? (
         <AdminDiscoveryOversight />
       ) : (
         <div className="space-y-4">

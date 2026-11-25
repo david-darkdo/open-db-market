@@ -29,11 +29,13 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SubscriptionRouteImport } from './routes/subscription'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as WalletRouteImport } from './routes/wallet'
+import { Route as AuthenticatedCustomerServiceRouteImport } from './routes/_authenticated/customer-service'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAnalyticsRouteImport } from './routes/admin.analytics'
 import { Route as AdminAuditRouteImport } from './routes/admin.audit'
 import { Route as AdminBankAccountsRouteImport } from './routes/admin.bank-accounts'
 import { Route as AdminCoinsRouteImport } from './routes/admin.coins'
+import { Route as AdminCustomerServiceRouteImport } from './routes/admin.customer-service'
 import { Route as AdminMarketersRouteImport } from './routes/admin.marketers'
 import { Route as AdminModerationRouteImport } from './routes/admin.moderation'
 import { Route as AdminPaymentsRouteImport } from './routes/admin.payments'
@@ -160,6 +162,12 @@ const WalletRoute = WalletRouteImport.update({
   path: '/wallet',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedCustomerServiceRoute =
+  AuthenticatedCustomerServiceRouteImport.update({
+    id: '/customer-service',
+    path: '/customer-service',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -183,6 +191,11 @@ const AdminBankAccountsRoute = AdminBankAccountsRouteImport.update({
 const AdminCoinsRoute = AdminCoinsRouteImport.update({
   id: '/coins',
   path: '/coins',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCustomerServiceRoute = AdminCustomerServiceRouteImport.update({
+  id: '/customer-service',
+  path: '/customer-service',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminMarketersRoute = AdminMarketersRouteImport.update({
@@ -339,10 +352,12 @@ export interface FileRoutesByFullPath {
   '/subscription': typeof SubscriptionRoute
   '/support': typeof SupportRoute
   '/wallet': typeof WalletRoute
+  '/customer-service': typeof AuthenticatedCustomerServiceRoute
   '/admin/analytics': typeof AdminAnalyticsRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/customer-service': typeof AdminCustomerServiceRoute
   '/admin/marketers': typeof AdminMarketersRoute
   '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
@@ -390,10 +405,12 @@ export interface FileRoutesByTo {
   '/subscription': typeof SubscriptionRoute
   '/support': typeof SupportRoute
   '/wallet': typeof WalletRoute
+  '/customer-service': typeof AuthenticatedCustomerServiceRoute
   '/admin/analytics': typeof AdminAnalyticsRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/customer-service': typeof AdminCustomerServiceRoute
   '/admin/marketers': typeof AdminMarketersRoute
   '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
@@ -444,10 +461,12 @@ export interface FileRoutesById {
   '/subscription': typeof SubscriptionRoute
   '/support': typeof SupportRoute
   '/wallet': typeof WalletRoute
+  '/_authenticated/customer-service': typeof AuthenticatedCustomerServiceRoute
   '/admin/analytics': typeof AdminAnalyticsRoute
   '/admin/audit': typeof AdminAuditRoute
   '/admin/bank-accounts': typeof AdminBankAccountsRoute
   '/admin/coins': typeof AdminCoinsRoute
+  '/admin/customer-service': typeof AdminCustomerServiceRoute
   '/admin/marketers': typeof AdminMarketersRoute
   '/admin/moderation': typeof AdminModerationRoute
   '/admin/payments': typeof AdminPaymentsRoute
@@ -498,10 +517,12 @@ export interface FileRouteTypes {
     | '/subscription'
     | '/support'
     | '/wallet'
+    | '/customer-service'
     | '/admin/analytics'
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/customer-service'
     | '/admin/marketers'
     | '/admin/moderation'
     | '/admin/payments'
@@ -549,10 +570,12 @@ export interface FileRouteTypes {
     | '/subscription'
     | '/support'
     | '/wallet'
+    | '/customer-service'
     | '/admin/analytics'
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/customer-service'
     | '/admin/marketers'
     | '/admin/moderation'
     | '/admin/payments'
@@ -602,10 +625,12 @@ export interface FileRouteTypes {
     | '/subscription'
     | '/support'
     | '/wallet'
+    | '/_authenticated/customer-service'
     | '/admin/analytics'
     | '/admin/audit'
     | '/admin/bank-accounts'
     | '/admin/coins'
+    | '/admin/customer-service'
     | '/admin/marketers'
     | '/admin/moderation'
     | '/admin/payments'
@@ -810,6 +835,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WalletRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/customer-service': {
+      id: '/_authenticated/customer-service'
+      path: '/customer-service'
+      fullPath: '/customer-service'
+      preLoaderRoute: typeof AuthenticatedCustomerServiceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/admin/': {
       id: '/admin/'
       path: '/'
@@ -843,6 +875,13 @@ declare module '@tanstack/react-router' {
       path: '/coins'
       fullPath: '/admin/coins'
       preLoaderRoute: typeof AdminCoinsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/customer-service': {
+      id: '/admin/customer-service'
+      path: '/customer-service'
+      fullPath: '/admin/customer-service'
+      preLoaderRoute: typeof AdminCustomerServiceRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/marketers': {
@@ -1031,10 +1070,12 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedCustomerServiceRoute: typeof AuthenticatedCustomerServiceRoute
   AuthenticatedSellIndexRoute: typeof AuthenticatedSellIndexRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedCustomerServiceRoute: AuthenticatedCustomerServiceRoute,
   AuthenticatedSellIndexRoute: AuthenticatedSellIndexRoute,
 }
 
@@ -1046,6 +1087,7 @@ interface AdminRouteChildren {
   AdminAuditRoute: typeof AdminAuditRoute
   AdminBankAccountsRoute: typeof AdminBankAccountsRoute
   AdminCoinsRoute: typeof AdminCoinsRoute
+  AdminCustomerServiceRoute: typeof AdminCustomerServiceRoute
   AdminMarketersRoute: typeof AdminMarketersRoute
   AdminModerationRoute: typeof AdminModerationRoute
   AdminPaymentsRoute: typeof AdminPaymentsRoute
@@ -1068,6 +1110,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminAuditRoute: AdminAuditRoute,
   AdminBankAccountsRoute: AdminBankAccountsRoute,
   AdminCoinsRoute: AdminCoinsRoute,
+  AdminCustomerServiceRoute: AdminCustomerServiceRoute,
   AdminMarketersRoute: AdminMarketersRoute,
   AdminModerationRoute: AdminModerationRoute,
   AdminPaymentsRoute: AdminPaymentsRoute,
