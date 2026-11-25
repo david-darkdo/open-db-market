@@ -13,7 +13,6 @@ import { ShowroomProfileEditor } from '@/components/ShowroomProfileEditor';
 import { OwnerProductMenu, type OwnerProductMetrics } from '@/components/OwnerProductMenu';
 import { ShowroomVisitorsControl, useSellerAnalytics } from '@/components/ShowroomVisitorsControl';
 import { useAuth } from '@/lib/auth';
-import { useIsAdmin } from '@/lib/admin';
 import { useMySeller } from '@/lib/seller';
 import { businessTenureLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 
@@ -118,9 +117,9 @@ function Showroom() {
   const { data } = useSuspenseQuery(showroomQuery(slug));
   const { user, loading: authLoading } = useAuth();
   const { data: mySeller, isLoading: sellerLoading } = useMySeller(user?.id);
-  const { data: isAdmin } = useIsAdmin(user?.id);
   const isOwner = !!mySeller && mySeller.id === data.seller.id;
-  const canEditProfile = isOwner || Boolean(isAdmin);
+  // Only the actual showroom owner may see or open the profile editor.
+  const canEditProfile = isOwner;
   const [editing, setEditing] = useState(false);
   const store = data.store;
   const seller = data.seller;
