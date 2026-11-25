@@ -60,6 +60,7 @@ import {
   logContact,
   raiseEscalation,
   recordFeedback,
+  fetchFeedbackHistory,
   recordInspection,
   regionLabel,
   scheduleFollowUp,
@@ -544,7 +545,7 @@ function CustomerServicePage() {
           row={selectedRow}
           onClose={handleCloseModal}
           onFeedbackSaved={() => {
-            handleCloseModal();
+            void qc.invalidateQueries({ queryKey: ['cs-feedback-history', selectedRow.user_id] });
           }}
         />
       )}
@@ -581,13 +582,11 @@ function BusinessQueueCard({
               {statusMeta.label}
             </span>
 
-            {/* Paid status badge */}
-            {row.is_paid_active && (
-              <span className="rounded-full px-2 py-0.5 text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
-                <BadgeCheck className="size-3" />
-                {row.active_plan_name || 'Paid Subscriber'}
-              </span>
-            )}
+            {/* Verified subscription tier and actual plan */}
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold border flex items-center gap-1 ${row.is_paid_active ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' : 'bg-secondary text-muted-foreground border-border'}`}>
+              {row.is_paid_active ? <BadgeCheck className="size-3" /> : <CreditCard className="size-3" />}
+              {row.is_paid_active ? 'PAID' : 'FREE'} · {row.display_plan_name || row.active_plan_name || 'Plan unavailable'}
+            </span>
 
             {/* Marketer attribution badge */}
             {row.marketer_name && (
@@ -780,6 +779,13 @@ function ShowroomInspectionModal({
             <p className="text-xs text-muted-foreground mt-0.5">
               Auditing: <span className="font-semibold text-foreground">{row.store_name || row.display_name}</span> ({row.directory.replace('_', ' ')})
             </p>
+            <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+              <span className="rounded-md border bg-secondary/40 px-2 py-1">Owner: <strong>{row.display_name || 'Not recorded'}</strong></span>
+              <span className="rounded-md border bg-secondary/40 px-2 py-1">Business: <strong>{row.store_name || 'Not recorded'}</strong></span>
+              <span className="rounded-md border bg-secondary/40 px-2 py-1">Type: <strong>{row.directory.replace('_', ' ')}</strong></span>
+              {row.directory !== 'customer' && <span className="rounded-md border bg-secondary/40 px-2 py-1">Niche: <strong>{row.niche_name || 'Not assigned'}</strong></span>}
+              {row.directory !== 'customer' && <span className="rounded-md border bg-secondary/40 px-2 py-1">{row.is_paid_active ? 'PAID' : 'FREE'} · <strong>{row.display_plan_name || 'Plan unavailable'}</strong></span>}
+            </div>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1 text-muted-foreground hover:bg-secondary">
             <X className="size-5" />
@@ -1277,7 +1283,7 @@ function SubscriptionEducationModal({
 }) {
   const [selectedPlanName, setSelectedPlanName] = useState(row.active_plan_name || 'Pro Merchant');
   const [intentStatus, setIntentStatus] = useState<CsWorkflowStatus>(
-    row.cs_status === 'paid_and_active' ? 'paid_and_active' : 'subscription_interested'
+    row.cs_status === 'paid_and_active' ? 'paid_and_active' : row.cs_status === 'awaiting_payment' ? 'subscription_interested' : 'subscription_interested'
   );
   const [notes, setNotes] = useState('');
 
@@ -1395,7 +1401,6 @@ function SubscriptionEducationModal({
                 className="w-full rounded-md border bg-background px-3 py-1.5 text-xs font-semibold"
               >
                 <option value="subscription_interested">Subscription Interested</option>
-                <option value="awaiting_payment">Awaiting Payment (Stated intent)</option>
                 <option value="not_interested">Not Interested in Paid Tier</option>
                 <option value="do_not_contact">Do Not Contact (Promotional opt-out)</option>
               </select>
@@ -1593,6 +1598,10 @@ function CustomerFeedbackModal({
   const [category, setCategory] = useState<CsFeedbackCategory>('hesitation_reason');
   const [feedback, setFeedback] = useState('');
   const [planObjections, setPlanObjections] = useState('');
+  const history = useQuery({
+    queryKey: ['cs-feedback-history', row.user_id],
+    queryFn: () => fetchFeedbackHistory(row.user_id),
+  });
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -1605,7 +1614,8 @@ function CustomerFeedbackModal({
       });
     },
     onSuccess: () => {
-      toast.success('Customer feedback captured');
+      toast.success('Customer intelligence saved');
+      void history.refetch();
       onFeedbackSaved();
     },
     onError: (e) => toast.error(parseDbError(e).message),
@@ -1667,6 +1677,28 @@ function CustomerFeedbackModal({
           </div>
         </div>
 
+        <section className="space-y-2 border-t pt-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Customer Intelligence History</p>
+            <span className="text-[10px] text-muted-foreground">{history.data?.length ?? 0} entries</span>
+          </div>
+          <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+            {history.isLoading ? <p className="text-xs text-muted-foreground">Loading history…</p> :
+             history.error ? <p role="alert" className="text-xs text-destructive">Unable to load intelligence history.</p> :
+             (history.data ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No intelligence recorded yet.</p> :
+             (history.data ?? []).map((entry) => (
+               <article key={entry.id} className="rounded-lg border bg-secondary/30 p-3 space-y-1.5">
+                 <div className="flex flex-wrap items-center justify-between gap-2">
+                   <span className="text-[11px] font-bold text-foreground">{entry.category.replaceAll('_', ' ')}</span>
+                   <time className="text-[10px] text-muted-foreground">{new Date(entry.created_at).toLocaleString()}</time>
+                 </div>
+                 <p className="text-xs leading-relaxed">{entry.feedback_text}</p>
+                 {entry.plan_objection_details && <p className="text-xs text-muted-foreground"><strong>Plan objection:</strong> {entry.plan_objection_details}</p>}
+                 <p className="text-[10px] text-muted-foreground">Recorded by {entry.agent_name || 'Representative'}</p>
+               </article>
+             ))}
+          </div>
+        </section>
         <div className="flex items-center justify-end gap-2 border-t pt-4">
           <Button type="button" variant="outline" size="sm" onClick={onClose} className="text-xs">
             Cancel
