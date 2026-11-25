@@ -150,6 +150,8 @@ export interface CsDirectoryRow {
   acquisition_code: string | null;
   active_plan_id: string | null;
   active_plan_name: string | null;
+  niche_name: string | null;
+  display_plan_name: string | null;
   is_paid_active: boolean;
   last_inspection_outcome: string | null;
   last_inspection_at: string | null;
@@ -345,7 +347,17 @@ export async function fetchDirectory(
     p_offset: offset,
   });
   if (error) throw error;
-  return (data ?? []) as CsDirectoryRow[];
+  const rows = (data ?? []) as CsDirectoryRow[];
+  if (rows.length === 0) return rows;
+  const { data: metadata, error: metadataError } = await csRpc('customer_service_directory_metadata', {
+    p_targets: rows.map((row) => row.user_id),
+  });
+  if (metadataError) throw metadataError;
+  const byTarget = new Map((metadata ?? []).map((item: any) => [item.target_user_id, item]));
+  return rows.map((row) => {
+    const item = byTarget.get(row.user_id) as { niche_name?: string | null; display_plan_name?: string | null } | undefined;
+    return { ...row, niche_name: item?.niche_name ?? null, display_plan_name: item?.display_plan_name ?? row.active_plan_name ?? null };
+  });
 }
 
 export async function fetchCsOverviewMetrics(): Promise<CsOverviewMetrics> {
@@ -492,6 +504,21 @@ export async function fetchMyEscalations(): Promise<CsEscalationItem[]> {
   const { data, error } = await csRpc('customer_service_my_escalations');
   if (error) throw error;
   return (data ?? []) as CsEscalationItem[];
+}
+
+export interface CsFeedbackHistoryItem {
+  id: string;
+  category: string;
+  feedback_text: string;
+  plan_objection_details: string | null;
+  created_at: string;
+  agent_name: string | null;
+}
+
+export async function fetchFeedbackHistory(target: string): Promise<CsFeedbackHistoryItem[]> {
+  const { data, error } = await csRpc('customer_service_feedback_history', { p_target: target, p_limit: 50 });
+  if (error) throw error;
+  return (data ?? []) as CsFeedbackHistoryItem[];
 }
 
 export async function recordFeedback(args: {
