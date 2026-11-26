@@ -286,6 +286,23 @@ export function buildAgentIntroMessage(customerName: string | null | undefined, 
   ].join('\n\n');
 }
 
+/**
+ * Outgoing WhatsApp text. The approved introduction is always first; a selected non-intro template
+ * is appended with its leading "Hello <name>," greeting removed. Null when identity is missing.
+ */
+export function buildCsWhatsAppMessage(
+  customerName: string | null | undefined,
+  agentName: string | null | undefined,
+  templateKey: string,
+): string | null {
+  const intro = buildAgentIntroMessage(customerName, agentName);
+  if (!intro || templateKey === CS_AGENT_INTRO_KEY) return intro;
+  const tpl = CS_TEMPLATES.find((t) => t.key === templateKey);
+  if (!tpl) return intro;
+  const body = tpl.body(cleanCsName(customerName) ?? 'there').replace(/^\s*Hello\b[^,]*,\s*/i, '').trim();
+  return body ? `${intro}\n\n${body}` : intro;
+}
+
 export interface CsTemplate { key: string; label: string; body: (name: string) => string }
 export const CS_TEMPLATES: CsTemplate[] = [
   { key: 'welcome', label: 'Welcome / Onboarding', body: (n) => `Hello ${n}, welcome to Zitro Market! I am your assigned Customer Service representative. I am here to assist you with completing your showroom setup so customers can easily find your business.` },

@@ -30,3 +30,25 @@ describe('representative WhatsApp introduction', () => {
     expect(whatsappChatUrl('0803 000 0000', m)).toBeNull();
   });
 });
+
+import { buildCsWhatsAppMessage, CS_AGENT_INTRO_KEY, CS_TEMPLATES } from '@/lib/customer-service';
+
+describe('WhatsApp introduction invariant', () => {
+  it('default option sends exactly the approved introduction', () => {
+    expect(buildCsWhatsAppMessage('Ada', 'Grace', CS_AGENT_INTRO_KEY)).toBe(buildAgentIntroMessage('Ada', 'Grace'));
+  });
+  it('every existing template keeps the introduction first and drops its duplicate greeting', () => {
+    const intro = buildAgentIntroMessage('Ada', 'Grace')!;
+    for (const t of CS_TEMPLATES) {
+      const m = buildCsWhatsAppMessage('Ada', 'Grace', t.key)!;
+      expect(m.startsWith(intro + '\n\n')).toBe(true);
+      expect(m.length).toBeGreaterThan(intro.length);
+      expect(m.match(/Hello /g)).toHaveLength(1);
+    }
+  });
+  it('no template produces a message without an agent identity', () => {
+    for (const k of [CS_AGENT_INTRO_KEY, ...CS_TEMPLATES.map((t) => t.key)]) {
+      expect(buildCsWhatsAppMessage('Ada', null, k)).toBeNull();
+    }
+  });
+});

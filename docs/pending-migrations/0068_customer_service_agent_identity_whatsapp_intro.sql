@@ -92,3 +92,26 @@ REVOKE ALL ON FUNCTION public.my_customer_service_identity() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_save_customer_service_representative(uuid, text, text[], uuid[], uuid[], text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.admin_list_customer_service_identities() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.my_customer_service_identity() TO authenticated, service_role;
+
+-- Every active assignment (including legacy admin_set_customer_service_assignment calls) requires a
+-- nonblank customer-facing name. Disabled/revoked assignments remain allowed.
+CREATE OR REPLACE FUNCTION public.customer_service_assignment_identity_guard()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NEW.is_enabled AND NEW.revoked_at IS NULL AND NOT EXISTS (
+    SELECT 1 FROM public.profiles p
+     WHERE p.id = NEW.agent_user_id
+       AND btrim(coalesce(p.customer_service_display_name, '')) <> ''
+  ) THEN
+    RAISE EXCEPTION 'CS_DISPLAY_NAME_REQUIRED';
+  END IF;
+  RETURN NEW;
+END $$;
+
+REVOKE ALL ON FUNCTION public.customer_service_assignment_identity_guard() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS customer_service_assignment_identity_guard ON public.customer_service_assignments;
+CREATE TRIGGER customer_service_assignment_identity_guard
+  BEFORE INSERT OR UPDATE OF agent_user_id, is_enabled, revoked_at ON public.customer_service_assignments
+  FOR EACH ROW EXECUTE FUNCTION public.customer_service_assignment_identity_guard();
