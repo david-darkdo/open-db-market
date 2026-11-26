@@ -52,6 +52,7 @@ import {
   resolveAdminEscalation,
   type CsEscalationCategory,
   type CsWorkflowStatus,
+  cleanCsName,
 } from '@/lib/customer-service';
 
 type FounderCsTab = 'overview' | 'representatives' | 'businesses' | 'escalations' | 'qc' | 'intelligence';
@@ -133,6 +134,8 @@ export function CustomerServiceAssignments() {
   const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
   const [cityRegion, setCityRegion] = useState('');
   const [internalNote, setInternalNote] = useState('');
+  const [csDisplayName, setCsDisplayName] = useState('');
+  const csNameClean = cleanCsName(csDisplayName);
   const regionCities = useRegionCities(cityRegion);
 
   const hits = useQuery({
@@ -155,17 +158,31 @@ export function CustomerServiceAssignments() {
     setCities([]);
     setCityRegion('');
     setInternalNote('');
+    setCsDisplayName('');
   };
 
+  const identities = useQuery({
+    queryKey: ['admin-cs-identities'],
+    queryFn: async () => {
+      const { data, error } = await csRpc('admin_list_customer_service_identities');
+      if (error) throw error;
+      return new Map(((data ?? []) as { agent_user_id: string; customer_service_display_name: string | null }[])
+        .map((r) => [r.agent_user_id, r.customer_service_display_name]));
+    },
+  });
+
   const refreshAll = () => {
+    void qc.invalidateQueries({ queryKey: ['admin-cs-identities'] });
     void qc.invalidateQueries({ queryKey: ['admin-cs-assignments'] });
     void qc.invalidateQueries({ queryKey: ['admin-cs-overview'] });
   };
 
   const assignMutation = useMutation({
     mutationFn: async () => {
-      const { error } = await csRpc('admin_set_customer_service_assignment', {
+      if (!csNameClean) throw new Error('Customer Service Display Name is required.');
+      const { error } = await csRpc('admin_save_customer_service_representative', {
         p_user: user!.user_id,
+        p_display_name: csNameClean,
         p_country_codes: countries,
         p_region_ids: regions,
         p_city_ids: cities.map((c) => c.id),
@@ -202,6 +219,7 @@ export function CustomerServiceAssignments() {
     setRegions(a.region_ids);
     setCities(a.city_ids.map((id, i) => ({ id, name: a.city_names[i] ?? id })));
     setInternalNote(a.note ?? '');
+    setCsDisplayName(identities.data?.get(a.agent_user_id) ?? '');
     setActiveTab('representatives');
     setTimeout(() => {
       document.getElementById('cs-assign-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -696,6 +714,25 @@ export function CustomerServiceAssignments() {
             </div>
 
             <div>
+              <label htmlFor="cs-display-name" className="text-xs font-semibold text-foreground block mb-1">
+                Customer Service Display Name <span className="text-destructive">*</span>
+              </label>
+              <Input
+                id="cs-display-name"
+                value={csDisplayName}
+                onChange={(e) => setCsDisplayName(e.target.value)}
+                placeholder="Enter representative's name"
+                maxLength={80}
+                required
+                aria-invalid={!!user && !csNameClean}
+                className="text-xs"
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                This is the name customers see when this representative introduces themselves on WhatsApp.
+              </p>
+            </div>
+
+            <div>
               <label className="text-xs font-semibold text-foreground block mb-1">Internal Founder Note</label>
               <Input
                 value={internalNote}
@@ -716,7 +753,7 @@ export function CustomerServiceAssignments() {
 
               <Button
                 size="sm"
-                disabled={!user || countries.length === 0 || assignMutation.isPending}
+                disabled={!user || !csNameClean || countries.length === 0 || assignMutation.isPending}
                 onClick={() => assignMutation.mutate()}
                 className="text-xs font-bold"
               >

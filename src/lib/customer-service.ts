@@ -259,6 +259,33 @@ export function telUrl(phone: string | null | undefined): string | null {
   return n ? `tel:+${n}` : null;
 }
 
+/** Template key logged for the approved representative introduction. */
+export const CS_AGENT_INTRO_KEY = 'agent_intro';
+
+/** Collapse whitespace; returns null when nothing meaningful remains. */
+export function cleanCsName(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const v = raw.replace(/\s+/g, ' ').trim();
+  return v && v !== 'undefined' && v !== 'null' ? v : null;
+}
+
+/**
+ * Approved WhatsApp introduction. customerName must be the person's profile display_name
+ * (never store_name). Returns null when the representative identity is missing.
+ */
+export function buildAgentIntroMessage(customerName: string | null | undefined, agentName: string | null | undefined): string | null {
+  const agent = cleanCsName(agentName);
+  if (!agent) return null;
+  const customer = cleanCsName(customerName);
+  return [
+    customer ? `Hello ${customer},` : 'Hello there,',
+    `My name is ${agent}, and I am your assigned Customer Service Representative at Zitro Market.`,
+    "I'll be assisting you with your enquiries and making sure you have a smooth experience with our platform.",
+    'Please feel free to reach out whenever you need assistance.',
+    'Thank you for choosing Zitro Market!',
+  ].join('\n\n');
+}
+
 export interface CsTemplate { key: string; label: string; body: (name: string) => string }
 export const CS_TEMPLATES: CsTemplate[] = [
   { key: 'welcome', label: 'Welcome / Onboarding', body: (n) => `Hello ${n}, welcome to Zitro Market! I am your assigned Customer Service representative. I am here to assist you with completing your showroom setup so customers can easily find your business.` },
@@ -328,6 +355,22 @@ export function useMyCustomerServiceAccess(enabled = true) {
         region_names: (row?.region_names ?? []) as string[],
         city_names: (row?.city_names ?? []) as string[],
       };
+    },
+  });
+}
+
+/** Session representative's customer-facing name, resolved server-side from auth.uid(). */
+export function useMyCustomerServiceIdentity(enabled = true) {
+  return useQuery({
+    queryKey: ['customer-service-identity'],
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await csRpc('my_customer_service_identity');
+      if (error) throw error;
+      const row = (data as any[])?.[0];
+      return { is_agent: !!row?.is_agent, display_name: cleanCsName(row?.customer_service_display_name) };
     },
   });
 }
