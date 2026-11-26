@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/lib/auth';
 
 export type CsDirectory = 'service_provider' | 'product_merchant' | 'customer';
 export type CsChannel = 'whatsapp_chat' | 'whatsapp_call' | 'phone_call' | 'email' | 'other';
@@ -376,12 +377,19 @@ export function useMyCustomerServiceAccess(enabled = true) {
   });
 }
 
+/** Cache key partitioned by session user; the ID is never sent to the RPC or used as identity. */
+export const csIdentityQueryKey = (userId: string | null | undefined) =>
+  ['customer-service-identity', userId ?? null] as const;
+
 /** Session representative's customer-facing name, resolved server-side from auth.uid(). */
 export function useMyCustomerServiceIdentity(enabled = true) {
+  const { user, loading } = useAuth();
   return useQuery({
-    queryKey: ['customer-service-identity'],
-    enabled,
-    staleTime: 60_000,
+    queryKey: csIdentityQueryKey(user?.id),
+    enabled: enabled && !loading && !!user,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
     retry: false,
     queryFn: async () => {
       const { data, error } = await csRpc('my_customer_service_identity');

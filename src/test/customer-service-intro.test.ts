@@ -52,3 +52,13 @@ describe('WhatsApp introduction invariant', () => {
     }
   });
 });
+
+import { csIdentityQueryKey } from '@/lib/customer-service';
+
+describe('representative identity cache', () => {
+  it('partitions the cache by session user so a new sign-in never reuses a prior name', () => {
+    expect(csIdentityQueryKey('user-a')).toEqual(['customer-service-identity', 'user-a']);
+    expect(csIdentityQueryKey('user-a')).not.toEqual(csIdentityQueryKey('user-b'));
+    expect(csIdentityQueryKey(undefined)).toEqual(['customer-service-identity', null]);
+  });
+});

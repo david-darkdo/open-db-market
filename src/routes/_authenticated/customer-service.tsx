@@ -951,10 +951,10 @@ function ContactInteractionModal({
   const name = row.display_name || row.store_name || 'Valued Partner';
   const identity = useMyCustomerServiceIdentity();
   const agentName = identity.data?.display_name ?? null;
-  const generatedText = identity.isError ? null : buildCsWhatsAppMessage(row.display_name, agentName, templateKey);
+  const generatedText = identity.isError || identity.isPending ? null : buildCsWhatsAppMessage(row.display_name, agentName, templateKey);
   const identityError = identity.isError
     ? 'We could not look up your Customer Service identity, so WhatsApp is disabled. Refresh and try again, or ask an admin to check your configuration.'
-    : !identity.isLoading && !generatedText
+    : !identity.isPending && !generatedText
     ? 'Your Customer Service Display Name has not been set. Ask an admin to add it in Command Center before contacting customers on WhatsApp.'
     : null;
   const waUrl = generatedText ? whatsappChatUrl(row.phone, generatedText) : null;
@@ -1026,7 +1026,7 @@ function ContactInteractionModal({
             </p>
           ) : (
             <p className="p-3 rounded-lg bg-background border text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
-              {identity.isLoading ? 'Loading your representative name…' : generatedText}
+              {identity.isPending ? 'Loading your representative name…' : generatedText}
             </p>
           )}
 
