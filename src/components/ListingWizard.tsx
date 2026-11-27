@@ -603,7 +603,27 @@ export function ListingWizard({
         throw new Error('A valid product image must be uploaded before adding a video. The first product asset must be an image.');
       }
 
-      const nopReport: UploadReporter = () => {};
+      const batchReporter: UploadReporter = (file, status) => {
+        report?.(file, status);
+        const key = selectionKey(file);
+        setStagedMedia(prev =>
+          prev.map(item =>
+            selectionKey(item.file) === key
+              ? {
+                  ...item,
+                  progress: status.progress ?? (status.state === 'uploaded' ? 100 : item.progress),
+                  uploaded: status.state === 'uploaded' ? true : item.uploaded,
+                  error:
+                    status.state === 'error'
+                      ? status.message ?? 'Upload failed.'
+                      : status.state === 'uploaded'
+                        ? null
+                        : item.error,
+                }
+              : item,
+          ),
+        );
+      };
       const successful = await runUploadBatch(
         orderedFiles,
         async (file, onProgress) => {
@@ -653,7 +673,7 @@ export function ListingWizard({
             );
           }
         },
-        report ?? nopReport,
+        batchReporter,
         x => parseDbError(x).message,
       );
 
