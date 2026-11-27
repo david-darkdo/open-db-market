@@ -32,8 +32,34 @@ jobs:
       - name: Regenerate dependency lockfile
         run: bun install
 
+      - name: Run lint checks
+        run: bun run lint
+
+      - name: Run regression tests
+        run: bun run test
+
       - name: Build Cloudflare Worker
         run: bun run build:cloudflare
+        env:
+          VITE_SUPABASE_URL: https://rfpctudoprcavdgovqyf.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_kJARhMuDSNL1m7--Bui0Vg_jGSYPfud
+
+      - name: Verify Cloudflare deployment credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN GitHub Actions secret is required for production deployment."
+            exit 1
+          fi
+
+      - name: Deploy Zitro Market to Cloudflare production
+        run: bunx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ed3fd6f532c43b28765fe74c5af11389
+          VITE_SUPABASE_URL: https://rfpctudoprcavdgovqyf.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_kJARhMuDSNL1m7--Bui0Vg_jGSYPfud
 
       - name: Commit regenerated lockfile
         run: |
