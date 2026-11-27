@@ -120,12 +120,12 @@ export function ProductStudio({
   if (creating || selected || requested) {
     return (
       <ListingWizard
-        key={requested?.id ?? selected?.id ?? 'new-listing'}
+        key="listing-wizard-session"
         seller={seller}
         listing={selected ?? requested}
-        onSaved={async l => {
-          setSelected(l);
-          setCreating(false);
+        onSaved={async () => {
+          // Refresh external listing views without changing the active wizard session.
+          // The wizard owns its persisted listing reference and must remain mounted.
           await refresh();
         }}
         onBack={() => {
