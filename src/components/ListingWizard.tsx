@@ -682,7 +682,7 @@ export function ListingWizard({
     }
   }
 
-  async function saveDraft(): Promise<Listing | null> {
+  async function saveDraft(options: { notifyParent?: boolean } = {}): Promise<Listing | null> {
     if (!validate(6)) {
       setStep(s => Math.min(s, 6));
       return null;
@@ -715,6 +715,9 @@ export function ListingWizard({
         ? await supabase.from('listings').update(payload).eq('id', current.id).select().single()
         : await supabase.from('listings').insert({ ...payload, slug: '' }).select().single();
       if (r.error) throw r.error;
+      // Keep the persisted draft attached to this wizard session immediately. If a later
+      // attribute/media operation fails, retry updates this draft instead of creating another.
+      setCurrent(r.data);
       const stale = saved.filter(v => !attrs.some(a => a.id === v.attribute_id) || !values[v.attribute_id]);
       if (stale.length) {
         const d = await supabase.from('listing_attribute_values').delete().in('id', stale.map(v => v.id));
@@ -727,16 +730,19 @@ export function ListingWizard({
         const u = await supabase.from('listing_attribute_values').upsert(rows, { onConflict: 'listing_id,attribute_id' });
         if (u.error) throw u.error;
       }
-      setCurrent(r.data);
       await qc.invalidateQueries({ queryKey: ['editor-values', r.data.id] });
 
       // Upload any staged media that has not been uploaded yet (idempotent: already uploaded files are skipped)
       const pendingFiles = stagedMedia.filter(item => !item.uploaded).map(item => item.file);
       if (pendingFiles.length > 0) {
-        await uploadToPersistedListing(r.data, pendingFiles);
+        const uploaded = await uploadToPersistedListing(r.data, pendingFiles);
+        if (uploaded !== pendingFiles.length) {
+          setError('Your draft is saved, but one or more media files failed to upload. Retry the failed files from the media step; successful uploads have been retained.');
+          return null;
+        }
       }
 
-      await onSaved(r.data);
+      if (options.notifyParent) await onSaved(r.data);
       setMessage('Draft saved');
       return r.data;
     } catch (x) {
@@ -970,6 +976,18 @@ export function ListingWizard({
             }}
           />
 
+          {current && stagedMedia.some(item => !item.uploaded) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void uploadToPersistedListing(current, stagedMedia.filter(item => !item.uploaded).map(item => item.file))}
+            >
+              Retry failed media uploads
+            </Button>
+          )}
+
           {/* Selected / Uploaded Media Previews */}
           {(media.length > 0 || unuploadedStagedMedia.length > 0) && (
             <div className="space-y-2">
@@ -1028,6 +1046,7 @@ export function ListingWizard({
                     <p className="mt-1 truncate text-center text-[11px] font-semibold uppercase">
                       {item.resourceType === 'video' ? 'Video' : item.role}
                     </p>
+                    {item.error && <p role="alert" className="px-1 text-center text-[10px] text-destructive">{item.error}</p>}
                     <div className="mt-1 flex items-center justify-center gap-1">
                       <Button
                         type="button"
@@ -1480,63 +1499,88 @@ export function ListingWizard({
 
       {/* STEP 8 — Review Product & STEP 9 — Publish */}
       {(step === 7 || step === 8) && (
-        <section aria-label="Listing preview" className="space-y-4">
-          <div className="grid gap-5 sm:grid-cols-2">
-            <div className="overflow-hidden rounded-lg border bg-card">
-              {primaryUrl ? (
-                <img src={primaryUrl} alt={title} className="aspect-square w-full object-cover" />
-              ) : (
-                <div className="grid aspect-square place-items-center text-sm text-muted-foreground">No primary photo</div>
-              )}
-              <div className="p-3">
-                <p className="font-semibold">{title || 'Untitled product'}</p>
-                <p className="font-display font-bold">
-                  {price
-                    ? `${starting ? 'From ' : ''}${formatMoney(Number(price), currency)}${unit ? ` / ${unit}` : ''}`
-                    : 'Price on request'}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {names.city || names.region || location.country} · {seller.store?.display_name}
-                </p>
-              </div>
-            </div>
-            <div className="space-y-3 text-sm">
-              <dl className="space-y-1.5 rounded-lg border bg-card p-3">
-                <div>
-                  <dt className="inline font-semibold text-muted-foreground">Media: </dt>
-                  <dd className="inline">{totalMediaCount} item{totalMediaCount === 1 ? '' : 's'}</dd>
-                </div>
-                <div>
-                  <dt className="inline font-semibold text-muted-foreground">Category: </dt>
-                  <dd className="inline">{catName || '—'}</dd>
-                </div>
-                <div>
-                  <dt className="inline font-semibold text-muted-foreground">Subcategory: </dt>
-                  <dd className="inline">{subName || '—'}</dd>
-                </div>
-                <div>
-                  <dt className="inline font-semibold text-muted-foreground">Product Family: </dt>
-                  <dd className="inline">{famName || '—'}</dd>
-                </div>
-                <div>
-                  <dt className="inline font-semibold text-muted-foreground">Location: </dt>
-                  <dd className="inline">{[names.city, names.region, location.country].filter(Boolean).join(', ') || '—'}</dd>
-                </div>
-                {attrs
-                  .filter(a => values[a.id])
-                  .map(a => (
-                    <div key={a.id}>
-                      <dt className="inline font-semibold text-muted-foreground">{a.label}: </dt>
-                      <dd className="inline">
-                        {values[a.id] === 'true' ? 'Yes' : values[a.id] === 'false' ? 'No' : values[a.id]}
-                        {a.unit ? ` ${a.unit}` : ''}
-                      </dd>
-                    </div>
-                  ))}
-              </dl>
-              {description && <p className="rounded-lg border bg-card p-3 text-xs leading-relaxed text-muted-foreground">{description}</p>}
-            </div>
+        <section aria-label="Listing review" className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-lg font-bold">Review your product</h2>
+            <span className="text-xs text-muted-foreground">{step === 8 ? 'Ready to publish' : 'Check everything before publishing'}</span>
           </div>
+
+          <section className="rounded-xl border bg-card p-3">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="font-semibold">Product media</h3>
+              <Button type="button" size="sm" variant="outline" onClick={() => setStep(0)}>Edit media</Button>
+            </div>
+            {media.length ? (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {media.map((m: any) => (
+                  <div key={m.id} className="overflow-hidden rounded-lg border">
+                    {m.media_assets?.resource_type === 'video' ? (
+                      <video src={m.url} controls playsInline className="aspect-square w-full object-cover" />
+                    ) : m.url ? (
+                      <img src={m.url} alt={`${m.role} product media`} className="aspect-square w-full object-cover" />
+                    ) : (
+                      <div className="grid aspect-square place-items-center text-xs text-muted-foreground">Media preview unavailable</div>
+                    )}
+                    <p className="p-1 text-center text-[11px] font-semibold uppercase">{m.role}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">No uploaded media is available.</p>
+            )}
+          </section>
+
+          <section className="rounded-xl border bg-card p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="font-semibold">Category and specifications</h3>
+              <Button type="button" size="sm" variant="outline" onClick={() => setStep(1)}>Edit category</Button>
+            </div>
+            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <div><dt className="text-xs font-semibold text-muted-foreground">Category</dt><dd>{catName || '—'}</dd></div>
+              <div><dt className="text-xs font-semibold text-muted-foreground">Subcategory</dt><dd>{subName || '—'}</dd></div>
+              <div><dt className="text-xs font-semibold text-muted-foreground">Product family</dt><dd>{famName || '—'}</dd></div>
+            </dl>
+            {attrs.filter(a => values[a.id]).length > 0 && (
+              <dl className="mt-3 grid gap-2 border-t pt-3 text-sm sm:grid-cols-2">
+                {attrs.filter(a => values[a.id]).map(a => (
+                  <div key={a.id}>
+                    <dt className="text-xs font-semibold text-muted-foreground">{a.label}</dt>
+                    <dd>{values[a.id] === 'true' ? 'Yes' : values[a.id] === 'false' ? 'No' : values[a.id]}{a.unit ? ` ${a.unit}` : ''}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => setStep(2)}>Edit subcategory</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setStep(3)}>Edit family</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setStep(4)}>Edit specifications</Button>
+            </div>
+          </section>
+
+          <section className="rounded-xl border bg-card p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="font-semibold">Product details and price</h3>
+              <Button type="button" size="sm" variant="outline" onClick={() => setStep(5)}>Edit details</Button>
+            </div>
+            <h4 className="font-semibold">{title || 'Untitled product'}</h4>
+            {description ? <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{description}</p> : <p className="mt-2 text-sm text-muted-foreground">No description provided.</p>}
+            <p className="mt-3 font-display text-lg font-bold">
+              {price ? `${starting ? 'From ' : ''}${formatMoney(Number(price), currency)}${unit ? ` / ${unit}` : ''}` : 'Price on request'}
+            </p>
+          </section>
+
+          <section className="rounded-xl border bg-card p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="font-semibold">Location and other information</h3>
+              <Button type="button" size="sm" variant="outline" onClick={() => setStep(6)}>Edit location</Button>
+            </div>
+            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <div><dt className="text-xs font-semibold text-muted-foreground">Location</dt><dd>{[names.city, names.region, location.country].filter(Boolean).join(', ') || '—'}</dd></div>
+              <div><dt className="text-xs font-semibold text-muted-foreground">Pickup address / area</dt><dd>{address || 'Not provided'}</dd></div>
+              <div><dt className="text-xs font-semibold text-muted-foreground">Made in</dt><dd>{origin || 'Not specified'}</dd></div>
+              <div><dt className="text-xs font-semibold text-muted-foreground">Seller</dt><dd>{seller.store?.display_name || '—'}</dd></div>
+            </dl>
+          </section>
         </section>
       )}
 
@@ -1570,7 +1614,7 @@ export function ListingWizard({
           </Button>
         )}
         {step >= 5 && (
-          <Button variant="secondary" disabled={busy || isTaxonomyLoading} onClick={() => void saveDraft()}>
+          <Button variant="secondary" disabled={busy || isTaxonomyLoading} onClick={() => void saveDraft({ notifyParent: true })}>
             {current?.status === 'published' ? 'Save changes' : 'Save draft'}
           </Button>
         )}
