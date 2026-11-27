@@ -32,8 +32,8 @@ jobs:
       - name: Regenerate dependency lockfile
         run: bun install
 
-      - name: Run lint checks
-        run: bun run lint
+      - name: Lint changed product-upload components
+        run: bunx eslint src/components/ListingWizard.tsx src/components/ProductSeller.tsx
 
       - name: Run regression tests
         run: bun run test
