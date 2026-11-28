@@ -180,3 +180,59 @@ export function PushNotificationManager() {
   {typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent) && <p className="text-xs text-muted-foreground">iPhone/iPad: first use Share → Add to Home Screen, then launch Zitro Market from its Home Screen icon and enable notifications here.</p>}
  </section>;
 }
+
+/**
+ * Silent account-wide registration repair. This runs at the application root so
+ * existing signed-in users are synchronized on any page, not only Settings.
+ * It never prompts: the user must have already granted browser permission.
+ */
+export function PushNotificationAutoSync() {
+ const { user, loading } = useAuth();
+ const activeUser = useRef('');
+ useEffect(() => {
+  if (loading || !user?.id || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+   const installed = window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+   if (!installed) return;
+  }
+  let cancelled = false;
+  const synchronize = async () => {
+   if (activeUser.current === user.id) return;
+   activeUser.current = user.id;
+   try {
+    const { publicKey } = await getPushPublicKeyFn();
+    if (!publicKey) throw new Error('VAPID public key missing');
+    await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const registration = await navigator.serviceWorker.ready;
+    if (!registration.active) throw new Error('Service worker is not active');
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(publicKey) as BufferSource });
+    const json = subscription.toJSON();
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error('Incomplete browser subscription');
+    if (cancelled) return;
+    await registerPushSubscriptionFn({ data: {
+     endpoint: json.endpoint, expirationTime: json.expirationTime,
+     keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+     deviceLabel: /iPhone|iPad/.test(navigator.userAgent) ? 'Apple device' : /Android/.test(navigator.userAgent) ? 'Android device' : 'Desktop browser',
+     platform: platformName(), browser: browserName(),
+    } });
+   } catch (error) {
+    activeUser.current = '';
+    console.error('[Zitro Push] Automatic device sync failed', { userId: user.id, permission: Notification.permission, error });
+   }
+  };
+  void synchronize();
+  const retry = () => {
+   if (document.visibilityState === 'visible') { activeUser.current = ''; void synchronize(); }
+  };
+  document.addEventListener('visibilitychange', retry);
+  window.addEventListener('pageshow', retry);
+  return () => {
+   cancelled = true;
+   document.removeEventListener('visibilitychange', retry);
+   window.removeEventListener('pageshow', retry);
+  };
+ }, [user?.id, loading]);
+ return null;
+}
