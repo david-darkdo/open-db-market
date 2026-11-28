@@ -3,6 +3,7 @@ import { sendWebPush } from '@/lib/web-push.server';
 
 function safeNotificationBody(notification: any) {
  if (notification.is_mandatory) return 'An important account or security notice is available. Tap to review.';
+ if (notification.type === 'push_test') return 'Your device is registered for Zitro Market notifications. Tap to open settings.';
  if (notification.type === 'listing_comment') return 'Someone commented on your listing. Tap to respond.';
  if (notification.type === 'comment_reply') return 'Someone replied to your comment. Tap to view the discussion.';
  if (notification.type?.includes('gift')) return 'You received a Coin gift on Zitro Market.';
