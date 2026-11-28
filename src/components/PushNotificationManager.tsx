@@ -3,8 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, MonitorSmartphone, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/lib/auth';
-import { getPushPublicKeyFn, listPushDevicesFn, registerPushSubscriptionFn, revokePushDeviceFn } from '@/lib/push.functions';
+import { fetchMyNotificationPreferences } from '@/lib/notifications';
+import { getPushPublicKeyFn, listPushDevicesFn, registerPushSubscriptionFn, revokePushDeviceFn, updatePushMarketingPreferencesFn } from '@/lib/push.functions';
 
 function decodeKey(value: string) {
  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
@@ -32,6 +34,7 @@ export function PushNotificationManager() {
  const qc = useQueryClient();
  const [busy, setBusy] = useState(false);
  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
+ const { data: prefs, refetch: refetchPrefs } = useQuery({ queryKey: ['notification-preferences', user?.id], enabled: !!user?.id, queryFn: () => fetchMyNotificationPreferences() });
  const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
  const { data: devices = [], refetch } = useQuery({
   queryKey: ['push-devices', user?.id], enabled: !!user?.id && supported, queryFn: () => listPushDevicesFn(),
@@ -39,6 +42,11 @@ export function PushNotificationManager() {
  useEffect(() => {
   if (typeof window !== 'undefined') setPermission(supported ? Notification.permission : 'unsupported');
  }, [supported]);
+
+ const savePreference = async (patch: { marketingEnabled?: boolean; pushEnabled?: boolean }) => {
+  try { await updatePushMarketingPreferencesFn({ data: patch }); await refetchPrefs(); toast.success('Notification settings saved.'); }
+  catch (error) { toast.error(error instanceof Error ? error.message : 'Could not save settings.'); }
+ };
 
  const enable = async () => {
   if (!user?.id || busy) return;
@@ -88,6 +96,10 @@ export function PushNotificationManager() {
     <div className="flex items-center gap-2 text-sm"><ShieldCheck className="size-4 text-primary"/><span>{permission === 'granted' ? 'Browser permission granted' : permission === 'denied' ? 'Permission blocked in browser settings' : 'Permission has not been requested'}</span></div>
     <Button size="sm" onClick={() => void enable()} disabled={busy || permission === 'denied'}>{busy ? 'Enabling…' : <><BellRing className="mr-2 size-4"/>Enable on this device</>}</Button>
    </div>}
+  <div className="space-y-3 rounded-xl border bg-background/60 p-3">
+   <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">Push notifications</p><p className="text-xs text-muted-foreground">Allow marketplace activity and account updates on this device.</p></div><Switch checked={prefs?.push_enabled !== false} onCheckedChange={value=>void savePreference({pushEnabled:value})}/></div>
+   <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">Product recommendations &amp; offers</p><p className="text-xs text-muted-foreground">Optional promotional messages. Critical account and security alerts remain separate.</p></div><Switch checked={prefs?.marketing_enabled === true} onCheckedChange={value=>void savePreference({marketingEnabled:value})}/></div>
+  </div>
   {devices.length > 0 && <div className="space-y-2"><p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Registered devices</p>
    {devices.map((device: any) => <div key={device.id} className="flex items-center justify-between gap-3 rounded-xl border p-3">
     <div className="flex min-w-0 items-center gap-2"><MonitorSmartphone className="size-4 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="truncate text-sm font-semibold">{device.device_label || device.browser || 'Browser device'}</p><p className="text-[11px] text-muted-foreground">{device.platform || 'Device'} · Last active {new Date(device.last_seen_at).toLocaleDateString()}</p></div></div>
