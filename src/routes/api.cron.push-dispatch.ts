@@ -35,8 +35,14 @@ async function handlePushDispatch(request: Request): Promise<Response> {
      n.category==='marketing' ? pref.marketing_enabled===true :
      pref.system_alerts_enabled!==false))
    );
-   if(!allowed){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Disabled by notification preference'});skipped++;continue;}
-   if(!devices?.length){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'No active push subscriptions'});skipped++;continue;}
+   if(!allowed){
+    await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'skipped_by_preference',reason:'Push disabled by user preference',notification_id:n.id,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
+    await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Disabled by notification preference'});skipped++;continue;
+   }
+   if(!devices?.length){
+    await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'skipped',reason:'No active push subscriptions',notification_id:n.id,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
+    await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'No active push subscriptions'});skipped++;continue;
+   }
    let successCount=0;
    for(const device of devices){
     try{
