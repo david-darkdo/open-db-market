@@ -39,18 +39,20 @@ export const Route = createFileRoute('/p/$slug')({
       .map((s: any) => `${s.label}: ${s.value}`)
       .join(', ');
     const fallbackDesc = `${l.title}${sub ? ` in ${sub.name}` : cat ? ` in ${cat.name}` : ''}${loaderData.store?.display_name ? ` supplied by ${loaderData.store.display_name}` : ''}${loc ? ` (${loc})` : ''}.${specsSummary ? ` Specifications: ${specsSummary}.` : ''} Enquire directly on Zitro Market.`;
-    const effectiveDesc =
+    const fullDescription =
       l.description && l.description.trim().length >= 50
         ? l.description
         : l.description
           ? `${l.description.trim()} — ${fallbackDesc}`
           : fallbackDesc;
+    const shortDescription = (l.description || fallbackDesc).replace(/\\s+/g, ' ').trim().slice(0, 95);
+    const shareDescription = [priceLabel(l), loaderData.store?.display_name ? `Seller: ${loaderData.store.display_name}` : null, shortDescription].filter(Boolean).join(' · ');
 
     const productJsonLd = buildProductJsonLd({
       id: l.id,
       slug: params.slug,
       title: l.title,
-      description: effectiveDesc,
+      description: fullDescription,
       images: loaderData.media.map((m: any) => m.path),
       amount: l.amount,
       currencyCode: l.currency_code,
@@ -70,7 +72,7 @@ export const Route = createFileRoute('/p/$slug')({
 
     return buildSeoHead({
       title: l.title,
-      description: effectiveDesc,
+      description: shareDescription,
       path: `/p/${params.slug}`,
       image: publicMediaUrl(primary?.path, 'detail'),
       type: 'product',
@@ -228,7 +230,7 @@ function Product() {
               ))}
             </dl>
           )}
-          <div className="my-4 flex flex-wrap items-center gap-2"><ProductLike listingId={l.id} isOwner={isOwner} /><ShareListingButton title={l.title} description={l.description} price={priceLabel(l)} ownerName={data.store?.display_name} imageUrl={publicMediaUrl(primary?.path, 'detail')} path={`/p/${slug}`} /></div>
+          <div className="my-4 flex flex-wrap items-center gap-2"><ProductLike listingId={l.id} isOwner={isOwner} /><ShareListingButton title={l.title} path={`/p/${slug}`} /></div>
           <ProductActions listingId={l.id} slug={slug} />
           {data.seller && data.store && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">
