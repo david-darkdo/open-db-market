@@ -47,7 +47,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
      (n.type?.includes('order') || n.category==='orders') ? pref.orders_enabled!==false :
      n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
      n.category==='gifts' ? pref.gifts_enabled!==false :
-     n.type?.startsWith('referral') ? pref.referral_updates_enabled!==false :
+     (n.type?.startsWith('referral') || n.type?.includes('marketer')) ? pref.referral_updates_enabled!==false :
      n.category==='marketing' ? pref.marketing_enabled===true :
      pref.system_alerts_enabled!==false);
    const allowed = n.is_mandatory===true || (pref.push_enabled!==false && categoryAllowed);
