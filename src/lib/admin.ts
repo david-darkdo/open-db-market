@@ -35,7 +35,8 @@ export const ADMIN_NAV_SECTIONS = [
   },
   {
     section: 'Search & SEO Intelligence',
-    items: [{ to: '/admin/seo', label: 'Search & SEO Intelligence' }],
+    items: [{ to: '/admin/seo', label: 'Search & SEO Intelligence' },
+      { to: '/admin/push', label: 'Push Campaigns' }],
   },
   {
     section: 'User & Seller Management',
@@ -81,6 +82,7 @@ export const ADMIN_NAV = [
   { to: '/admin/product-architecture', label: 'Product Architecture' },
   { to: '/admin/service-architecture', label: 'Service Architecture' },
   { to: '/admin/seo', label: 'Search & SEO Intelligence' },
+  { to: '/admin/push', label: 'Push Campaigns' },
   { to: '/admin/users', label: 'Users & Sellers' },
   { to: '/admin/customer-service', label: 'Customer Service' },
   { to: '/admin/payments', label: 'Payment Submissions' },
