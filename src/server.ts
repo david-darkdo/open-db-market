@@ -66,6 +66,16 @@ export default {
     const request = new Request('https://zitromarket.com/api/cron/push-dispatch', {
       method: 'POST', headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
     });
-    ctx.waitUntil(fetchHandler(request, env, ctx));
+    ctx.waitUntil(fetchHandler(request, env, ctx).then(async (response) => {
+      const body = await response.clone().text().catch(() => "");
+      console.log("[push-dispatch] scheduled dispatcher completed", {
+        cron: _controller.cron,
+        status: response.status,
+        response: body.slice(0, 1200),
+      });
+      if (!response.ok) console.error("[push-dispatch] scheduled dispatcher returned a non-success status", response.status);
+    }).catch((error) => {
+      console.error("[push-dispatch] scheduled dispatcher invocation failed", error);
+    }));
   },
 };
