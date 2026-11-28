@@ -42,9 +42,9 @@ async function handlePushDispatch(request: Request): Promise<Response> {
    if(!n){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Notification no longer exists'});skipped++;continue;}
    const pref=prefs||{};
    const categoryAllowed = n.type==='push_test' ||
-    (n.type?.includes('subscription') ? pref.subscription_updates_enabled!==false :
-     (n.type?.includes('service_request') || n.type?.includes('enquiry')) ? pref.business_enquiries_enabled!==false :
-     n.type?.includes('order') ? pref.orders_enabled!==false :
+    ((n.type?.includes('subscription') || n.category==='subscription') ? pref.subscription_updates_enabled!==false :
+     (n.type?.includes('service_request') || n.type?.includes('enquiry') || n.category==='business') ? pref.business_enquiries_enabled!==false :
+     (n.type?.includes('order') || n.category==='orders') ? pref.orders_enabled!==false :
      n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
      n.category==='gifts' ? pref.gifts_enabled!==false :
      n.type?.startsWith('referral') ? pref.referral_updates_enabled!==false :
