@@ -58,9 +58,12 @@ export const Route = createFileRoute('/service/$slug')({
       { name: s.title, path: `/service/${params.slug}` },
     ]);
 
+    const shortDescription = (s.description || '').replace(/\\s+/g, ' ').trim().slice(0, 95);
+    const shareDescription = [priceLabel(s), store?.display_name ? `Seller: ${store.display_name}` : null, shortDescription].filter(Boolean).join(' · ');
+
     return buildSeoHead({
       title: s.title,
-      description: s.description,
+      description: shareDescription,
       path: `/service/${params.slug}`,
       image: publicMediaUrl(img?.storage_path, 'detail'),
       jsonLd: [serviceJsonLd, ...(breadcrumbs ? [breadcrumbs] : [])],
@@ -170,7 +173,7 @@ function ServiceDetailPage() {
 
         {/* Details Column — Reusing Product Detail Architecture & Spacing */}
         <div>
-          <div className="flex items-start justify-between gap-3"><h1 className="font-display text-2xl font-extrabold md:text-3xl">{s.title}</h1><ShareListingButton title={s.title} description={s.description} price={priceLabel(s)} ownerName={store?.display_name} imageUrl={publicMediaUrl((media ?? []).find((m: any) => (m.kind ?? 'image') === 'image')?.storage_path, 'detail')} path={`/service/${slug}`} className="shrink-0" /></div>
+          <div className="flex items-start justify-between gap-3"><h1 className="font-display text-2xl font-extrabold md:text-3xl">{s.title}</h1><ShareListingButton title={s.title} path={`/service/${slug}`} className="shrink-0" /></div>
           <p className="my-4 font-display text-2xl font-extrabold text-primary">
             {priceLabel(s)}
           </p>
