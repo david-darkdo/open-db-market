@@ -21,8 +21,8 @@ self.addEventListener('push', (event) => {
   const title = String(payload.title || 'Zitro Market').slice(0, 80);
   const options = {
     body: String(payload.body || 'You have a new update on Zitro Market.').slice(0, 180),
-    icon: payload.icon || '/icons/icon-192.png',
-    badge: payload.badge || '/icons/icon-192.png',
+    icon: payload.icon || '/icon-192.png',
+    badge: payload.badge || '/icon-192.png',
     image: payload.image || undefined,
     tag: payload.tag || payload.notificationId || undefined,
     renotify: false,
