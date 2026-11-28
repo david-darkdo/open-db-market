@@ -25,7 +25,7 @@ async function vapidToken(endpoint: string, pub: Uint8Array, priv: Uint8Array) {
  const url=new URL(endpoint), x=b64url(pub.slice(1,33)), y=b64url(pub.slice(33,65));
  const key=await crypto.subtle.importKey('jwk',{kty:'EC',crv:'P-256',x,y,d:b64url(priv),ext:true},{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
  const header=b64url(enc.encode(JSON.stringify({typ:'JWT',alg:'ES256'})));
- const payload=b64url(enc.encode(JSON.stringify({aud:url.origin,exp:Math.floor(Date.now()/1000)+43200,sub:'mailto:notifications@zitromarket.com'})));
+ const payload=b64url(enc.encode(JSON.stringify({aud:url.origin,exp:Math.floor(Date.now()/1000)+43200,sub:'https://zitromarket.com'})));
  const input=enc.encode(header+'.'+payload);
  const signature=derToRaw(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,input)));
  return header+'.'+payload+'.'+b64url(signature);
