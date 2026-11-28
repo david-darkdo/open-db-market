@@ -33,7 +33,7 @@ jobs:
         run: bun install
 
       - name: Lint changed product-upload components
-        run: bunx eslint src/components/ListingWizard.tsx src/components/ProductSeller.tsx
+        run: bunx eslint src/components/ListingWizard.tsx src/components/ProductSeller.tsx src/components/PushNotificationManager.tsx src/routes/admin.push.tsx src/routes/api.cron.push-dispatch.ts src/lib/push.functions.ts src/lib/web-push.server.ts src/lib/auth.tsx src/lib/notifications.ts src/test/web-push.test.ts
 
       - name: Run regression tests
         run: bun run test
