@@ -86,8 +86,12 @@ async function handlePushDispatch(request: Request): Promise<Response> {
    for(const device of devices||[]){
     try{
      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{title:campaign.title,body:campaign.body,url:campaign.destination_url,image:campaign.image_url||undefined,tag:'campaign-'+campaign.id,icon:'/icons/icon-192.png',badge:'/icons/icon-192.png'},process.env as Record<string,string|undefined>);
-     if(result.ok){ok=true;accepted++;await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);}
-     else if(result.status===404||result.status===410){expired++;await sb.from('push_subscriptions').update({is_active:false,last_failure_at:new Date().toISOString()}).eq('id',device.id);}
+     if(result.ok){ok=true;accepted++;await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);
+      await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'sent',reason:'Accepted by push service (display not guaranteed)',subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
+     }
+     else if(result.status===404||result.status===410){expired++;await sb.from('push_subscriptions').update({is_active:false,last_failure_at:new Date().toISOString()}).eq('id',device.id);
+      await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'expired_subscription',reason:'Push service HTTP '+result.status,subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
+     } else { failed++; await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'failed',reason:'Push service HTTP '+result.status,subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}}); }
     }catch{failed++;}
    }
    await sb.from('push_campaign_recipients').update({status:ok?'sent':devices?.length?'failed':'skipped',sent_at:ok?new Date().toISOString():null}).eq('id',recipient.id);
