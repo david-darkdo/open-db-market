@@ -1,0 +1,100 @@
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { BellRing, MonitorSmartphone, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { useAuth } from '@/lib/auth';
+import { getPushPublicKeyFn, listPushDevicesFn, registerPushSubscriptionFn, revokePushDeviceFn } from '@/lib/push.functions';
+
+function decodeKey(value: string) {
+ const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
+ return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+}
+function browserName() {
+ const ua = navigator.userAgent;
+ if (/Edg\//.test(ua)) return 'Edge';
+ if (/Firefox\//.test(ua)) return 'Firefox';
+ if (/Chrome\//.test(ua)) return 'Chrome';
+ if (/Safari\//.test(ua)) return 'Safari';
+ return 'Browser';
+}
+function platformName() {
+ const ua = navigator.userAgent;
+ if (/iPhone|iPad|iPod/.test(ua)) return 'iOS';
+ if (/Android/.test(ua)) return 'Android';
+ if (/Windows/.test(ua)) return 'Windows';
+ if (/Mac/.test(ua)) return 'macOS';
+ return 'Other';
+}
+
+export function PushNotificationManager() {
+ const { user } = useAuth();
+ const qc = useQueryClient();
+ const [busy, setBusy] = useState(false);
+ const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
+ const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+ const { data: devices = [], refetch } = useQuery({
+  queryKey: ['push-devices', user?.id], enabled: !!user?.id && supported, queryFn: () => listPushDevicesFn(),
+ });
+ useEffect(() => {
+  if (typeof window !== 'undefined') setPermission(supported ? Notification.permission : 'unsupported');
+ }, [supported]);
+
+ const enable = async () => {
+  if (!user?.id || busy) return;
+  setBusy(true);
+  try {
+   if (!supported) throw new Error('This browser does not support web push notifications.');
+   const { publicKey } = await getPushPublicKeyFn();
+   if (!publicKey) throw new Error('Push notifications are not configured on the server yet.');
+   const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+   await navigator.serviceWorker.ready;
+   let result = Notification.permission;
+   if (result === 'default') result = await Notification.requestPermission();
+   setPermission(result);
+   if (result !== 'granted') throw new Error(result === 'denied' ? 'Notifications are blocked. Enable them in your browser or site settings.' : 'Notification permission was not granted.');
+   let subscription = await registration.pushManager.getSubscription();
+   if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(publicKey) as BufferSource });
+   const json = subscription.toJSON();
+   if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error('The browser returned an incomplete push subscription.');
+   await registerPushSubscriptionFn({ data: {
+    endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+    deviceLabel: /iPhone|iPad/.test(navigator.userAgent) ? 'Apple device' : /Android/.test(navigator.userAgent) ? 'Android device' : 'Desktop browser',
+    platform: platformName(), browser: browserName(),
+   } });
+   await refetch();
+   toast.success('This device is registered for Zitro Market notifications.');
+  } catch (error) {
+   toast.error(error instanceof Error ? error.message : 'Could not enable notifications.');
+  } finally { setBusy(false); }
+ };
+
+ const revoke = async (id: string) => {
+  try {
+   await revokePushDeviceFn({ data: { id } });
+   await qc.invalidateQueries({ queryKey: ['push-devices', user?.id] });
+   toast.success('Device removed.');
+  } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not remove device.'); }
+ };
+
+ if (!user) return null;
+ return <section className="rounded-2xl border bg-card p-5 space-y-4">
+  <div className="flex items-center gap-2"><BellRing className="size-4 text-primary"/><div>
+   <h2 className="font-display text-base font-extrabold">Phone &amp; Device Notifications</h2>
+   <p className="text-xs text-muted-foreground">Receive important Zitro Market updates even when the app is closed.</p>
+  </div></div>
+  {!supported ? <p className="text-sm text-muted-foreground">This browser does not support Web Push. Try a supported browser. On iPhone/iPad, add Zitro Market to your Home Screen and open it there.</p> :
+   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/60 p-3">
+    <div className="flex items-center gap-2 text-sm"><ShieldCheck className="size-4 text-primary"/><span>{permission === 'granted' ? 'Browser permission granted' : permission === 'denied' ? 'Permission blocked in browser settings' : 'Permission has not been requested'}</span></div>
+    <Button size="sm" onClick={() => void enable()} disabled={busy || permission === 'denied'}>{busy ? 'Enabling…' : <><BellRing className="mr-2 size-4"/>Enable on this device</>}</Button>
+   </div>}
+  {devices.length > 0 && <div className="space-y-2"><p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Registered devices</p>
+   {devices.map((device: any) => <div key={device.id} className="flex items-center justify-between gap-3 rounded-xl border p-3">
+    <div className="flex min-w-0 items-center gap-2"><MonitorSmartphone className="size-4 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="truncate text-sm font-semibold">{device.device_label || device.browser || 'Browser device'}</p><p className="text-[11px] text-muted-foreground">{device.platform || 'Device'} · Last active {new Date(device.last_seen_at).toLocaleDateString()}</p></div></div>
+    <Button size="icon" variant="ghost" aria-label="Remove device" onClick={() => void revoke(device.id)}><Trash2 className="size-4"/></Button>
+   </div>)}
+  </div>}
+  {permission === 'denied' && <p className="text-xs text-muted-foreground">To enable later, open your browser's site settings for zitromarket.com and allow notifications.</p>}
+  {typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent) && <p className="text-xs text-muted-foreground">iPhone/iPad: first use Share → Add to Home Screen, then launch Zitro Market from its Home Screen icon and enable notifications here.</p>}
+ </section>;
+}
