@@ -158,3 +158,20 @@ export const getPushCampaignReportFn = createServerFn({ method: 'POST' })
   if (error) throw new Error(error.message);
   return report || {};
  });
+
+export const sendPushTestNotificationFn = createServerFn({ method: 'POST' })
+ .middleware([requireSupabaseAuth])
+ .handler(async ({ context }) => {
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const { data, error } = await (supabaseAdmin as any).rpc('emit_user_notification', {
+   p_user_id: context.userId, p_type: 'push_test', p_category: 'social',
+   p_title: 'Zitro Market test notification',
+   p_body: 'Your device is registered for Zitro Market push notifications.',
+   p_action_url: '/settings', p_is_mandatory: false,
+   p_metadata: { source: 'user_initiated_device_test' },
+   p_idempotency_key: 'push-test:' + context.userId + ':' + Date.now(),
+  });
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error('The test notification was not created. Check your notification preferences.');
+  return { notificationId: data };
+});
