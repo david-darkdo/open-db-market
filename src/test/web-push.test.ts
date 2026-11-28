@@ -21,7 +21,7 @@ describe('Web Push delivery',()=>{
  afterEach(()=>vi.unstubAllGlobals());
 
  it('encrypts a payload and sends a VAPID-authenticated aes128gcm request',async()=>{
-  Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
+  vi.stubGlobal('crypto',webcrypto);
   const keys=await makeKeys();
   let requestInit:RequestInit|undefined;
   vi.stubGlobal('fetch',vi.fn(async(_input:RequestInfo|URL,init?:RequestInit)=>{
