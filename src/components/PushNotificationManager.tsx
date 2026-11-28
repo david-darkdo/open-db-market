@@ -31,7 +31,7 @@ function platformName() {
 }
 
 export function PushNotificationManager() {
- const { user, loading: authLoading } = useAuth();
+ const { user } = useAuth();
  const syncInFlight = useRef(false);
  const qc = useQueryClient();
  const [busy, setBusy] = useState(false);
