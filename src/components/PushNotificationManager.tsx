@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/lib/auth';
 import { fetchMyNotificationPreferences } from '@/lib/notifications';
-import { getPushPublicKeyFn, listPushDevicesFn, registerPushSubscriptionFn, revokePushDeviceFn, updatePushMarketingPreferencesFn } from '@/lib/push.functions';
+import { getPushPublicKeyFn, listPushDevicesFn, listPushCampaignTaxonomyFn, registerPushSubscriptionFn, revokePushDeviceFn, updatePushMarketingPreferencesFn } from '@/lib/push.functions';
 
 function decodeKey(value: string) {
  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
@@ -37,6 +37,9 @@ export function PushNotificationManager() {
  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
  const [preferredCity, setPreferredCity] = useState('');
  const [preferredRegion, setPreferredRegion] = useState('');
+ const [categoryInterests, setCategoryInterests] = useState<string[]>([]);
+ const [nicheInterests, setNicheInterests] = useState<string[]>([]);
+ const { data: taxonomy } = useQuery({ queryKey: ['push-interest-taxonomy'], enabled: !!user?.id, queryFn: () => listPushCampaignTaxonomyFn() });
  const { data: prefs, refetch: refetchPrefs } = useQuery({ queryKey: ['notification-preferences', user?.id], enabled: !!user?.id, queryFn: () => fetchMyNotificationPreferences() });
  const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
  const { data: devices = [], refetch } = useQuery({
@@ -45,7 +48,7 @@ export function PushNotificationManager() {
  useEffect(() => {
   if (typeof window !== 'undefined') setPermission(supported ? Notification.permission : 'unsupported');
  }, [supported]);
- useEffect(() => { setPreferredCity(prefs?.preferred_city || ''); setPreferredRegion(prefs?.preferred_region || ''); }, [prefs?.preferred_city, prefs?.preferred_region]);
+ useEffect(() => { setPreferredCity(prefs?.preferred_city || ''); setPreferredRegion(prefs?.preferred_region || ''); setCategoryInterests(prefs?.interested_category_ids || []); setNicheInterests(prefs?.interested_niche_ids || []); }, [prefs?.preferred_city, prefs?.preferred_region, prefs?.interested_category_ids, prefs?.interested_niche_ids]);
 
  const savePreference = async (patch: { marketingEnabled?: boolean; pushEnabled?: boolean }) => {
   try { await updatePushMarketingPreferencesFn({ data: patch }); await refetchPrefs(); toast.success('Notification settings saved.'); }
@@ -104,7 +107,7 @@ export function PushNotificationManager() {
    <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">Push notifications</p><p className="text-xs text-muted-foreground">Allow marketplace activity and account updates on this device.</p></div><Switch checked={prefs?.push_enabled !== false} onCheckedChange={value=>void savePreference({pushEnabled:value})}/></div>
    <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">Product recommendations &amp; offers</p><p className="text-xs text-muted-foreground">Optional promotional messages. Critical account and security alerts remain separate.</p></div><Switch checked={prefs?.marketing_enabled === true} onCheckedChange={value=>void savePreference({marketingEnabled:value})}/></div>
   </div>
-  <div className="rounded-xl border bg-background/60 p-3 space-y-3"><div><p className="text-sm font-semibold">Relevant location</p><p className="text-xs text-muted-foreground">Optional city and state preferences help prioritize nearby offers. Zitro does not request precise device location.</p></div><div className="grid grid-cols-2 gap-2"><Input aria-label="Preferred city" placeholder="City (e.g. Abuja)" value={preferredCity} onChange={e=>setPreferredCity(e.target.value)}/><Input aria-label="Preferred state or region" placeholder="State / region" value={preferredRegion} onChange={e=>setPreferredRegion(e.target.value)}/></div><Button size="sm" variant="outline" onClick={()=>void updatePushMarketingPreferencesFn({data:{preferredCity,preferredRegion}}).then(()=>toast.success('Location preference saved.')).catch(()=>toast.error('Could not save location preference.'))}>Save location preference</Button></div>
+  <div className="rounded-xl border bg-background/60 p-3 space-y-3"><div><p className="text-sm font-semibold">Relevant location</p><p className="text-xs text-muted-foreground">Optional city and state preferences help prioritize nearby offers. Zitro does not request precise device location.</p></div><div className="grid grid-cols-2 gap-2"><Input aria-label="Preferred city" placeholder="City (e.g. Abuja)" value={preferredCity} onChange={e=>setPreferredCity(e.target.value)}/><Input aria-label="Preferred state or region" placeholder="State / region" value={preferredRegion} onChange={e=>setPreferredRegion(e.target.value)}/></div><div className="grid gap-2 sm:grid-cols-2"><div><label className="mb-1 block text-xs font-semibold">Product interests</label><select multiple size={4} className="w-full rounded-md border bg-background p-2 text-xs" value={categoryInterests} onChange={e=>setCategoryInterests(Array.from(e.target.selectedOptions).map(o=>o.value))}>{taxonomy?.categories.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div><div><label className="mb-1 block text-xs font-semibold">Business interests</label><select multiple size={4} className="w-full rounded-md border bg-background p-2 text-xs" value={nicheInterests} onChange={e=>setNicheInterests(Array.from(e.target.selectedOptions).map(o=>o.value))}>{taxonomy?.niches.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div></div><Button size="sm" variant="outline" onClick={()=>void updatePushMarketingPreferencesFn({data:{preferredCity,preferredRegion,interestedCategoryIds:categoryInterests,interestedNicheIds:nicheInterests}}).then(()=>toast.success('Location and interest preferences saved.')).catch(()=>toast.error('Could not save preferences.'))}>Save targeting preferences</Button></div>
   {devices.length > 0 && <div className="space-y-2"><p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Registered devices</p>
    {devices.map((device: any) => <div key={device.id} className="flex items-center justify-between gap-3 rounded-xl border p-3">
     <div className="flex min-w-0 items-center gap-2"><MonitorSmartphone className="size-4 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="truncate text-sm font-semibold">{device.device_label || device.browser || 'Browser device'}</p><p className="text-[11px] text-muted-foreground">{device.platform || 'Device'} · Last active {new Date(device.last_seen_at).toLocaleDateString()}</p></div></div>
