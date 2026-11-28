@@ -143,3 +143,12 @@ export const getPushCampaignReportsFn = createServerFn({ method: 'GET' })
   if (error) throw new Error(error.message);
   return data || [];
  });
+
+export const getPushCampaignReportFn = createServerFn({ method: 'POST' })
+ .middleware([requireSupabaseAuth])
+ .inputValidator((input: { campaignId: string }) => input)
+ .handler(async ({ context, data }) => {
+  const { data: report, error } = await (context.supabase as any).rpc('admin_push_campaign_report', { p_campaign_id: data.campaignId });
+  if (error) throw new Error(error.message);
+  return report || {};
+ });
