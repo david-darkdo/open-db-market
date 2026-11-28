@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, MonitorSmartphone, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -31,7 +31,8 @@ function platformName() {
 }
 
 export function PushNotificationManager() {
- const { user } = useAuth();
+ const { user, loading: authLoading } = useAuth();
+ const syncInFlight = useRef(false);
  const qc = useQueryClient();
  const [busy, setBusy] = useState(false);
  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
@@ -55,36 +56,84 @@ export function PushNotificationManager() {
   catch (error) { toast.error(error instanceof Error ? error.message : 'Could not save settings.'); }
  };
 
- const enable = async () => {
-  if (!user?.id || busy) return;
-  setBusy(true);
+ const syncDevice = useCallback(async (allowPermissionPrompt: boolean) => {
+  if (!user?.id || !supported || syncInFlight.current) return;
+  syncInFlight.current = true;
   try {
-   if (!supported) throw new Error('This browser does not support web push notifications.');
    const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent);
    const isInstalled = window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-   if (isAppleMobile && !isInstalled) throw new Error('On iPhone/iPad, first use Share → Add to Home Screen, then open Zitro Market from its Home Screen icon to enable push notifications.');
+   if (isAppleMobile && !isInstalled) {
+    if (allowPermissionPrompt) throw new Error('On iPhone/iPad, first use Share → Add to Home Screen, then open Zitro Market from its Home Screen icon to enable push notifications.');
+    return;
+   }
+   let result = Notification.permission;
+   if (result === 'default' && allowPermissionPrompt) result = await Notification.requestPermission();
+   setPermission(result);
+   if (result !== 'granted') {
+    if (allowPermissionPrompt) throw new Error(result === 'denied' ? 'Notifications are blocked. Enable them in your browser or site settings.' : 'Notification permission was not granted.');
+    return;
+   }
    const { publicKey } = await getPushPublicKeyFn();
    if (!publicKey) throw new Error('Push notifications are not configured on the server yet.');
    const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-   await navigator.serviceWorker.ready;
-   let result = Notification.permission;
-   if (result === 'default') result = await Notification.requestPermission();
-   setPermission(result);
-   if (result !== 'granted') throw new Error(result === 'denied' ? 'Notifications are blocked. Enable them in your browser or site settings.' : 'Notification permission was not granted.');
-   let subscription = await registration.pushManager.getSubscription();
-   if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(publicKey) as BufferSource });
+   const ready = await navigator.serviceWorker.ready;
+   const activeRegistration = ready.active ? ready : registration;
+   if (!activeRegistration.active) throw new Error('Zitro service worker is not active yet. Refresh and try again.');
+   if (!activeRegistration.pushManager) throw new Error('This browser does not expose PushManager for the active service worker.');
+   let subscription = await activeRegistration.pushManager.getSubscription();
+   if (!subscription) subscription = await activeRegistration.pushManager.subscribe({
+    userVisibleOnly: true, applicationServerKey: decodeKey(publicKey) as BufferSource,
+   });
    const json = subscription.toJSON();
    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error('The browser returned an incomplete push subscription.');
    await registerPushSubscriptionFn({ data: {
-    endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+    endpoint: json.endpoint, expirationTime: json.expirationTime,
+    keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
     deviceLabel: /iPhone|iPad/.test(navigator.userAgent) ? 'Apple device' : /Android/.test(navigator.userAgent) ? 'Android device' : 'Desktop browser',
     platform: platformName(), browser: browserName(),
    } });
    await refetch();
-   toast.success('This device is registered for Zitro Market notifications.');
+   if (allowPermissionPrompt) toast.success('This device is registered for Zitro Market notifications.');
   } catch (error) {
-   toast.error(error instanceof Error ? error.message : 'Could not enable notifications.');
-  } finally { setBusy(false); }
+   console.error('[Zitro Push] Device registration/synchronization failed', {
+    userId: user.id, permission: typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
+    serviceWorkerSupported: 'serviceWorker' in navigator, pushManagerSupported: 'PushManager' in window, error,
+   });
+   if (allowPermissionPrompt) toast.error(error instanceof Error ? error.message : 'Could not enable notifications.');
+  } finally { syncInFlight.current = false; }
+ }, [user?.id, supported, refetch]);
+
+ useEffect(() => {
+  if (authLoading || !user?.id || !supported) return;
+  setPermission(Notification.permission);
+  // Existing users who already granted browser permission are synchronized automatically.
+  // Never prompt here: permission is requested only after an explicit user click.
+  if (Notification.permission === 'granted') void syncDevice(false);
+ }, [authLoading, user?.id, supported, syncDevice]);
+
+ useEffect(() => {
+  if (!user?.id || !supported) return;
+  const refresh = () => {
+   if (document.visibilityState === 'visible' && Notification.permission === 'granted') void syncDevice(false);
+  };
+  const onMessage = (event: MessageEvent) => {
+   if (event.data?.type === 'ZITRO_PUSH_SUBSCRIPTION_CHANGED') void syncDevice(false);
+  };
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('pageshow', refresh);
+  navigator.serviceWorker.addEventListener('message', onMessage);
+  return () => {
+   document.removeEventListener('visibilitychange', refresh);
+   window.removeEventListener('pageshow', refresh);
+   navigator.serviceWorker.removeEventListener('message', onMessage);
+  };
+ }, [user?.id, supported, syncDevice]);
+
+ const enable = async () => {
+  if (busy) return;
+  setBusy(true);
+  try { await syncDevice(true); }
+  finally { setBusy(false); }
  };
 
  const sendTest = async () => {
