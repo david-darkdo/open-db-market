@@ -91,6 +91,9 @@ async function handlePushDispatch(request: Request): Promise<Response> {
   await sb.from('push_campaigns').update({status:'sending'}).eq('id',campaign.id);
   const {data:recipients}=await sb.from('push_campaign_recipients').select('id,user_id').eq('campaign_id',campaign.id).eq('status','queued').limit(100);
   for(const recipient of recipients||[]){
+   const since=new Date(Date.now()-24*60*60*1000).toISOString();
+   const {count:recentPromo}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('user_id',recipient.user_id).eq('status','sent').gte('sent_at',since).neq('campaign_id',campaign.id);
+   if((recentPromo||0)>0){await sb.from('push_campaign_recipients').update({status:'skipped'}).eq('id',recipient.id);skipped++;continue;}
    const {data:pref}=await sb.from('notification_preferences').select('marketing_enabled,push_enabled').eq('user_id',recipient.user_id).maybeSingle();
    if(!pref?.marketing_enabled||pref.push_enabled===false){await sb.from('push_campaign_recipients').update({status:'skipped'}).eq('id',recipient.id);skipped++;continue;}
    const {data:devices}=await sb.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id',recipient.user_id).eq('is_active',true);
