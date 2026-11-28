@@ -99,11 +99,11 @@ export const updatePushMarketingPreferencesFn = createServerFn({ method: 'POST' 
 
 export const previewPushCampaignFn = createServerFn({ method: 'POST' })
  .middleware([requireSupabaseAuth])
- .inputValidator((input: { categoryId?: string | null; nicheId?: string | null; city?: string | null; region?: string | null; countryCode?: string | null }) => input)
+ .inputValidator((input: { categoryId?: string | null; nicheId?: string | null; city?: string | null; region?: string | null; countryCode?: string | null; accountType?: string | null }) => input)
  .handler(async ({ context, data }) => {
   const { data: count, error } = await (context.supabase as any).rpc('admin_push_campaign_preview', {
    p_category_id: data.categoryId || null, p_niche_id: data.nicheId || null,
-   p_city: data.city || null, p_region: data.region || null, p_country_code: data.countryCode || null,
+   p_city: data.city || null, p_region: data.region || null, p_country_code: data.countryCode || null, p_account_type: data.accountType || null,
   });
   if (error) throw new Error(error.message);
   return { audienceEstimate: Number(count || 0) };
@@ -114,14 +114,14 @@ export const createPushCampaignFn = createServerFn({ method: 'POST' })
  .inputValidator((input: {
   title: string; body: string; destinationUrl: string; imageUrl?: string | null;
   categoryId?: string | null; nicheId?: string | null; city?: string | null;
-  region?: string | null; countryCode?: string | null; confirm: boolean;
+  region?: string | null; countryCode?: string | null; confirm: boolean; accountType?: string | null;
  }) => input)
  .handler(async ({ context, data }) => {
   const { data: id, error } = await (context.supabase as any).rpc('admin_create_push_campaign', {
    p_title: data.title, p_body: data.body, p_destination_url: data.destinationUrl,
    p_image_url: data.imageUrl || null, p_category_id: data.categoryId || null,
    p_niche_id: data.nicheId || null, p_city: data.city || null, p_region: data.region || null,
-   p_country_code: data.countryCode || null, p_confirm: data.confirm,
+   p_country_code: data.countryCode || null, p_confirm: data.confirm, p_account_type: data.accountType || null,
   });
   if (error) throw new Error(error.message);
   return { id };
