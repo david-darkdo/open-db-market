@@ -170,7 +170,7 @@ function ServiceDetailPage() {
 
         {/* Details Column — Reusing Product Detail Architecture & Spacing */}
         <div>
-          <div className="flex items-start justify-between gap-3"><h1 className="font-display text-2xl font-extrabold md:text-3xl">{s.title}</h1><ShareListingButton title={s.title} description={s.description} path={`/service/${slug}`} className="shrink-0" /></div>
+          <div className="flex items-start justify-between gap-3"><h1 className="font-display text-2xl font-extrabold md:text-3xl">{s.title}</h1><ShareListingButton title={s.title} description={s.description} price={priceLabel(s)} ownerName={store?.display_name} imageUrl={publicMediaUrl((media ?? []).find((m: any) => (m.kind ?? 'image') === 'image')?.storage_path, 'detail')} path={`/service/${slug}`} className="shrink-0" /></div>
           <p className="my-4 font-display text-2xl font-extrabold text-primary">
             {priceLabel(s)}
           </p>
