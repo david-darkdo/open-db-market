@@ -27,9 +27,10 @@ function PushCampaignPage(){
  const [city,setCity]=useState('');
  const [region,setRegion]=useState('');
  const [countryCode,setCountryCode]=useState('NG');
+ const [accountType,setAccountType]=useState('');
  const [estimate,setEstimate]=useState<number|null>(null);
  const [busy,setBusy]=useState(false);
- const target={categoryId:categoryId||null,nicheId:nicheId||null,city:city||null,region:region||null,countryCode:countryCode||null};
+ const target={categoryId:categoryId||null,nicheId:nicheId||null,city:city||null,region:region||null,countryCode:countryCode||null,accountType:accountType||null};
  const preview=async()=>{
   setBusy(true);try{const result=await previewPushCampaignFn({data:target});setEstimate(result.audienceEstimate);toast.success('Audience estimate refreshed.')}catch(e){toast.error(e instanceof Error?e.message:'Could not preview audience.')}finally{setBusy(false);}
  };
@@ -51,6 +52,7 @@ function PushCampaignPage(){
    <div className="flex items-center gap-2"><MapPin className="size-4 text-primary"/><h2 className="font-bold">Audience targeting</h2></div>
    <p className="text-xs text-muted-foreground">Audience members must have enabled both push notifications and marketing messages. Location uses saved preferences and merchant/storefront locations only.</p>
    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="space-y-1"><Label>Account audience</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={accountType} onChange={e=>setAccountType(e.target.value)}><option value="">All account types</option><option value="buyer">Buyers</option><option value="product_seller">Product sellers</option><option value="service_provider">Service providers</option></select></div>
     <div className="space-y-1"><Label>Product category</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={categoryId} onChange={e=>setCategoryId(e.target.value)}><option value="">All categories</option>{taxonomy?.categories.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
     <div className="space-y-1"><Label>Business niche</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={nicheId} onChange={e=>setNicheId(e.target.value)}><option value="">All niches</option>{taxonomy?.niches.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
     <div className="space-y-1"><Label>City</Label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="Abuja"/></div>
