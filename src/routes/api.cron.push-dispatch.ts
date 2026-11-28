@@ -90,7 +90,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
      else if(result.status===404||result.status===410){expired++;await sb.from('push_subscriptions').update({is_active:false,last_failure_at:new Date().toISOString()}).eq('id',device.id);}
     }catch{failed++;}
    }
-   await sb.from('push_campaign_recipients').update({status:ok?'sent':devices?.length?'failed':'skipped'}).eq('id',recipient.id);
+   await sb.from('push_campaign_recipients').update({status:ok?'sent':devices?.length?'failed':'skipped',sent_at:ok?new Date().toISOString():null}).eq('id',recipient.id);
   }
   const {count}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('campaign_id',campaign.id).eq('status','queued');
   if(!count) await sb.from('push_campaigns').update({status:'sent',completed_at:new Date().toISOString()}).eq('id',campaign.id);
