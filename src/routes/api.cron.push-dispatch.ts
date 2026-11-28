@@ -45,6 +45,8 @@ async function handlePushDispatch(request: Request): Promise<Response> {
     ((n.type?.includes('subscription') || n.category==='subscription') ? pref.subscription_updates_enabled!==false :
      (n.type?.includes('service_request') || n.type?.includes('enquiry') || n.category==='business') ? pref.business_enquiries_enabled!==false :
      (n.type?.includes('order') || n.category==='orders') ? pref.orders_enabled!==false :
+     n.type==='comment_reply' ? pref.replies_enabled!==false :
+     n.type==='listing_comment' ? pref.comments_enabled!==false :
      n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
      n.category==='gifts' ? pref.gifts_enabled!==false :
      (n.type?.startsWith('referral') || n.type?.includes('marketer')) ? pref.referral_updates_enabled!==false :
