@@ -29,7 +29,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
  const {createClient}=await import('@supabase/supabase-js');
  const sb=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
  let accepted=0,failed=0,skipped=0,expired=0;
- const {data:batch,error:claimError}=await sb.rpc('claim_push_dispatch_batch',{p_limit:50});
+ const {data:batch,error:claimError}=await sb.rpc('claim_push_dispatch_batch',{p_limit:20});
  if(claimError) return json({success:false,error:claimError.message},500);
  for(const item of batch||[]){
   try{
@@ -85,11 +85,11 @@ async function handlePushDispatch(request: Request): Promise<Response> {
  }
 
  // Process a bounded number of manually confirmed promotional campaign recipients.
- const {data:campaigns}=await sb.from('push_campaigns').select('id,title,body,destination_url,image_url').in('status',['queued','sending']).limit(5);
+ const {data:campaigns}=await sb.from('push_campaigns').select('id,title,body,destination_url,image_url').in('status',['queued','sending']).limit(1);
  let campaignsProcessed=0;
  for(const campaign of campaigns||[]){
   await sb.from('push_campaigns').update({status:'sending'}).eq('id',campaign.id);
-  const {data:recipients}=await sb.from('push_campaign_recipients').select('id,user_id').eq('campaign_id',campaign.id).eq('status','queued').limit(100);
+  const {data:recipients}=await sb.from('push_campaign_recipients').select('id,user_id').eq('campaign_id',campaign.id).eq('status','queued').limit(20);
   for(const recipient of recipients||[]){
    const since=new Date(Date.now()-24*60*60*1000).toISOString();
    const {count:recentPromo}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('user_id',recipient.user_id).eq('status','sent').gte('sent_at',since).neq('campaign_id',campaign.id);
