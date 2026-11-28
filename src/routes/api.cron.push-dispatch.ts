@@ -89,34 +89,55 @@ async function handlePushDispatch(request: Request): Promise<Response> {
  }
 
  // Process a bounded number of manually confirmed promotional campaign recipients.
- const {data:campaigns}=await sb.from('push_campaigns').select('id,title,body,destination_url,image_url').in('status',['queued','sending']).limit(1);
+ const {data:campaigns}=await sb.from('push_campaigns').select('id,title,body,destination_url,image_url').in('status',['queued','sending']).order('created_at',{ascending:true}).limit(1);
  let campaignsProcessed=0;
  for(const campaign of campaigns||[]){
   await sb.from('push_campaigns').update({status:'sending'}).eq('id',campaign.id);
-  const {data:recipients}=await sb.from('push_campaign_recipients').select('id,user_id').eq('campaign_id',campaign.id).eq('status','queued').limit(20);
+  const {data:recipients,error:campaignClaimError}=await sb.rpc('claim_push_campaign_recipients',{p_campaign_id:campaign.id,p_limit:20});
+  if(campaignClaimError) throw campaignClaimError;
   for(const recipient of recipients||[]){
-   const since=new Date(Date.now()-24*60*60*1000).toISOString();
-   const {count:recentPromo}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('user_id',recipient.user_id).eq('status','sent').gte('sent_at',since).neq('campaign_id',campaign.id);
-   if((recentPromo||0)>0){await sb.from('push_campaign_recipients').update({status:'skipped'}).eq('id',recipient.id);skipped++;continue;}
-   const {data:pref}=await sb.from('notification_preferences').select('marketing_enabled,push_enabled').eq('user_id',recipient.user_id).maybeSingle();
-   if(!pref?.marketing_enabled||pref.push_enabled===false){await sb.from('push_campaign_recipients').update({status:'skipped'}).eq('id',recipient.id);skipped++;continue;}
-   const {data:devices}=await sb.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id',recipient.user_id).eq('is_active',true);
-   let ok=false;
-   for(const device of devices||[]){
-    try{
-     const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{title:campaign.title,body:campaign.body,url:campaign.destination_url,image:campaign.image_url||undefined,tag:'campaign-'+campaign.id,icon:'/icons/icon-192.png',badge:'/icons/icon-192.png'},process.env as Record<string,string|undefined>);
-     if(result.ok){ok=true;accepted++;await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);
-      await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'sent',reason:'Accepted by push service (display not guaranteed)',subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
+   try{
+    const since=new Date(Date.now()-24*60*60*1000).toISOString();
+    const {count:recentPromo}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('user_id',recipient.user_id).eq('status','sent').gte('sent_at',since).neq('campaign_id',campaign.id);
+    if((recentPromo||0)>0){
+     await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Another promotional push was accepted within the previous 24 hours'});skipped++;continue;
+    }
+    const {data:pref}=await sb.from('notification_preferences').select('marketing_enabled,push_enabled').eq('user_id',recipient.user_id).maybeSingle();
+    if(!pref?.marketing_enabled||pref.push_enabled===false){
+     await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Marketing or push preference disabled'});skipped++;continue;
+    }
+    const {data:devices}=await sb.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id',recipient.user_id).eq('is_active',true);
+    if(!devices?.length){
+     await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'No active device subscription'});skipped++;continue;
+    }
+    let ok=false;
+    for(const device of devices){
+     try{
+      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{title:campaign.title,body:campaign.body,url:campaign.destination_url,image:campaign.image_url||undefined,tag:'campaign-'+campaign.id,icon:'/icon-192.png',badge:'/icon-192.png'},process.env as Record<string,string|undefined>);
+      if(result.ok){
+       ok=true;accepted++;
+       await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);
+       await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'sent',reason:'Accepted by push service (display not guaranteed)',subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
+      }else if(result.status===404||result.status===410){
+       expired++;await sb.from('push_subscriptions').update({is_active:false,last_failure_at:new Date().toISOString()}).eq('id',device.id);
+       await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'expired_subscription',reason:'Push service HTTP '+result.status,subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
+      }else{
+       failed++;
+       await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'failed',reason:'Push service HTTP '+result.status,subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
+      }
+     }catch(error){
+      failed++;
+      await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'failed',reason:String(error).slice(0,500),subscription_id:device.id,metadata:{campaign_id:campaign.id}});
      }
-     else if(result.status===404||result.status===410){expired++;await sb.from('push_subscriptions').update({is_active:false,last_failure_at:new Date().toISOString()}).eq('id',device.id);
-      await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'expired_subscription',reason:'Push service HTTP '+result.status,subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
-     } else { failed++; await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'failed',reason:'Push service HTTP '+result.status,subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}}); }
-    }catch{failed++;}
+    }
+    await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:ok?'sent':'failed',p_error:ok?null:'No device accepted the push'});
+   }catch(error){
+    failed++;
+    await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'failed',p_error:String(error).slice(0,500)});
    }
-   await sb.from('push_campaign_recipients').update({status:ok?'sent':devices?.length?'failed':'skipped',sent_at:ok?new Date().toISOString():null}).eq('id',recipient.id);
   }
-  const {count}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('campaign_id',campaign.id).eq('status','queued');
-  if(!count) await sb.from('push_campaigns').update({status:'sent',completed_at:new Date().toISOString()}).eq('id',campaign.id);
+  const {count:pending}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('campaign_id',campaign.id).in('status',['queued','processing']);
+  if(!pending) await sb.from('push_campaigns').update({status:'sent',completed_at:new Date().toISOString()}).eq('id',campaign.id);
   campaignsProcessed++;
  }
  return json({success:true,claimed:batch?.length||0,accepted,failed,skipped,expired,campaignsProcessed,timestamp:new Date().toISOString()});
