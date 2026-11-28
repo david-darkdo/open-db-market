@@ -42,6 +42,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
    if(!n){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Notification no longer exists'});skipped++;continue;}
    const pref=prefs||{};
    const allowed=n.is_mandatory===true || (pref.push_enabled!==false && (
+    n.type==='push_test' ||
     (n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
      n.category==='gifts' ? pref.gifts_enabled!==false :
      n.type?.startsWith('referral') ? pref.referral_updates_enabled!==false :
