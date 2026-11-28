@@ -41,17 +41,16 @@ async function handlePushDispatch(request: Request): Promise<Response> {
    ]);
    if(!n){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Notification no longer exists'});skipped++;continue;}
    const pref=prefs||{};
-   const allowed=n.is_mandatory===true || (pref.push_enabled!==false && (
-    n.type==='push_test' ||
-    n.type?.includes('subscription') ? pref.subscription_updates_enabled!==false :
-    (n.type?.includes('service_request') || n.type?.includes('enquiry')) ? pref.business_enquiries_enabled!==false :
-    n.type?.includes('order') ? pref.orders_enabled!==false :
-    (n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
+   const categoryAllowed = n.type==='push_test' ||
+    (n.type?.includes('subscription') ? pref.subscription_updates_enabled!==false :
+     (n.type?.includes('service_request') || n.type?.includes('enquiry')) ? pref.business_enquiries_enabled!==false :
+     n.type?.includes('order') ? pref.orders_enabled!==false :
+     n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
      n.category==='gifts' ? pref.gifts_enabled!==false :
      n.type?.startsWith('referral') ? pref.referral_updates_enabled!==false :
      n.category==='marketing' ? pref.marketing_enabled===true :
-     pref.system_alerts_enabled!==false))
-   );
+     pref.system_alerts_enabled!==false);
+   const allowed = n.is_mandatory===true || (pref.push_enabled!==false && categoryAllowed);
    if(!allowed){
     await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'skipped_by_preference',reason:'Push disabled by user preference',notification_id:n.id,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
     await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Disabled by notification preference'});skipped++;continue;
