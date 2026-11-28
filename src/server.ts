@@ -60,7 +60,7 @@ async function fetchHandler(request: Request, env: unknown, ctx: unknown) {
 
 export default {
   fetch: fetchHandler,
-  scheduled(_controller: { cron: string; scheduledTime: number }, _env: unknown, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+  scheduled(_controller: { cron: string; scheduledTime: number }, env: unknown, ctx: { waitUntil(promise: Promise<unknown>): void }) {
     const secret = process.env['CRON_SECRET'] || '';
     if (!secret) { console.error('[push-dispatch] CRON_SECRET is not configured'); return; }
     const request = new Request('https://zitromarket.com/api/cron/push-dispatch', {
