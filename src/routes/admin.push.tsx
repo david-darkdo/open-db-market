@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { pageHead } from '@/lib/seo';
-import { createPushCampaignFn, listPushCampaignTaxonomyFn, previewPushCampaignFn } from '@/lib/push.functions';
+import { createPushCampaignFn, getPushCampaignReportsFn, listPushCampaignTaxonomyFn, previewPushCampaignFn } from '@/lib/push.functions';
 
 export const Route=createFileRoute('/admin/push')({
  head:()=>pageHead('Push Campaigns','Create and dispatch targeted Zitro Market push campaigns.',{noindex:true}),
@@ -17,6 +17,7 @@ export const Route=createFileRoute('/admin/push')({
 
 function PushCampaignPage(){
  const {data:taxonomy}=useQuery({queryKey:['push-campaign-taxonomy'],queryFn:()=>listPushCampaignTaxonomyFn()});
+ const {data:reports=[]}=useQuery({queryKey:['push-campaign-reports'],queryFn:()=>getPushCampaignReportsFn(),refetchInterval:30000});
  const [title,setTitle]=useState('');
  const [body,setBody]=useState('');
  const [destinationUrl,setDestinationUrl]=useState('/search');
@@ -61,6 +62,9 @@ function PushCampaignPage(){
     {estimate!==null&&<span className="text-sm font-semibold text-primary">{estimate.toLocaleString()} eligible accounts</span>}
    </div>
    <Button type="button" disabled={busy||estimate===null||estimate===0} onClick={()=>void dispatch()}><Send className="mr-2 size-4"/>Confirm &amp; queue campaign</Button>
+  </section>
+  <section className="rounded-2xl border bg-card p-5 space-y-3"><h2 className="font-bold">Campaign delivery reports</h2>
+   {reports.length===0?<p className="text-sm text-muted-foreground">No campaigns have been created yet.</p>:reports.map((item:any)=><div key={item.id} className="rounded-xl border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{item.title}</p><span className="rounded-full bg-secondary px-2 py-1 text-[10px] font-bold uppercase">{item.status}</span></div><p className="mt-1 text-xs text-muted-foreground">Audience {item.audience_estimate??0} · Sent {item.sent??0} · Failed {item.failed??0} · Queued {item.queued??0} · Skipped {item.skipped??0}</p></div>)}
   </section>
  </main>;
 }
