@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { ListingMediaGallery, type MediaGalleryItem } from '@/components/ListingMediaGallery';
 import { ListingCommentsSection } from '@/components/ListingCommentsSection';
+import { ShareListingButton } from '@/components/ShareListingButton';
 
 const serviceQuery = (slug: string) =>
   queryOptions({
@@ -169,7 +170,7 @@ function ServiceDetailPage() {
 
         {/* Details Column — Reusing Product Detail Architecture & Spacing */}
         <div>
-          <h1 className="font-display text-2xl font-extrabold md:text-3xl">{s.title}</h1>
+          <div className="flex items-start justify-between gap-3"><h1 className="font-display text-2xl font-extrabold md:text-3xl">{s.title}</h1><ShareListingButton title={s.title} description={s.description} path={`/service/${slug}`} className="shrink-0" /></div>
           <p className="my-4 font-display text-2xl font-extrabold text-primary">
             {priceLabel(s)}
           </p>
