@@ -28,13 +28,12 @@ async function handlePushDispatch(request: Request): Promise<Response> {
    ]);
    if(!n){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Notification no longer exists'});skipped++;continue;}
    const pref=prefs||{};
-   const allowed=pref.push_enabled!==false && (
-    n.is_mandatory===true ||
+   const allowed=n.is_mandatory===true || (pref.push_enabled!==false && (
     (n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
      n.category==='gifts' ? pref.gifts_enabled!==false :
      n.type?.startsWith('referral') ? pref.referral_updates_enabled!==false :
      n.category==='marketing' ? pref.marketing_enabled===true :
-     pref.system_alerts_enabled!==false)
+     pref.system_alerts_enabled!==false))
    );
    if(!allowed){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Disabled by notification preference'});skipped++;continue;}
    if(!devices?.length){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'No active push subscriptions'});skipped++;continue;}
