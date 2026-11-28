@@ -133,3 +133,13 @@ export const listPushCampaignTaxonomyFn = createServerFn({ method: 'GET' })
   if (nicheError) throw new Error(nicheError.message);
   return { categories: categories || [], niches: niches || [] };
 });
+
+export const getPushCampaignReportsFn = createServerFn({ method: 'GET' })
+ .middleware([requireSupabaseAuth])
+ .handler(async ({ context }) => {
+  const { data, error } = await context.supabase.from('push_campaigns')
+   .select('id,title,status,audience_estimate,created_at,completed_at')
+   .order('created_at', { ascending: false }).limit(20);
+  if (error) throw new Error(error.message);
+  return data || [];
+ });
