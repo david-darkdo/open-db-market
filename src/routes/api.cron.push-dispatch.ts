@@ -1,0 +1,99 @@
+import { createFileRoute } from '@tanstack/react-router';
+import { sendWebPush } from '@/lib/web-push.server';
+
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+ status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+});
+
+async function handlePushDispatch(request: Request): Promise<Response> {
+ const secret=(process.env['CRON_SECRET']||'').trim();
+ if(!secret) return json({success:false,error:'CRON_SECRET is not configured'},503);
+ const auth=request.headers.get('authorization')||'';
+ if(auth!==`Bearer ${secret}` && request.headers.get('x-cron-secret')!==secret) return json({success:false,error:'Unauthorized'},401);
+ const url=process.env['SUPABASE_URL']||process.env['VITE_SUPABASE_URL'];
+ const serviceKey=process.env['SUPABASE_SERVICE_ROLE_KEY'];
+ if(!url||!serviceKey) return json({success:false,error:'Supabase service credentials are not configured'},503);
+ if(!process.env['VAPID_PUBLIC_KEY']||!process.env['VAPID_PRIVATE_KEY']) return json({success:false,error:'VAPID keys are not configured'},503);
+ const {createClient}=await import('@supabase/supabase-js');
+ const sb=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+ let accepted=0,failed=0,skipped=0,expired=0;
+ const {data:batch,error:claimError}=await sb.rpc('claim_push_dispatch_batch',{p_limit:50});
+ if(claimError) return json({success:false,error:claimError.message},500);
+ for(const item of batch||[]){
+  try{
+   const [{data:n},{data:prefs},{data:devices}] = await Promise.all([
+    sb.from('notifications').select('id,user_id,type,category,title,body,action_url,is_mandatory,metadata,created_at').eq('id',item.notification_id).maybeSingle(),
+    sb.from('notification_preferences').select('*').eq('user_id',item.user_id).maybeSingle(),
+    sb.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id',item.user_id).eq('is_active',true),
+   ]);
+   if(!n){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Notification no longer exists'});skipped++;continue;}
+   const pref=prefs||{};
+   const allowed=pref.push_enabled!==false && (
+    n.is_mandatory===true ||
+    (n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
+     n.category==='gifts' ? pref.gifts_enabled!==false :
+     n.type?.startsWith('referral') ? pref.referral_updates_enabled!==false :
+     n.category==='marketing' ? pref.marketing_enabled===true :
+     pref.system_alerts_enabled!==false)
+   );
+   if(!allowed){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Disabled by notification preference'});skipped++;continue;}
+   if(!devices?.length){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'No active push subscriptions'});skipped++;continue;}
+   let successCount=0;
+   for(const device of devices){
+    try{
+     const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{
+      title:n.title||'Zitro Market',body:n.body||'You have a new update on Zitro Market.',
+      url:n.action_url||'/activity',notificationId:n.id,
+      icon:'/icons/icon-192.png',badge:'/icons/icon-192.png',timestamp:new Date(n.created_at).getTime(),
+     },process.env as Record<string,string|undefined>);
+     if(result.ok){
+      successCount++;accepted++;
+      await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),last_seen_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);
+      await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'sent',reason:'Accepted by push service (display not guaranteed)',notification_id:n.id,subscription_id:device.id,http_status:result.status,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
+     }else{
+      if(result.status===404||result.status===410){expired++;await sb.from('push_subscriptions').update({is_active:false,last_failure_at:new Date().toISOString()}).eq('id',device.id);}
+      else await sb.from('push_subscriptions').update({last_failure_at:new Date().toISOString(),failure_count:(device.failure_count||0)+1}).eq('id',device.id);
+      failed++;
+      await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:result.status===404||result.status===410?'expired_subscription':'failed',reason:'Push service HTTP '+result.status,notification_id:n.id,subscription_id:device.id,http_status:result.status,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
+     }
+    }catch(e){
+     failed++;
+     await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'failed',reason:String(e).slice(0,500),notification_id:n.id,subscription_id:device.id,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
+    }
+   }
+   await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:successCount?'sent':'failed',p_error:successCount?null:'No device accepted the push'});
+  }catch(e){
+   failed++;await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'failed',p_error:String(e).slice(0,800)});
+  }
+ }
+
+ // Process a bounded number of manually confirmed promotional campaign recipients.
+ const {data:campaigns}=await sb.from('push_campaigns').select('id,title,body,destination_url,image_url').in('status',['queued','sending']).limit(5);
+ let campaignsProcessed=0;
+ for(const campaign of campaigns||[]){
+  await sb.from('push_campaigns').update({status:'sending'}).eq('id',campaign.id);
+  const {data:recipients}=await sb.from('push_campaign_recipients').select('id,user_id').eq('campaign_id',campaign.id).eq('status','queued').limit(100);
+  for(const recipient of recipients||[]){
+   const {data:pref}=await sb.from('notification_preferences').select('marketing_enabled,push_enabled').eq('user_id',recipient.user_id).maybeSingle();
+   if(!pref?.marketing_enabled||pref.push_enabled===false){await sb.from('push_campaign_recipients').update({status:'skipped'}).eq('id',recipient.id);skipped++;continue;}
+   const {data:devices}=await sb.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id',recipient.user_id).eq('is_active',true);
+   let ok=false;
+   for(const device of devices||[]){
+    try{
+     const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{title:campaign.title,body:campaign.body,url:campaign.destination_url,image:campaign.image_url||undefined,tag:'campaign-'+campaign.id,icon:'/icons/icon-192.png',badge:'/icons/icon-192.png'},process.env as Record<string,string|undefined>);
+     if(result.ok){ok=true;accepted++;await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);}
+     else if(result.status===404||result.status===410){expired++;await sb.from('push_subscriptions').update({is_active:false,last_failure_at:new Date().toISOString()}).eq('id',device.id);}
+    }catch{failed++;}
+   }
+   await sb.from('push_campaign_recipients').update({status:ok?'sent':devices?.length?'failed':'skipped'}).eq('id',recipient.id);
+  }
+  const {count}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('campaign_id',campaign.id).eq('status','queued');
+  if(!count) await sb.from('push_campaigns').update({status:'sent',completed_at:new Date().toISOString()}).eq('id',campaign.id);
+  campaignsProcessed++;
+ }
+ return json({success:true,claimed:batch?.length||0,accepted,failed,skipped,expired,campaignsProcessed,timestamp:new Date().toISOString()});
+}
+
+export const Route=createFileRoute('/api/cron/push-dispatch')({
+ server:{handlers:{GET:async({request})=>handlePushDispatch(request),POST:async({request})=>handlePushDispatch(request)}},
+});
