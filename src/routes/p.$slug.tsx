@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductLike } from '@/components/ProductLike';
+import { ShareListingButton } from '@/components/ShareListingButton';
 import { ListingCommentsSection } from '@/components/ListingCommentsSection';
 import { useMySeller } from '@/lib/seller';
 import { useAuth } from '@/lib/auth';
@@ -227,7 +228,7 @@ function Product() {
               ))}
             </dl>
           )}
-          <ProductLike listingId={l.id} isOwner={isOwner} />
+          <div className="my-4 flex flex-wrap items-center gap-2"><ProductLike listingId={l.id} isOwner={isOwner} /><ShareListingButton title={l.title} description={l.description} path={`/p/${slug}`} /></div>
           <ProductActions listingId={l.id} slug={slug} />
           {data.seller && data.store && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">
