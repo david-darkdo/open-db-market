@@ -31,6 +31,11 @@ export const registerPushSubscriptionFn = createServerFn({ method: 'POST' })
  .handler(async ({ context, data }) => {
   const keys = validateSubscription(data);
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const { data: existing } = await (supabaseAdmin as any).from('push_subscriptions').select('id').eq('user_id', context.userId).eq('endpoint', keys.endpoint).maybeSingle();
+  if (!existing) {
+   const { count } = await (supabaseAdmin as any).from('push_subscriptions').select('id', { count: 'exact', head: true }).eq('user_id', context.userId).eq('is_active', true);
+   if ((count || 0) >= 10) throw new Error('A maximum of 10 active devices can be registered per account. Remove an older device first.');
+  }
   const { error } = await (supabaseAdmin as any).from('push_subscriptions').upsert({
    user_id: context.userId, endpoint: keys.endpoint, p256dh: keys.p256dh, auth: keys.auth,
    device_label: String(data.deviceLabel || 'Browser device').slice(0,80),
