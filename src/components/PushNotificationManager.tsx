@@ -60,6 +60,9 @@ export function PushNotificationManager() {
   setBusy(true);
   try {
    if (!supported) throw new Error('This browser does not support web push notifications.');
+   const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent);
+   const isInstalled = window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+   if (isAppleMobile && !isInstalled) throw new Error('On iPhone/iPad, first use Share → Add to Home Screen, then open Zitro Market from its Home Screen icon to enable push notifications.');
    const { publicKey } = await getPushPublicKeyFn();
    if (!publicKey) throw new Error('Push notifications are not configured on the server yet.');
    const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
