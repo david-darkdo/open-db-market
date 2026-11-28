@@ -66,7 +66,7 @@ function PushCampaignPage(){
    <Button type="button" disabled={busy||estimate===null||estimate===0} onClick={()=>void dispatch()}><Send className="mr-2 size-4"/>Confirm &amp; queue campaign</Button>
   </section>
   <section className="rounded-2xl border bg-card p-5 space-y-3"><h2 className="font-bold">Campaign delivery reports</h2>
-   {reports.length===0?<p className="text-sm text-muted-foreground">No campaigns have been created yet.</p>:reports.map((item:any)=><div key={item.id} className="rounded-xl border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{item.title}</p><span className="rounded-full bg-secondary px-2 py-1 text-[10px] font-bold uppercase">{item.status==='sent'?'Dispatch complete':item.status}</span></div><p className="mt-1 text-xs text-muted-foreground">Audience {item.audience_estimate??0} · Push-service accepted {item.sent??0} · Failed {item.failed??0} · Queued {item.queued??0} · Skipped {item.skipped??0}</p></div>)}
+   {reports.length===0?<p className="text-sm text-muted-foreground">No campaigns have been created yet.</p>:reports.map((item:any)=><div key={item.id} className="rounded-xl border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{item.title}</p><span className="rounded-full bg-secondary px-2 py-1 text-[10px] font-bold uppercase">{item.status==='sent'?'Dispatch complete':item.status}</span></div><p className="mt-1 text-xs text-muted-foreground">Audience {item.audience_estimate??0} · Push-service accepted {item.sent??0} · Failed {item.failed??0} · Queued {item.queued??0} · Processing {item.processing??0} · Skipped {item.skipped??0}</p></div>)}
   </section>
  </main>;
 }
