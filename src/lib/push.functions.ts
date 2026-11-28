@@ -137,11 +137,9 @@ export const listPushCampaignTaxonomyFn = createServerFn({ method: 'GET' })
 export const getPushCampaignReportsFn = createServerFn({ method: 'GET' })
  .middleware([requireSupabaseAuth])
  .handler(async ({ context }) => {
-  const { data, error } = await context.supabase.from('push_campaigns')
-   .select('id,title,status,audience_estimate,created_at,completed_at')
-   .order('created_at', { ascending: false }).limit(20);
+  const { data, error } = await (context.supabase as any).rpc('admin_push_campaign_reports');
   if (error) throw new Error(error.message);
-  return data || [];
+  return Array.isArray(data) ? data : [];
  });
 
 export const getPushCampaignReportFn = createServerFn({ method: 'POST' })
