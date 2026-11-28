@@ -16,7 +16,9 @@ function validateSubscription(input: SubscriptionInput) {
  const auth = String(input?.keys?.auth || '');
  let parsed: URL;
  try { parsed = new URL(endpoint); } catch { throw new Error('Invalid push endpoint'); }
- if (parsed.protocol !== 'https:' || endpoint.length > 2048) throw new Error('Invalid push endpoint');
+ const host = parsed.hostname.toLowerCase();
+ const allowedHost = host === 'fcm.googleapis.com' || host === 'web.push.apple.com' || host.endsWith('.push.services.mozilla.com') || host.endsWith('.notify.windows.com') || host.endsWith('.push.apple.com');
+ if (parsed.protocol !== 'https:' || endpoint.length > 2048 || !allowedHost) throw new Error('Unsupported or invalid browser push endpoint');
  if (!/^[A-Za-z0-9_-]{40,200}$/.test(p256dh) || !/^[A-Za-z0-9_-]{16,100}$/.test(auth)) throw new Error('Invalid push encryption keys');
  return { endpoint, p256dh, auth };
 }
