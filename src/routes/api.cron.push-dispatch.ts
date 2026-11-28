@@ -1,6 +1,18 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { sendWebPush } from '@/lib/web-push.server';
 
+function safeNotificationBody(notification: any) {
+ if (notification.is_mandatory) return 'An important account or security notice is available. Tap to review.';
+ if (notification.type === 'listing_comment') return 'Someone commented on your listing. Tap to respond.';
+ if (notification.type === 'comment_reply') return 'Someone replied to your comment. Tap to view the discussion.';
+ if (notification.type?.includes('gift')) return 'You received a Coin gift on Zitro Market.';
+ if (notification.type === 'service_request') return 'A customer has requested your service. Tap to review.';
+ if (notification.type?.startsWith('referral')) return 'You have a referral or reward update. Tap to review.';
+ if (notification.type === 'subscription') return 'Your business subscription has an update. Tap to review.';
+ if (notification.type === 'moderation') return 'There is an update about your listing or account. Tap to review.';
+ return 'You have a new update on Zitro Market. Tap to review.';
+}
+
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
 });
@@ -47,7 +59,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
    for(const device of devices){
     try{
      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{
-      title:n.title||'Zitro Market',body:n.body||'You have a new update on Zitro Market.',
+      title:n.title||'Zitro Market',body:safeNotificationBody(n),
       url:n.action_url||'/activity',notificationId:n.id,
       icon:'/icons/icon-192.png',badge:'/icons/icon-192.png',timestamp:new Date(n.created_at).getTime(),
      },process.env as Record<string,string|undefined>);
