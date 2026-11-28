@@ -104,14 +104,6 @@ export function PushNotificationManager() {
  }, [user?.id, supported, refetch]);
 
  useEffect(() => {
-  if (authLoading || !user?.id || !supported) return;
-  setPermission(Notification.permission);
-  // Existing users who already granted browser permission are synchronized automatically.
-  // Never prompt here: permission is requested only after an explicit user click.
-  if (Notification.permission === 'granted') void syncDevice(false);
- }, [authLoading, user?.id, supported, syncDevice]);
-
- useEffect(() => {
   if (!user?.id || !supported) return;
   const refresh = () => {
    if (document.visibilityState === 'visible' && Notification.permission === 'granted') void syncDevice(false);
