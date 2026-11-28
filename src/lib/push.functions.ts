@@ -36,7 +36,7 @@ export const registerPushSubscriptionFn = createServerFn({ method: 'POST' })
    device_label: String(data.deviceLabel || 'Browser device').slice(0,80),
    platform: String(data.platform || 'unknown').slice(0,40),
    browser: String(data.browser || 'unknown').slice(0,60),
-   user_agent: (typeof navigator === 'undefined' ? null : navigator.userAgent),
+   user_agent: null,
    is_active: true, last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString(),
    failure_count: 0,
   }, { onConflict: 'endpoint' });
