@@ -228,7 +228,7 @@ function Product() {
               ))}
             </dl>
           )}
-          <div className="my-4 flex flex-wrap items-center gap-2"><ProductLike listingId={l.id} isOwner={isOwner} /><ShareListingButton title={l.title} description={l.description} path={`/p/${slug}`} /></div>
+          <div className="my-4 flex flex-wrap items-center gap-2"><ProductLike listingId={l.id} isOwner={isOwner} /><ShareListingButton title={l.title} description={l.description} price={priceLabel(l)} ownerName={data.store?.display_name} imageUrl={publicMediaUrl(primary?.path, 'detail')} path={`/p/${slug}`} /></div>
           <ProductActions listingId={l.id} slug={slug} />
           {data.seller && data.store && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">
