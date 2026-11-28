@@ -47,6 +47,16 @@ export interface NotificationPreferences {
   referral_updates_enabled: boolean;
   system_alerts_enabled: boolean;
   updated_at: string;
+  push_enabled?: boolean;
+  marketing_enabled?: boolean;
+  subscription_updates_enabled?: boolean;
+  business_enquiries_enabled?: boolean;
+  orders_enabled?: boolean;
+  preferred_city?: string | null;
+  preferred_region?: string | null;
+  preferred_country?: string | null;
+  interested_category_ids?: string[];
+  interested_niche_ids?: string[];
 }
 
 export async function fetchMyNotifications(params?: {
