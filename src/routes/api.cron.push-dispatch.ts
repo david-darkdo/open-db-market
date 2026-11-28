@@ -37,7 +37,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
    const [{data:n},{data:prefs},{data:devices}] = await Promise.all([
     sb.from('notifications').select('id,user_id,type,category,title,body,action_url,is_mandatory,metadata,created_at').eq('id',item.notification_id).maybeSingle(),
     sb.from('notification_preferences').select('*').eq('user_id',item.user_id).maybeSingle(),
-    sb.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id',item.user_id).eq('is_active',true),
+    sb.from('push_subscriptions').select('id,endpoint,p256dh,auth,failure_count').eq('user_id',item.user_id).eq('is_active',true),
    ]);
    if(!n){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Notification no longer exists'});skipped++;continue;}
    const pref=prefs||{};
@@ -123,10 +123,12 @@ async function handlePushDispatch(request: Request): Promise<Response> {
        await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'expired_subscription',reason:'Push service HTTP '+result.status,subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
       }else{
        failed++;
+       await sb.from('push_subscriptions').update({last_failure_at:new Date().toISOString(),failure_count:(device.failure_count||0)+1}).eq('id',device.id);
        await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'failed',reason:'Push service HTTP '+result.status,subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
       }
      }catch(error){
       failed++;
+      await sb.from('push_subscriptions').update({last_failure_at:new Date().toISOString(),failure_count:(device.failure_count||0)+1}).eq('id',device.id);
       await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'failed',reason:String(error).slice(0,500),subscription_id:device.id,metadata:{campaign_id:campaign.id}});
      }
     }
