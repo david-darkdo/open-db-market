@@ -8,8 +8,8 @@ import { Input } from '@/components/ui/input';
 
 export type LocationValue = { country: string; region: string; city: string };
 
-export type CountryRecord = { code: string; name: string; currency_code: string; phone_code?: string };
-export type RegionRecord = { id: string; name: string; country_code: string; code?: string };
+export type CountryRecord = { code: string; name: string; currency_code: string; phone_code?: string; dialing_code?: string; iso_alpha3?: string | null; iso_numeric?: string | null };
+export type RegionRecord = { id: string; name: string; country_code: string; code?: string; admin_label?: string; admin_level?: number };
 export type CityRecord = { id: string; name: string; region_id: string };
 export type LocationReferenceData = {
   countries: CountryRecord[];
@@ -25,60 +25,18 @@ function registerCachedCities(cities: CityRecord[]) {
   }
 }
 
-export async function fetchCitiesForRegion(regionId: string): Promise<CityRecord[]> {
-  if (!regionId) return [];
-  const first = await supabase
-    .from('cities')
-    .select('id,name,region_id')
-    .eq('region_id', regionId)
-    .order('name')
-    .range(0, 999);
-  if (first.error) throw first.error;
-  const page1 = first.data ?? [];
-  if (page1.length < 1000) {
-    registerCachedCities(page1);
-    return page1;
-  }
-  const second = await supabase
-    .from('cities')
-    .select('id,name,region_id')
-    .eq('region_id', regionId)
-    .order('name')
-    .range(1000, 2999);
-  if (second.error) throw second.error;
-  const combined = [...page1, ...(second.data ?? [])];
-  registerCachedCities(combined);
-  return combined;
-}
+export async function fetchCitiesForRegion(regionId: string, query = ''): Promise<CityRecord[]> {\n  if (!regionId) return [];\n  const { data, error } = await (supabase as any).rpc('geo_list_cities', { p_region_id: regionId, p_query: query.trim() || null, p_limit: 100, p_offset: 0 });\n  if (error) throw error;\n  const rows = (data ?? []) as CityRecord[];\n  registerCachedCities(rows);\n  return rows;\n}
 
-export function useLocationReference() {
-  return useQuery({
-    queryKey: ['location-reference'],
-    staleTime: 10 * 60_000,
-    queryFn: async (): Promise<LocationReferenceData> => {
-      const [countries, regions] = await Promise.all([
-        supabase.from('countries').select('code,name,currency_code,phone_code').eq('is_active', true).order('name'),
-        supabase.from('regions').select('id,name,code,country_code').order('name').range(0, 999),
-      ]);
-      if (countries.error) throw countries.error;
-      if (regions.error) throw regions.error;
-      return {
-        countries: countries.data ?? [],
-        regions: regions.data ?? [],
-        cities: Array.from(cachedCitiesById.values()),
-      };
-    },
-  });
-}
+export function useLocationReference(countryCode = '', regionQuery = '') {\n  return useQuery({\n    queryKey: ['location-reference', countryCode, regionQuery],\n    staleTime: 10 * 60_000,\n    queryFn: async (): Promise<LocationReferenceData> => {\n      const [{ data: countries, error: countryError }, { data: regions, error: regionError }] = await Promise.all([\n        (supabase as any).rpc('geo_list_countries', { p_query: null, p_limit: 250, p_offset: 0 }),\n        countryCode ? (supabase as any).rpc('geo_list_regions', { p_country_code: countryCode, p_query: regionQuery.trim() || null, p_limit: 250, p_offset: 0 }) : Promise.resolve({ data: [], error: null }),\n      ]);\n      if (countryError) throw countryError;\n      if (regionError) throw regionError;\n      return { countries: countries ?? [], regions: regions ?? [], cities: Array.from(cachedCitiesById.values()) };\n    },\n  });\n}
 
-export function useRegionCities(regionId: string) {
+export function useRegionCities(regionId: string, searchQuery = '') {
   const qc = useQueryClient();
   return useQuery({
-    queryKey: ['location-cities', regionId],
+    queryKey: ['location-cities', regionId, searchQuery.trim().toLowerCase()],
     enabled: !!regionId,
     staleTime: 10 * 60_000,
     queryFn: async () => {
-      const rows = await fetchCitiesForRegion(regionId);
+      const rows = await fetchCitiesForRegion(regionId, searchQuery);
       qc.setQueryData<LocationReferenceData | undefined>(['location-reference'], (prev) =>
         prev
           ? {
@@ -180,7 +138,7 @@ export function LocationSelector({
   onChange: (v: LocationValue) => void;
   error?: string;
 }) {
-  const { data, isLoading: loadingRef, error } = useLocationReference();
+  const [countrySearch, setCountrySearch] = useState('');\n  const { data, isLoading: loadingRef, error } = useLocationReference(value.country, regionSearch);
   const [geo, setGeo] = useState('');
   const [regionSearch, setRegionSearch] = useState('');
   const [citySearch, setCitySearch] = useState('');
@@ -215,22 +173,14 @@ export function LocationSelector({
     }
   }, [region, value.country, value.region, value.city, onChange]);
 
-  const { data: regionCities = [], isLoading: loadingCities, error: citiesError } = useRegionCities(region);
+  const { data: regionCities = [], isLoading: loadingCities, error: citiesError } = useRegionCities(region, citySearch);
 
   const regions = useMemo(
     () => (data?.regions ?? []).filter((r) => r.country_code === value.country),
     [data?.regions, value.country]
   );
 
-  const filteredRegions = useMemo(
-    () => filterLocationOptions(regions, regionSearch, region),
-    [regions, regionSearch, region]
-  );
-
-  const filteredCities = useMemo(
-    () => filterLocationOptions(regionCities, citySearch, value.city),
-    [regionCities, citySearch, value.city]
-  );
+  const filteredCountries = useMemo(() => filterLocationOptions(data?.countries ?? [], countrySearch), [data?.countries, countrySearch]);\n  const filteredRegions = regions;\n  const filteredCities = regionCities;\n  const selectedRegion = regions.find((r) => r.id === region);\n  const regionLabel = selectedRegion?.admin_label || 'State / Province / Region';
 
   const cls = 'h-10 w-full rounded-md border bg-card px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60';
 
@@ -242,19 +192,14 @@ export function LocationSelector({
     setGeo('Finding your location…');
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const r = await supabase.rpc('nearest_city', {
-          p_lat: pos.coords.latitude,
-          p_lng: pos.coords.longitude,
-        });
-        const c = r.data?.[0];
+        const r = await (supabase as any).rpc('geo_nearest_city', {\n          p_lat: pos.coords.latitude,\n          p_lng: pos.coords.longitude,\n          p_radius_km: 100,\n        });\n        const c = r.data?.[0];
         if (!c) {
           setGeo('No nearby city found. Please choose manually.');
           return;
         }
         setRegionSearch('');
         setCitySearch('');
-        onChange({ country: c.country_code, region: c.region_id, city: c.city_id });
-        setGeo(`Nearest city: ${c.name} (${c.km} km). You can change it.`);
+        onChange({ country: c.country_code, region: c.region_id, city: c.id });\n        setGeo(`Nearest city: ${c.name} (${Number(c.distance_km).toFixed(1)} km). You can change it.`);
       },
       () => setGeo('Location permission was not granted. Choose your location manually.'),
       { timeout: 10000, maximumAge: 600000 }
@@ -265,24 +210,20 @@ export function LocationSelector({
     <div className="space-y-3">
       <div className="flex items-end justify-between gap-2">
         <div className="flex-1">
-          <Label htmlFor="location-country">Country</Label>
-          <select
+          <Label htmlFor="location-country">Country</Label>\n          <div className="relative mb-1">\n            <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />\n            <Input type="search" value={countrySearch} onChange={(e) => setCountrySearch(e.target.value)} placeholder="Search country…" aria-label="Search country" className="h-8 pl-8 text-xs" />\n          </div>\n          <select
             id="location-country"
             required
             value={value.country}
             disabled={loadingRef}
             className={cls}
             onChange={(e) => {
-              setRegionSearch('');
-              setCitySearch('');
-              onChange(selectCountryLocation(e.target.value));
+              setRegionSearch('');\n              setCitySearch('');\n              setCountrySearch('');\n              onChange(selectCountryLocation(e.target.value));
             }}
           >
             <option value="">{loadingRef ? 'Loading countries…' : 'Select country'}</option>
-            {data?.countries.map((c) => (
+            {filteredCountries.map((c) => (
               <option key={c.code} value={c.code}>
-                {c.name}
-              </option>
+                {c.name} ({c.code}){c.dialing_code ? ` · ${c.dialing_code}` : ''}\n              </option>
             ))}
           </select>
         </div>
@@ -294,16 +235,16 @@ export function LocationSelector({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="location-region">State / Province / Region</Label>
-          {value.country && regions.length > 5 && (
+          <Label htmlFor="location-region">{regionLabel}</Label>
+          {value.country && (
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
               <Input
                 type="search"
                 value={regionSearch}
                 onChange={(e) => setRegionSearch(e.target.value)}
-                placeholder="Search state or region…"
-                aria-label="Search state or region"
+                placeholder={`Search ${regionLabel.toLowerCase()}…`}
+                aria-label={`Search ${regionLabel.toLowerCase()}`}
                 className="h-8 pl-8 text-xs"
               />
             </div>
@@ -344,16 +285,15 @@ export function LocationSelector({
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="location-city">City</Label>
-          {region && regionCities.length > 5 && (
+          <Label htmlFor="location-city">City / Municipality / Town</Label>\n          {region && (
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
               <Input
                 type="search"
                 value={citySearch}
                 onChange={(e) => setCitySearch(e.target.value)}
-                placeholder="Search city…"
-                aria-label="Search city"
+                placeholder="Search city or settlement…"
+                aria-label="Search city or settlement"
                 className="h-8 pl-8 text-xs"
               />
             </div>
@@ -374,7 +314,7 @@ export function LocationSelector({
                   : !regionCities.length
                     ? 'No cities available for this region'
                     : filteredCities.length
-                      ? `Select city (${filteredCities.length})`
+                      ? `Select city (${filteredCities.length}${filteredCities.length === 100 ? '+' : ''})`
                       : 'No matching city'}
             </option>
             {filteredCities.map((c) => (
@@ -385,7 +325,7 @@ export function LocationSelector({
           </select>
           {region && citySearch.trim() && !filteredCities.length && (
             <p className="text-xs text-muted-foreground">
-              No city matches &ldquo;{citySearch.trim()}&rdquo;.
+              No city matches &ldquo;{citySearch.trim()}&rdquo;. If the settlement is missing, request it for verification.
             </p>
           )}
         </div>
