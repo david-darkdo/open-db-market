@@ -336,3 +336,48 @@ export function PushNotificationOnboarding() {
   </section>
  </div>;
 }
+
+/**
+ * One PWA installation signal source for the whole app. "unknown" is deliberate:
+ * browsers do not expose a universal way to detect an installed PWA from a tab.
+ */
+export function PwaInstallStateManager() {
+ useEffect(() => {
+  type InstallState = 'installed'|'installable'|'unavailable'|'unknown';
+  let deferred: any = null;
+  let installedEvent = false;
+  const standalone = () => window.matchMedia('(display-mode: standalone)').matches ||
+   window.matchMedia('(display-mode: fullscreen)').matches ||
+   window.matchMedia('(display-mode: minimal-ui)').matches ||
+   (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const publish = async () => {
+   let state: InstallState = standalone() || installedEvent ? 'installed' : deferred ? 'installable' : 'unknown';
+   if (state !== 'installed' && 'getInstalledRelatedApps' in navigator) {
+    try {
+     const apps = await (navigator as Navigator & { getInstalledRelatedApps?: () => Promise<Array<{id?:string;url?:string}>> }).getInstalledRelatedApps?.();
+     if (apps?.some(app => app.url?.startsWith(window.location.origin) || app.id?.toLowerCase().includes('zitro'))) state = 'installed';
+    } catch { /* unsupported/blocked: preserve an honest unknown state */ }
+   }
+   if (state === 'unknown' && !('onbeforeinstallprompt' in window)) state = 'unavailable';
+   (window as any).__ZITRO_PWA_INSTALL_STATE = state;
+   window.dispatchEvent(new CustomEvent('zitro:pwa-install-state', { detail: { state, canPrompt: !!deferred && state !== 'installed' } }));
+  };
+  const onBeforeInstall = (event: Event) => {
+   if (standalone()) { event.preventDefault(); return; }
+   event.preventDefault();
+   deferred = event;
+   void publish();
+  };
+  const onInstalled = () => { installedEvent = true; deferred = null; void publish(); };
+  const media = window.matchMedia('(display-mode: standalone)');
+  media.addEventListener?.('change', () => void publish());
+  window.addEventListener('beforeinstallprompt', onBeforeInstall);
+  window.addEventListener('appinstalled', onInstalled);
+  void publish();
+  return () => {
+   window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+   window.removeEventListener('appinstalled', onInstalled);
+  };
+ }, []);
+ return null;
+}
