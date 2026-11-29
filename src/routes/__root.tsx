@@ -145,9 +145,6 @@ function RootComponent() {
     initTheme();
     void captureReferralFromCurrentUrl();
     void captureMarketerFromCurrentUrl();
-    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
-    }
   }, []);
 
   return (
