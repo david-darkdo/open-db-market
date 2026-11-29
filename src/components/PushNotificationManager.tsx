@@ -281,8 +281,9 @@ export function PushNotificationOnboarding() {
    const dismissedAt = Number(localStorage.getItem(key) || 0);
    const remaining = Math.max(0, 14 * 24 * 60 * 60 * 1000 - (Date.now() - dismissedAt));
    const timer = window.setTimeout(() => {
-    if (!cancelled && Notification.permission === 'default' && remaining === 0) setOpen(true);
-   }, remaining ? remaining : 120000);
+    const elapsed = Date.now() - dismissedAt;
+    if (!cancelled && Notification.permission === 'default' && elapsed >= 14 * 24 * 60 * 60 * 1000) setOpen(true);
+   }, dismissedAt ? remaining : 120000);
    return () => { cancelled = true; window.clearTimeout(timer); };
   }
   return () => { cancelled = true; };
