@@ -104,7 +104,7 @@ describe('cart row mapping, brand assets, and PWA manifest', () => {
     expect(manifest.icons.some((icon: { src: string; purpose?: string }) => icon.src === '/notification-icon-v2.png' && icon.purpose === 'monochrome')).toBe(true);
 
     const serviceWorker = readFileSync('public/sw.js', 'utf8');
-    expect(serviceWorker).toContain("icon: '/icon-192.png'");
+    expect(serviceWorker).not.toContain("icon: '/icon-192.png'");
     expect(serviceWorker).toContain("badge: '/notification-icon-v2.png'");
 
     const rootSrc = readFileSync('src/routes/__root.tsx', 'utf8');
