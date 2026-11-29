@@ -12,7 +12,6 @@ ALTER TABLE public.countries
   ADD COLUMN IF NOT EXISTS source_name text,
   ADD COLUMN IF NOT EXISTS source_id text,
   ADD COLUMN IF NOT EXISTS source_updated_at timestamptz;
-UPDATE public.countries SET iso_alpha3 = coalesce(iso_alpha3, code) WHERE iso_alpha3 IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS countries_iso_alpha3_uq ON public.countries(iso_alpha3) WHERE iso_alpha3 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS countries_name_search_idx ON public.countries(lower(name));
 
