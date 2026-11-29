@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { pageHead } from '@/lib/seo';
-import { createPushCampaignFn, getPushCampaignReportsFn, listPushCampaignTaxonomyFn, previewPushCampaignFn } from '@/lib/push.functions';
+import { createPushCampaignFn, getPushCampaignReportsFn, getPushSystemOverviewFn, listPushCampaignTaxonomyFn, previewPushCampaignFn } from '@/lib/push.functions';
 
 export const Route=createFileRoute('/admin/push')({
  head:()=>pageHead('Push Campaigns','Create and dispatch targeted Zitro Market push campaigns.',{noindex:true}),
@@ -18,6 +18,7 @@ export const Route=createFileRoute('/admin/push')({
 function PushCampaignPage(){
  const {data:taxonomy}=useQuery({queryKey:['push-campaign-taxonomy'],queryFn:()=>listPushCampaignTaxonomyFn()});
  const {data:reports=[]}=useQuery({queryKey:['push-campaign-reports'],queryFn:()=>getPushCampaignReportsFn(),refetchInterval:30000});
+ const {data:systemOverview}=useQuery({queryKey:['push-system-overview'],queryFn:()=>getPushSystemOverviewFn(),refetchInterval:30000});
  const [title,setTitle]=useState('');
  const [body,setBody]=useState('');
  const [destinationUrl,setDestinationUrl]=useState('/search');
@@ -41,6 +42,34 @@ function PushCampaignPage(){
  };
  return <main className="space-y-6">
   <header><h1 className="font-display text-2xl font-extrabold">Push Campaigns</h1><p className="mt-1 text-sm text-muted-foreground">Manually target opted-in marketplace audiences. No promotional messages are sent without explicit confirmation.</p></header>
+  {systemOverview && <section className="rounded-2xl border bg-card p-5 space-y-4">
+   <div className="flex items-center justify-between gap-2"><h2 className="font-bold">Live notification system health</h2><span className="text-[10px] text-muted-foreground">Refreshes every 30 seconds · database-backed</span></div>
+   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    {[
+     ['Marketplace accounts',systemOverview.accounts],
+     ['Registered devices',systemOverview.registered_devices],
+     ['Active devices',systemOverview.active_devices],
+     ['Users without devices',systemOverview.users_without_active_devices],
+     ['Notification records',systemOverview.notification_records],
+     ['New accounts · 30d',systemOverview.new_accounts_30d],
+     ['Welcome notifications',systemOverview.welcome_notifications],
+     ['Welcome pushes accepted',systemOverview.welcome_push_accepted],
+     ['Delivery failures',systemOverview.delivery_failures],
+     ['Expired subscriptions',systemOverview.expired_subscriptions],
+     ['Campaigns',systemOverview.campaigns],
+     ['Campaign recipients',systemOverview.campaign_recipients],
+    ].map(([label,value]:any)=><div key={label} className="rounded-xl border bg-background/60 p-3"><p className="text-[10px] text-muted-foreground">{label}</p><p className="mt-1 text-xl font-extrabold">{Number(value||0).toLocaleString()}</p></div>)}
+   </div>
+   <div className="grid gap-3 sm:grid-cols-2">
+    <div className="rounded-xl border p-3"><p className="mb-2 text-xs font-bold">Device platforms</p>{(systemOverview.device_platforms||[]).map((x:any)=><p key={x.platform} className="flex justify-between text-xs"><span>{x.platform}</span><b>{x.devices}</b></p>)}</div>
+    <div className="rounded-xl border p-3"><p className="mb-2 text-xs font-bold">Browsers</p>{(systemOverview.device_browsers||[]).map((x:any)=><p key={x.browser} className="flex justify-between text-xs"><span>{x.browser}</span><b>{x.devices}</b></p>)}</div>
+   </div>
+   <div className="grid gap-3 sm:grid-cols-2">
+    <div className="rounded-xl border p-3"><p className="mb-2 text-xs font-bold">Outbox status</p>{Object.entries(systemOverview.outbox_by_status||{}).map(([k,v]:any)=><p key={k} className="flex justify-between text-xs"><span>{k}</span><b>{v}</b></p>)}</div>
+    <div className="rounded-xl border p-3"><p className="mb-2 text-xs font-bold">Delivery status</p>{Object.entries(systemOverview.delivery_by_status||{}).map(([k,v]:any)=><p key={k} className="flex justify-between text-xs"><span>{k}</span><b>{v}</b></p>)}</div>
+   </div>
+   <p className="text-[11px] text-muted-foreground">Google signups · 30d: {systemOverview.google_signups_30d||0} · Email/password signups · 30d: {systemOverview.email_signups_30d||0} · Welcome push failures: {systemOverview.welcome_push_failed||0}. A push-service acceptance is not proof of OS display.</p>
+  </section>}
   <section className="rounded-2xl border bg-card p-5 space-y-4">
    <div className="flex items-center gap-2"><BellRing className="size-4 text-primary"/><h2 className="font-bold">Campaign content</h2></div>
    <div className="space-y-1"><Label>Campaign title (80 characters)</Label><Input maxLength={80} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Affordable Security Doors Near You"/></div>
