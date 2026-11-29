@@ -36,12 +36,12 @@ export async function fetchCitiesForRegion(regionId: string, query = ''): Promis
 
 export function useLocationReference(countryCode = '', regionQuery = '') {
   return useQuery({
-    queryKey: ['location-reference', countryCode, regionQuery],
+    queryKey: ['location-reference', countryCode],
     staleTime: 10 * 60_000,
     queryFn: async (): Promise<LocationReferenceData> => {
       const [{ data: countries, error: countryError }, { data: regions, error: regionError }] = await Promise.all([
         (supabase as any).rpc('geo_list_countries', { p_query: null, p_limit: 250, p_offset: 0 }),
-        countryCode ? (supabase as any).rpc('geo_list_regions', { p_country_code: countryCode, p_query: regionQuery.trim() || null, p_limit: 250, p_offset: 0 }) : Promise.resolve({ data: [], error: null }),
+        countryCode ? (supabase as any).rpc('geo_list_regions', { p_country_code: countryCode, p_query: null, p_limit: 250, p_offset: 0 }) : Promise.resolve({ data: [], error: null }),
       ]);
       if (countryError) throw countryError;
       if (regionError) throw regionError;
@@ -203,7 +203,7 @@ export function LocationSelector({
   );
 
   const filteredCountries = useMemo(() => filterLocationOptions(data?.countries ?? [], countrySearch), [data?.countries, countrySearch]);
-  const filteredRegions = regions;
+  const filteredRegions = useMemo(() => filterLocationOptions(regions, regionSearch, region), [regions, regionSearch, region]);
   const filteredCities = regionCities;
   const selectedRegion = regions.find((r) => r.id === region);
   const regionLabel = selectedRegion?.admin_label || 'State / Province / Region';
