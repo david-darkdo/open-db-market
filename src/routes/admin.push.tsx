@@ -30,12 +30,16 @@ function PushCampaignPage(){
  const [countryCode,setCountryCode]=useState('');
  const [accountType,setAccountType]=useState('');
  const [estimate,setEstimate]=useState<number|null>(null);
+ const [previewFor,setPreviewFor]=useState<string|null>(null);
  const [busy,setBusy]=useState(false);
  const target={categoryId:categoryId||null,nicheId:nicheId||null,city:city||null,region:region||null,countryCode:countryCode||null,accountType:accountType||null};
+ const targetKey=JSON.stringify(target);
  const preview=async()=>{
-  setBusy(true);try{const result=await previewPushCampaignFn({data:target});setEstimate(result.audienceEstimate);toast.success('Audience estimate refreshed.')}catch(e){toast.error(e instanceof Error?e.message:'Could not preview audience.')}finally{setBusy(false);}
+  setBusy(true);setEstimate(null);setPreviewFor(null);
+  try{const result=await previewPushCampaignFn({data:target});setEstimate(result.audienceEstimate);setPreviewFor(targetKey);toast.success('Audience estimate refreshed.')}catch(e){toast.error(e instanceof Error?e.message:'Could not preview audience.')}finally{setBusy(false);}
  };
  const dispatch=async()=>{
+  if(estimate===null||previewFor!==targetKey){toast.error('Audience filters changed. Preview the current audience before publishing.');return;}
   if(!title.trim()||!body.trim()||!destinationUrl.trim()){toast.error('Title, message and destination are required.');return;}
   if(!confirm('Confirm dispatch of this campaign to '+(estimate??'the selected')+' opted-in audience members?'))return;
   setBusy(true);try{const result=await createPushCampaignFn({data:{title,body,destinationUrl,imageUrl:imageUrl||null,...target,confirm:true}});toast.success('Campaign queued for controlled dispatch. ID: '+result.id);setTitle('');setBody('');setEstimate(null);}catch(e){toast.error(e instanceof Error?e.message:'Could not create campaign.')}finally{setBusy(false);}
@@ -46,7 +50,13 @@ function PushCampaignPage(){
    <div className="flex items-center justify-between gap-2"><h2 className="font-bold">Live notification system health</h2><span className="text-[10px] text-muted-foreground">Refreshes every 30 seconds · database-backed</span></div>
    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
     {[
-     ['Marketplace accounts',systemOverview.accounts],
+     ['Registered accounts',systemOverview.accounts],
+     ['Accounts without notification settings',systemOverview.accounts_missing_notification_preferences],
+     ['Marketing opt-ins',systemOverview.marketing_opt_ins],
+     ['Push opt-ins',systemOverview.push_opt_ins],
+     ['Marketing + push opt-ins',systemOverview.marketing_and_push_opt_ins],
+     ['Users with active devices',systemOverview.users_with_active_devices],
+     ['Eligible campaign audience',systemOverview.campaign_eligible_users],
      ['Registered devices',systemOverview.registered_devices],
      ['Active devices',systemOverview.active_devices],
      ['Users without devices',systemOverview.users_without_active_devices],
@@ -89,7 +99,7 @@ function PushCampaignPage(){
   </section>
   <section className="rounded-2xl border bg-card p-5 space-y-4">
    <div className="flex items-center gap-2"><MapPin className="size-4 text-primary"/><h2 className="font-bold">Audience targeting</h2></div>
-   <p className="text-xs text-muted-foreground">Audience members must have enabled both push notifications and marketing messages. Location uses saved preferences and merchant/storefront locations only.</p>
+   <p className="text-xs text-muted-foreground">There are {Number(systemOverview?.accounts||0).toLocaleString()} registered accounts in Zitro Market. “All” means no account/category/location targeting filter; campaigns still go only to people who explicitly enabled marketing, enabled push, have an active device, and are outside the 24-hour campaign limit. Location uses saved preferences and merchant/storefront locations only.</p>
    <div className="grid gap-3 sm:grid-cols-2">
     <div className="space-y-1"><Label>Account audience</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={accountType} onChange={e=>setAccountType(e.target.value)}><option value="">All account types</option><option value="buyer">Buyers</option><option value="product_seller">Product sellers</option><option value="service_provider">Service providers</option></select></div>
     <div className="space-y-1"><Label>Product category</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={categoryId} onChange={e=>setCategoryId(e.target.value)}><option value="">All categories</option>{taxonomy?.categories.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
@@ -100,9 +110,10 @@ function PushCampaignPage(){
    </div>
    <div className="flex flex-wrap items-center gap-3">
     <Button type="button" variant="outline" disabled={busy} onClick={()=>void preview()}><Users className="mr-2 size-4"/>Preview audience</Button>
-    {estimate!==null&&<div className="space-y-1"><span className="text-sm font-semibold text-primary">{estimate.toLocaleString()} eligible accounts</span>{estimate===0&&<p role="status" className="max-w-xl text-xs text-amber-700 dark:text-amber-400">No accounts currently meet the campaign consent and delivery requirements. A recipient must have marketing messages enabled, push notifications enabled, and at least one active device subscription. Selecting “All” removes a targeting filter; it does not override a user’s notification choices. Ask users to enable Marketing messages in Settings, then preview again.</p>}</div>}
+    {estimate!==null&&previewFor===targetKey&&<div className="space-y-1"><span className="text-sm font-semibold text-primary">{estimate.toLocaleString()} eligible accounts</span>{estimate===0&&<p role="status" className="max-w-xl text-xs text-amber-700 dark:text-amber-400">There are {Number(systemOverview?.accounts||0).toLocaleString()} registered accounts, but none currently meet campaign eligibility. Users need explicit Marketing consent, Push enabled, an active registered device, and no promotional send in the previous 24 hours. “All” removes targeting filters; it does not override these requirements. Users can opt in under Settings → Phone &amp; Device Notifications.</p>}</div>}
+    {estimate!==null&&previewFor!==targetKey&&<p role="status" className="text-xs text-amber-700 dark:text-amber-400">Audience filters changed. Preview again before publishing.</p>}
    </div>
-   <Button type="button" disabled={busy||estimate===null||estimate===0} onClick={()=>void dispatch()}><Send className="mr-2 size-4"/>Confirm &amp; queue campaign</Button>
+   <Button type="button" disabled={busy||estimate===null||estimate===0||previewFor!==targetKey} onClick={()=>void dispatch()}><Send className="mr-2 size-4"/>Confirm &amp; queue campaign</Button>
   </section>
   <section className="rounded-2xl border bg-card p-5 space-y-3"><h2 className="font-bold">Campaign delivery reports</h2>
    {reports.length===0?<p className="text-sm text-muted-foreground">No campaigns have been created yet.</p>:reports.map((item:any)=><div key={item.id} className="rounded-xl border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{item.title}</p><span className="rounded-full bg-secondary px-2 py-1 text-[10px] font-bold uppercase">{item.status==='sent'?'Dispatch complete':item.status}</span></div><p className="mt-1 text-xs text-muted-foreground">Audience {item.audience_estimate??0} · Push-service accepted {item.sent??0} · Failed {item.failed??0} · Queued {item.queued??0} · Processing {item.processing??0} · Skipped {item.skipped??0}</p></div>)}
