@@ -27,7 +27,7 @@ function PushCampaignPage(){
  const [nicheId,setNicheId]=useState('');
  const [city,setCity]=useState('');
  const [region,setRegion]=useState('');
- const [countryCode,setCountryCode]=useState('NG');
+ const [countryCode,setCountryCode]=useState('');
  const [accountType,setAccountType]=useState('');
  const [estimate,setEstimate]=useState<number|null>(null);
  const [busy,setBusy]=useState(false);
@@ -100,7 +100,7 @@ function PushCampaignPage(){
    </div>
    <div className="flex flex-wrap items-center gap-3">
     <Button type="button" variant="outline" disabled={busy} onClick={()=>void preview()}><Users className="mr-2 size-4"/>Preview audience</Button>
-    {estimate!==null&&<span className="text-sm font-semibold text-primary">{estimate.toLocaleString()} eligible accounts</span>}
+    {estimate!==null&&<div className="space-y-1"><span className="text-sm font-semibold text-primary">{estimate.toLocaleString()} eligible accounts</span>{estimate===0&&<p role="status" className="max-w-xl text-xs text-amber-700 dark:text-amber-400">No accounts currently meet the campaign consent and delivery requirements. A recipient must have marketing messages enabled, push notifications enabled, and at least one active device subscription. Selecting “All” removes a targeting filter; it does not override a user’s notification choices. Ask users to enable Marketing messages in Settings, then preview again.</p>}</div>}
    </div>
    <Button type="button" disabled={busy||estimate===null||estimate===0} onClick={()=>void dispatch()}><Send className="mr-2 size-4"/>Confirm &amp; queue campaign</Button>
   </section>
