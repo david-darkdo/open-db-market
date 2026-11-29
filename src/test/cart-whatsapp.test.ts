@@ -83,6 +83,7 @@ describe('cart row mapping, brand assets, and PWA manifest', () => {
   it('ships complete OpenMarket brand icons, manifest, and service worker without a global footer', () => {
     for (const f of [
       'public/logo.png',
+      'public/notification-badge.png',
       'public/favicon.ico',
       'public/favicon-16x16.png',
       'public/favicon-32x32.png',
