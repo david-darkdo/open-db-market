@@ -231,13 +231,16 @@ export function MarketplaceMap({
         const isSelected = selectedId === item.id;
         const isProduct = item.entity_type === "product";
         const isApproximate = item.location_precision === "approximate_city";
+        const isExact = item.location_precision === "exact_entity" || item.location_precision === "exact_storefront";
 
         const pinColor = isProduct ? "#0d9488" : "#6366f1"; // teal-600 vs indigo-500
         const ringClass = isSelected
           ? "ring-4 ring-primary shadow-xl scale-125 z-30"
           : isApproximate
           ? "border-2 border-dashed border-amber-400 opacity-90"
-          : "border-2 border-white shadow-md";
+          : isExact
+          ? "border-2 border-white shadow-md"
+          : "border-2 border-dashed border-muted-foreground opacity-70";
 
         // Create DOM element for custom marker
         const el = document.createElement("div");
@@ -285,12 +288,15 @@ export function MarketplaceMap({
             </div>
             <div class="flex items-center gap-1 text-[10px] text-muted-foreground">
               <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>
-              <span>${item.city || "Nigeria"}</span>
+              <span>${item.city || "Location unavailable"}</span>
               ${
                 isApproximate
                   ? `<span class="text-amber-600 font-medium">(approx. city)</span>`
-                  : `<span class="text-emerald-600 font-medium">(exact)</span>`
+                  : isExact
+                  ? `<span class="text-emerald-600 font-medium">(exact)</span>`
+                  : `<span class="text-muted-foreground">(unverified)</span>`
               }
+              ${typeof item.distance_km === "number" ? `<span class="font-semibold text-primary">${item.distance_km.toFixed(1)} km away</span>` : ""}
             </div>
           </div>
         `;
