@@ -59,14 +59,6 @@ import {
 import { pageHead } from '@/lib/seo';
 import { trackSearchResultClick } from '@/lib/telemetry';
 
-const NG_STATES = [
-  'Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno',
-  'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu', 'FCT (Abuja)', 'Gombe',
-  'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara',
-  'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo', 'Plateau',
-  'Rivers', 'Sokoto', 'Taraba', 'Yobe', 'Zamfara'
-];
-
 export type DiscoveryTab = 'products' | 'services' | 'providers' | 'showrooms' | 'location';
 
 const DISCOVERY_TABS = [
@@ -1444,15 +1436,11 @@ function FilterPanel({
             }}
             className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary"
           >
-            {countriesData?.countries && countriesData.countries.length > 0 ? (
-              countriesData.countries.map((c: any) => (
-                <option key={c.code} value={c.code}>
-                  {c.name} {c.code === 'NG' ? '🇳🇬' : ''}
-                </option>
-              ))
-            ) : (
-              <option value="NG">Nigeria 🇳🇬</option>
-            )}
+            {countriesData?.countries?.map((c: any) => (
+              <option key={c.code} value={c.code}>
+                {c.name} ({c.code}){c.dialing_code ? ` · ${c.dialing_code}` : ''}
+              </option>
+            ))}
           </select>
 
           <div className="grid grid-cols-2 gap-2">
@@ -1464,17 +1452,11 @@ function FilterPanel({
                 className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary"
               >
                 <option value="">All States / Regions</option>
-                {regionsData?.regions && regionsData.regions.length > 0
-                  ? regionsData.regions.map((st: any) => (
-                      <option key={st.id || st.code} value={st.name}>
-                        {st.name}
-                      </option>
-                    ))
-                  : NG_STATES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
+                {regionsData?.regions?.map((st: any) => (
+                  <option key={st.id} value={st.name}>
+                    {st.name}
+                  </option>
+                ))}
               </select>
             </div>
 
