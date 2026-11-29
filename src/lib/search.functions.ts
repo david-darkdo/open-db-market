@@ -179,6 +179,9 @@ export interface SearchLocationFeedV2Input {
   minLng?: number;
   maxLng?: number;
   category?: string;
+  city?: string;
+  state?: string;
+  countryCode?: string;
   page?: number;
   limit?: number;
 }
@@ -399,6 +402,9 @@ export const searchLocationFeedV2Fn = createServerFn({ method: "GET" })
         p_category: data?.category || null,
         p_limit: limit,
         p_offset: offset,
+        p_city: data?.city || null,
+        p_state: data?.state || null,
+        p_country_code: data?.countryCode || null,
       };
 
       const { data: rows, error } = await (sb as any).rpc("search_location_feed_v2", args);
