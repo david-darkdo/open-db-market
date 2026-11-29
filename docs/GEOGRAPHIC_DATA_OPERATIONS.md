@@ -31,7 +31,7 @@ The importer currently covers country metadata, admin1, admin2 and populated-pla
 
 ## Country boundaries and small-scale reference geography
 
-Natural Earth is the planned secondary source for country boundary geometry, country extents and small-scale map context. Its published datasets are public domain. Natural Earth is not a replacement for a detailed settlement or street gazetteer.
+Natural Earth is the secondary source for country boundary geometry, extents and small-scale map context. The 1:110m Admin-0 country dataset has been imported for 175 countries; 175 bounding boxes and approximate label points are stored. Its published datasets are public domain. This scale is suitable for country-level reference, not precise administrative or street navigation. Natural Earth is not a replacement for a detailed settlement or street gazetteer.
 
 ## Localities, neighbourhoods and streets
 
@@ -49,4 +49,4 @@ PostGIS was not available in the audited production database, so the current rad
 
 ## Current production coverage at foundation deployment
 
-The production registry currently has 252 country rows, 3,947 first-level administrative divisions across 228 countries, 48,376 second-level divisions across 2,842 parent regions, and 25,377 city/populated-place rows. The GeoNames country, admin1 and admin2 files were imported on 2026-11-29 and recorded as a partial import. The 25,377 city rows are the pre-existing subset and currently span 12 countries; the global GeoNames populated-place import has not yet run. `geo_localities` and `geo_streets` are currently empty. Country coverage is now broad, but city/locality/street coverage is not globally complete. Do not describe the registry as globally complete until the populated-place import, lower-level OSM/national imports and coverage audit have run.
+The production registry currently has 252 country rows, 3,947 first-level administrative divisions across 228 countries, 48,376 second-level divisions across 2,842 parent regions, and 25,377 city/populated-place rows across 12 countries. GeoNames country, admin1 and admin2 data were imported on 2026-11-29. Natural Earth country boundary geometry, bounding boxes and approximate label points are available for 175 countries; 77 country records do not yet have a matched Natural Earth geometry. The 25,377 city rows are the pre-existing subset; the global GeoNames populated-place import has not yet run. `geo_localities` and `geo_streets` are currently empty. Country and administrative coverage is broad, but city/locality/street coverage is not globally complete. Do not describe the registry as globally complete until the populated-place import, lower-level OSM/national imports and coverage audit have run.
