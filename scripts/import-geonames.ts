@@ -63,7 +63,7 @@ try {
     if (!code || code.length !== 2) return null;
     return {
       code, name: f[4] || code, iso_alpha3: f[1] || null,
-      iso_numeric: (f[2] || '').padStart(3, '0'), currency_code: f[10] || 'XXX',
+      iso_numeric: f[2] ? f[2].padStart(3, '0') : null, currency_code: f[10] || 'XXX',
       phone_code: f[12] ? '+' + f[12].replace(/^\+/, '') : '+',
       dialing_code: f[12] ? '+' + f[12].replace(/^\+/, '') : null,
       continent: f[8] || null, default_language: f[15]?.split(',')[0] || null,
@@ -98,7 +98,16 @@ try {
     ['country_code','code','name','admin_level','admin_label','source_updated_at']);
   const regionRows = await sql`select id,country_code,code,name,source_id from public.regions`;
   const regionBySource = new Map(regionRows.filter(r => r.source_id).map(r => [String(r.source_id), String(r.id)]));
-  const regionByCode = new Map(regionRows.map(r => [r.country_code + '|' + r.code.split('.').pop(), String(r.id)]));
+  const regionByCode = new Map<string,string>();
+  for (const line of admin1Text.split('\\n')) {
+    if (!line) continue;
+    const fields = line.split('\\t');
+    const fullCode = fields[0] || '';
+    const sourceId = fields[3] || '';
+    const [cc, adminCode] = fullCode.split('.', 2);
+    const regionId = regionBySource.get(sourceId) || regionRows.find(r => r.country_code === cc && norm(r.name) === norm(fields[1] || fields[2] || ''))?.id;
+    if (cc && adminCode && regionId) regionByCode.set(cc + '|' + adminCode, String(regionId));
+  }
   console.log(`Administrative level 1 rows: ${regionUpdates.length + newRegions.length}`);
 
   const existingSubregions = await sql`select id,region_id,name,source_id from public.subregions`;
@@ -127,6 +136,18 @@ try {
     ['region_id','name','code','type','admin_level','admin_label','source_updated_at']);
   const subregionRows = await sql`select id,region_id,source_id from public.subregions where source_name=${SOURCE}`;
   const subregionBySource = new Map(subregionRows.filter(r => r.source_id).map(r => [String(r.source_id), String(r.id)]));
+  const subregionByAdminCode = new Map<string,string>();
+  for (const line of admin2Text.split('\\n')) {
+    if (!line) continue;
+    const fields = line.split('\\t');
+    const fullCode = fields[0] || '';
+    const sourceId = fields[3] || '';
+    const parts = fullCode.split('.');
+    const countryCode = parts[0], admin1 = parts[1], admin2 = parts.slice(2).join('.');
+    const regionId = regionByCode.get(countryCode + '|' + admin1);
+    const subregionId = subregionBySource.get(sourceId) || subregionRows.find(r => r.region_id === regionId && norm(r.name) === norm(fields[1] || fields[2] || ''))?.id;
+    if (countryCode && admin1 && admin2 && subregionId) subregionByAdminCode.set(countryCode + '.' + admin1 + '.' + admin2, String(subregionId));
+  }
   console.log(`Administrative level 2 rows: ${subregionUpdates.length + newSubregions.length}`);
 
   const existingCities = await sql`select id,region_id,name from public.cities`;
@@ -159,7 +180,7 @@ try {
     if (cityNames.has(key)) { skipped++; continue; }
     cityNames.add(key);
     const lat = Number(f[4]), lng = Number(f[5]), population = Number(f[14]);
-    const subregionId = admin2 ? subregionBySource.get(admin2) || null : null;
+    const subregionId = admin2 ? subregionByAdminCode.get(countryCode + '.' + admin1 + '.' + admin2) || null : null;
     batch.push({
       region_id: regionId, subregion_id: subregionId, name,
       latitude: Number.isFinite(lat) ? lat : null, longitude: Number.isFinite(lng) ? lng : null,
