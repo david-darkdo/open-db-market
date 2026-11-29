@@ -1,5 +1,5 @@
 // Zitro Market root-scoped PWA service worker with reliable background Web Push.
-const CACHE_NAME = 'zitro-shell-v3';
+const CACHE_NAME = 'zitro-shell-v4';
 const DIAGNOSTICS_PATH = '/api/push-diagnostics';
 const ALLOWED_PATHS = new Set(['/', '/activity', '/settings', '/wallet', '/cart', '/search', '/services', '/subscription', '/support', '/referrals', '/saved', '/map', '/profile']);
 
@@ -68,8 +68,8 @@ self.addEventListener('push', (event) => {
     const title = (typeof payload.title === 'string' && payload.title.trim() ? payload.title : 'Zitro Market').slice(0, 80);
     const options = {
       body: (typeof payload.body === 'string' && payload.body.trim() ? payload.body : 'You have a new update on Zitro Market.').slice(0, 180),
-      icon: safeAsset(payload.icon, '/icon-192.png'),
-      badge: '/notification-icon.png',
+      icon: '/icon-192.png',
+      badge: '/notification-icon-v2.png',
       tag: (typeof payload.tag === 'string' ? payload.tag : id || 'zitro-update').slice(0, 100),
       renotify: false,
       data: { url: safeDestination(payload.url || payload.action_url), notificationId: id },
