@@ -423,6 +423,9 @@ export function LocationSelector({
           Locations could not load.
         </p>
       )}
+      <p className="text-[10px] text-muted-foreground">
+        Geographic names and administrative divisions: <a href="https://www.geonames.org/" target="_blank" rel="noreferrer" className="underline">GeoNames</a> (CC BY 4.0).
+      </p>
     </div>
   );
 }
