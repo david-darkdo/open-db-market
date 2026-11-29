@@ -64,6 +64,16 @@ function PushCampaignPage(){
     <div className="rounded-xl border p-3"><p className="mb-2 text-xs font-bold">Device platforms</p>{(systemOverview.device_platforms||[]).map((x:any)=><p key={x.platform} className="flex justify-between text-xs"><span>{x.platform}</span><b>{x.devices}</b></p>)}</div>
     <div className="rounded-xl border p-3"><p className="mb-2 text-xs font-bold">Browsers</p>{(systemOverview.device_browsers||[]).map((x:any)=><p key={x.browser} className="flex justify-between text-xs"><span>{x.browser}</span><b>{x.devices}</b></p>)}</div>
    </div>
+   <div className="rounded-xl border p-3">
+    <p className="mb-2 text-xs font-bold">Most recently seen devices · endpoint keys hidden</p>
+    <div className="space-y-2">
+     {(systemOverview.recent_devices||[]).slice(0,12).map((device:any)=><div key={device.id} className="flex items-center justify-between gap-3 border-b pb-2 last:border-0">
+      <div className="min-w-0"><p className="truncate text-xs font-semibold">{device.device_label||'Browser device'} · {device.platform||'Unknown'} / {device.browser||'Unknown'}</p><p className="truncate text-[10px] text-muted-foreground">User {String(device.user_id).slice(0,8)}… · Last seen {device.last_seen_at?new Date(device.last_seen_at).toLocaleString():'Unknown'}</p></div>
+      <span className={device.is_active?'text-[10px] font-bold text-emerald-600':'text-[10px] font-bold text-muted-foreground'}>{device.is_active?'Active':'Inactive'}</span>
+     </div>)}
+     {(!systemOverview.recent_devices||systemOverview.recent_devices.length===0)&&<p className="text-xs text-muted-foreground">No registered devices yet.</p>}
+    </div>
+   </div>
    <div className="grid gap-3 sm:grid-cols-2">
     <div className="rounded-xl border p-3"><p className="mb-2 text-xs font-bold">Outbox status</p>{Object.entries(systemOverview.outbox_by_status||{}).map(([k,v]:any)=><p key={k} className="flex justify-between text-xs"><span>{k}</span><b>{v}</b></p>)}</div>
     <div className="rounded-xl border p-3"><p className="mb-2 text-xs font-bold">Delivery status</p>{Object.entries(systemOverview.delivery_by_status||{}).map(([k,v]:any)=><p key={k} className="flex justify-between text-xs"><span>{k}</span><b>{v}</b></p>)}</div>
