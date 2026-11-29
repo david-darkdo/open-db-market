@@ -19,10 +19,12 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 });
 
 async function handlePushDispatch(request: Request): Promise<Response> {
- const secret=(process.env['CRON_SECRET']||'').trim();
- if(!secret) return json({success:false,error:'CRON_SECRET is not configured'},503);
+ const cronSecret=(process.env['CRON_SECRET']||'').trim();
+ const eventSecret=(process.env['PUSH_EVENT_SECRET']||'').trim();
  const auth=request.headers.get('authorization')||'';
- if(auth!==`Bearer ${secret}` && request.headers.get('x-cron-secret')!==secret) return json({success:false,error:'Unauthorized'},401);
+ const isCron=!!cronSecret && (auth===`Bearer ${cronSecret}` || request.headers.get('x-cron-secret')===cronSecret);
+ const isEvent=!!eventSecret && auth===`Bearer ${eventSecret}` && request.headers.get('x-push-event')==='supabase-outbox';
+ if(!isCron && !isEvent) return json({success:false,error:'Unauthorized'},401);
  const url=process.env['SUPABASE_URL']||process.env['VITE_SUPABASE_URL'];
  const serviceKey=process.env['SUPABASE_SERVICE_ROLE_KEY'];
  if(!url||!serviceKey) return json({success:false,error:'Supabase service credentials are not configured'},503);
@@ -66,8 +68,8 @@ async function handlePushDispatch(request: Request): Promise<Response> {
     try{
      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{
       title:n.title||'Zitro Market',body:safeNotificationBody(n),
-      url:n.action_url||'/activity',notificationId:n.id,
-      icon:'/icons/icon-192.png',badge:'/icons/icon-192.png',timestamp:new Date(n.created_at).getTime(),
+      url:n.action_url||'/',notificationId:n.id,
+      icon:'/icon-192.png',badge:'/notification-badge.svg',timestamp:new Date(n.created_at).getTime(),
      },process.env as Record<string,string|undefined>);
      if(result.ok){
       successCount++;accepted++;
@@ -115,7 +117,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
     let ok=false;
     for(const device of devices){
      try{
-      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{title:campaign.title,body:campaign.body,url:campaign.destination_url,image:campaign.image_url||undefined,tag:'campaign-'+campaign.id,icon:'/icon-192.png',badge:'/icon-192.png'},process.env as Record<string,string|undefined>);
+      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{title:campaign.title,body:campaign.body,url:campaign.destination_url,image:campaign.image_url||undefined,tag:'campaign-'+campaign.id,icon:'/icon-192.png',badge:'/notification-badge.svg'},process.env as Record<string,string|undefined>);
       if(result.ok){
        ok=true;accepted++;
        await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);
