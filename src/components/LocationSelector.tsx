@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from 'sonner';
 
 export type LocationValue = { country: string; region: string; city: string };
 
@@ -165,6 +166,7 @@ export function LocationSelector({
   const [geo, setGeo] = useState('');
   const [regionSearch, setRegionSearch] = useState('');
   const [citySearch, setCitySearch] = useState('');
+  const [requestingCity, setRequestingCity] = useState(false);
   const { data, isLoading: loadingRef, error } = useLocationReference(value.country, regionSearch);
 
   // Resolve region_id if value.city was supplied without value.region (e.g. existing saved city_id)
@@ -213,6 +215,30 @@ export function LocationSelector({
   const filteredCities = useMemo(() => filterLocationOptions(cityOptions, citySearch, value.city), [cityOptions, citySearch, value.city]);
   const selectedRegion = regions.find((r) => r.id === region);
   const regionLabel = selectedRegion?.admin_label || 'State / Province / Region';
+  const requestMissingCity = async () => {
+    const requestedName = citySearch.trim();
+    if (!value.country || !region || requestedName.length < 2) return;
+    setRequestingCity(true);
+    try {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) throw new Error('Sign in before requesting a missing location.');
+      const { error } = await (supabase as any).from('geo_location_requests').insert({
+        requested_by: authData.user.id,
+        requested_level: 'city',
+        requested_name: requestedName,
+        country_code: value.country,
+        region_id: region,
+        source_context: 'location_selector',
+      });
+      if (error?.code === '23505') toast.info('This location has already been requested and is awaiting review.');
+      else if (error) throw error;
+      else toast.success('Location request submitted for verification.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not submit the location request.');
+    } finally {
+      setRequestingCity(false);
+    }
+  };
 
   const cls = 'h-10 w-full rounded-md border bg-card px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60';
 
@@ -371,10 +397,13 @@ export function LocationSelector({
               </option>
             ))}
           </select>
-          {region && citySearch.trim() && !filteredCities.length && (
-            <p className="text-xs text-muted-foreground">
-              No city matches &ldquo;{citySearch.trim()}&rdquo;. If the settlement is missing, request it for verification.
-            </p>
+          {region && citySearch.trim().length >= 2 && !filteredCities.length && (
+            <div className="rounded-md border border-dashed p-2">
+              <p className="text-xs text-muted-foreground">This place is not yet in the verified registry.</p>
+              <Button type="button" size="sm" variant="outline" className="mt-2 h-8" onClick={() => void requestMissingCity()} disabled={requestingCity}>
+                {requestingCity ? 'Submitting request…' : `Request “${citySearch.trim()}” for verification`}
+              </Button>
+            </div>
           )}
         </div>
       </div>
