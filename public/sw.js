@@ -22,7 +22,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body: String(payload.body || 'You have a new update on Zitro Market.').slice(0, 180),
     icon: payload.icon || '/icon-192.png',
-    badge: payload.badge || '/icon-192.png',
+    badge: payload.badge || '/notification-badge.svg',
     image: payload.image || undefined,
     tag: payload.tag || payload.notificationId || undefined,
     renotify: false,
@@ -32,11 +32,15 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+function isAllowedDestination(path) {
+  return path === '/' || path === '/activity' || path === '/settings' || path === '/wallet' || path === '/cart' || path === '/search' || path === '/services' || path === '/subscription' || path === '/support' || path === '/referrals' || path === '/saved' || path === '/map' || path === '/profile' || /^\/(p|s|service|conversation)\/[A-Za-z0-9._~-]+$/.test(path) || /^\/c\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)?$/.test(path);
+}
+
 function safeDestination(value) {
   try {
-    const url = new URL(value || '/activity', self.location.origin);
-    return url.origin === self.location.origin ? url.pathname + url.search + url.hash : '/activity';
-  } catch { return '/activity'; }
+    const url = new URL(value || '/', self.location.origin);
+    return url.origin === self.location.origin ? isAllowedDestination(url.pathname) ? url.pathname + url.search + url.hash : '/' : '/';
+  } catch { return '/'; }
 }
 
 self.addEventListener('notificationclick', (event) => {
