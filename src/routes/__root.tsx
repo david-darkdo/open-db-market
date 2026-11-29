@@ -15,7 +15,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SiteHeader, BottomNav } from "@/components/SiteHeader";
 import { AuthProvider } from "@/lib/auth";
-import { PushNotificationOnboarding, PwaInstallStateManager } from "@/components/PushNotificationManager";
+import { PushNotificationAutoSync, PushNotificationOnboarding, PwaInstallStateManager } from "@/components/PushNotificationManager";
 import { Toaster } from "@/components/ui/sonner";
 import { initTheme } from "@/lib/theme";
 import { captureReferralFromCurrentUrl, syncPendingReferralAttribution } from "@/lib/referrals";
@@ -169,6 +169,7 @@ function RootComponent() {
           }
         }}
       >
+        <PushNotificationAutoSync />
         <PushNotificationOnboarding />
         <PwaInstallStateManager />
         <a
