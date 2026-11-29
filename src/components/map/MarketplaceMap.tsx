@@ -372,7 +372,7 @@ export function MarketplaceMap({
       },
       { timeout: 8000, enableHighAccuracy: false }
     );
-  }, []);
+  }, [onUserLocation]);
 
   return (
     <div className={`relative overflow-hidden rounded-2xl border bg-muted/30 shadow-inner ${className}`}>
