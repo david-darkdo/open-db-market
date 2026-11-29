@@ -16,6 +16,7 @@ import { join } from 'node:path';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) throw new Error('DATABASE_URL is required (use the Zitro Market Supabase database only).');
+if (!DATABASE_URL.includes('rfpctudoprcavdgovqyf')) throw new Error('Refusing to import: DATABASE_URL must point to Zitro Market Supabase project rfpctudoprcavdgovqyf.');
 const sql = postgres(DATABASE_URL, { max: 1, ssl: 'require', connect_timeout: 20 });
 const SOURCE = 'geonames';
 const BASE = 'https://download.geonames.org/export/dump/';
