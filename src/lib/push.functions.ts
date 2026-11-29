@@ -49,6 +49,10 @@ export const registerPushSubscriptionFn = createServerFn({ method: 'POST' })
    failure_count: 0,
   }, { onConflict: 'endpoint' });
   if (error) throw new Error('Unable to save push subscription: ' + error.message);
+  // A welcome notification may have been persisted before the user granted permission.
+  // Re-queue only recent, not-yet-delivered welcome pushes for this authenticated account.
+  const { error: welcomeError } = await (supabaseAdmin as any).rpc('requeue_pending_welcome_push_for_user', { p_user_id: context.userId });
+  if (welcomeError) console.error('[Zitro Push] welcome push requeue failed', welcomeError);
   return { ok: true };
  });
 
