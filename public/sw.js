@@ -33,7 +33,7 @@ self.addEventListener('push', (event) => {
 });
 
 function isAllowedDestination(path) {
-  return path === '/' || path === '/activity' || path === '/settings' || path === '/wallet' || path === '/cart' || path === '/search' || path === '/services' || path === '/subscription' || path === '/support' || path === '/referrals' || path === '/saved' || path === '/map' || path === '/profile' || /^\/(p|s|service)\/[A-Za-z0-9._~-]+$/.test(path) || /^\/c\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)?$/.test(path);
+  return path === '/' || path === '/activity' || path === '/settings' || path === '/wallet' || path === '/cart' || path === '/search' || path === '/services' || path === '/subscription' || path === '/support' || path === '/referrals' || path === '/saved' || path === '/map' || path === '/profile' || /^\/(p|s|service)\/[A-Za-z0-9._~-]+$/.test(path) || /^\/c\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)?$/.test(path) || /^\/conversation\/[A-Za-z0-9._~-]+\/[A-Za-z0-9._~-]+$/.test(path);
 }
 
 function safeDestination(value) {
