@@ -168,7 +168,7 @@ export function LocationSelector({
   // Resolve region_id if value.city was supplied without value.region (e.g. existing saved city_id)
   const { data: resolvedCity } = useQuery({
     queryKey: ['location-city-by-id', value.city],
-    enabled: !!value.city && !value.region,
+    enabled: !!value.city,
     staleTime: 10 * 60_000,
     queryFn: async () => {
       const cached = cachedCitiesById.get(value.city);
@@ -204,7 +204,11 @@ export function LocationSelector({
 
   const filteredCountries = useMemo(() => filterLocationOptions(data?.countries ?? [], countrySearch), [data?.countries, countrySearch]);
   const filteredRegions = useMemo(() => filterLocationOptions(regions, regionSearch, region), [regions, regionSearch, region]);
-  const filteredCities = regionCities;
+  const cityOptions = useMemo(() => {
+    if (!resolvedCity || regionCities.some((c) => c.id === resolvedCity.id)) return regionCities;
+    return [resolvedCity, ...regionCities];
+  }, [regionCities, resolvedCity]);
+  const filteredCities = useMemo(() => filterLocationOptions(cityOptions, citySearch, value.city), [cityOptions, citySearch, value.city]);
   const selectedRegion = regions.find((r) => r.id === region);
   const regionLabel = selectedRegion?.admin_label || 'State / Province / Region';
 
