@@ -13,6 +13,23 @@ function decodeKey(value: string) {
  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
 }
+
+let subscriptionCreationInFlight: Promise<PushSubscription> | null = null;
+
+/** Serialize every UI entry point through one browser-wide subscription lock. */
+async function getOrCreatePushSubscription(manager: PushManager, publicKey: string): Promise<PushSubscription> {
+ const createOrRead = async () => {
+  const current = await manager.getSubscription();
+  return current || manager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(publicKey) as BufferSource });
+ };
+ if (navigator.locks?.request) {
+  return navigator.locks.request('zitro-market-push-subscription', createOrRead);
+ }
+ if (subscriptionCreationInFlight) return subscriptionCreationInFlight;
+ subscriptionCreationInFlight = createOrRead().finally(() => { subscriptionCreationInFlight = null; });
+ return subscriptionCreationInFlight;
+}
+
 function browserName() {
  const ua = navigator.userAgent;
  if (/Edg\//.test(ua)) return 'Edge';
@@ -80,10 +97,7 @@ export function PushNotificationManager() {
    const activeRegistration = ready.active ? ready : registration;
    if (!activeRegistration.active) throw new Error('Zitro service worker is not active yet. Refresh and try again.');
    if (!activeRegistration.pushManager) throw new Error('This browser does not expose PushManager for the active service worker.');
-   let subscription = await activeRegistration.pushManager.getSubscription();
-   if (!subscription) subscription = await activeRegistration.pushManager.subscribe({
-    userVisibleOnly: true, applicationServerKey: decodeKey(publicKey) as BufferSource,
-   });
+   const subscription = await getOrCreatePushSubscription(activeRegistration.pushManager, publicKey);
    const json = subscription.toJSON();
    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error('The browser returned an incomplete push subscription.');
    await registerPushSubscriptionFn({ data: {
@@ -198,8 +212,7 @@ export function PushNotificationAutoSync() {
     await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     const registration = await navigator.serviceWorker.ready;
     if (!registration.active) throw new Error('Service worker is not active');
-    let subscription = await registration.pushManager.getSubscription();
-    if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(publicKey) as BufferSource });
+    const subscription = await getOrCreatePushSubscription(registration.pushManager, publicKey);
     const json = subscription.toJSON();
     if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error('Incomplete browser subscription');
     if (cancelled) return;
@@ -312,8 +325,7 @@ export function PushNotificationOnboarding() {
    const registration = await navigator.serviceWorker.ready;
    if (!registration.active) throw new Error('The service worker is not active.');
    setState('subscription_pending');
-   let subscription = await registration.pushManager.getSubscription();
-   if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:decodeKey(publicKey) as BufferSource });
+   const subscription = await getOrCreatePushSubscription(registration.pushManager, publicKey);
    const json = subscription.toJSON();
    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error('The browser returned an incomplete subscription.');
    setState('synchronization_pending');
