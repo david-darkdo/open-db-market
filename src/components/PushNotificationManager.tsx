@@ -228,3 +228,111 @@ export function PushNotificationAutoSync() {
  }, [user?.id, loading]);
  return null;
 }
+
+/** Two-minute, consent-first notification onboarding for every authenticated account. */
+export function PushNotificationOnboarding() {
+ const { user, loading } = useAuth();
+ const [open, setOpen] = useState(false);
+ const [busy, setBusy] = useState(false);
+ const [error, setError] = useState('');
+ const [state, setState] = useState<'unsupported'|'permission_required'|'permission_denied'|'service_worker_pending'|'subscription_pending'|'synchronization_pending'|'active'|'expired'|'error'>('unsupported');
+ useEffect(() => {
+  if (loading || !user?.id) { setOpen(false); return; }
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (!supported) { setState('unsupported'); return; }
+  let cancelled = false;
+  const syncGranted = async () => {
+   try {
+    setState('service_worker_pending');
+    const { publicKey } = await getPushPublicKeyFn();
+    if (!publicKey) throw new Error('Push notification keys are not configured.');
+    await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const registration = await navigator.serviceWorker.ready;
+    if (!registration.active) throw new Error('The Zitro service worker is not active yet.');
+    setState('subscription_pending');
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(publicKey) as BufferSource });
+    const json = subscription.toJSON();
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error('The browser returned an incomplete subscription.');
+    setState('synchronization_pending');
+    await registerPushSubscriptionFn({ data: {
+     endpoint: json.endpoint, expirationTime: json.expirationTime,
+     keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+     deviceLabel: /iPhone|iPad/.test(navigator.userAgent) ? 'Apple device' : /Android/.test(navigator.userAgent) ? 'Android device' : 'Desktop browser',
+     platform: platformName(), browser: browserName(),
+    } });
+    const saved = await listPushDevicesFn();
+    if (!saved.some((device: any) => device.is_active)) throw new Error('The server did not confirm an active registered device.');
+    if (!cancelled) { setState('active'); setError(''); setOpen(false); }
+   } catch (e) {
+    if (!cancelled) { setState('error'); setError(e instanceof Error ? e.message : 'Device registration failed.'); }
+    console.error('[Zitro Push Onboarding] registration failed', { userId:user.id, permission:Notification.permission, error:e });
+   }
+  };
+  const permission = Notification.permission;
+  if (permission === 'granted') {
+   setState('subscription_pending');
+   void syncGranted();
+  } else if (permission === 'denied') {
+   setState('permission_denied');
+  } else {
+   setState('permission_required');
+   const key = 'zitro-push-onboarding-dismissed:' + user.id;
+   const dismissedAt = Number(localStorage.getItem(key) || 0);
+   const remaining = Math.max(0, 14 * 24 * 60 * 60 * 1000 - (Date.now() - dismissedAt));
+   const timer = window.setTimeout(() => {
+    if (!cancelled && Notification.permission === 'default' && remaining === 0) setOpen(true);
+   }, remaining ? remaining : 120000);
+   return () => { cancelled = true; window.clearTimeout(timer); };
+  }
+  return () => { cancelled = true; };
+ }, [user?.id, loading]);
+ const dismiss = () => {
+  if (user?.id) localStorage.setItem('zitro-push-onboarding-dismissed:' + user.id, String(Date.now()));
+  setOpen(false);
+ };
+ const enable = async () => {
+  if (busy || !user?.id) return;
+  setBusy(true); setError('');
+  try {
+   if (Notification.permission === 'denied') throw new Error('Notifications are blocked. Open Chrome site settings for zitromarket.com and allow notifications.');
+   if (Notification.permission !== 'granted') {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') { setState(permission === 'denied' ? 'permission_denied' : 'permission_required'); throw new Error(permission === 'denied' ? 'Notifications were blocked. You can enable them later in browser settings.' : 'Notification permission was not granted.'); }
+   }
+   setState('service_worker_pending');
+   const { publicKey } = await getPushPublicKeyFn();
+   if (!publicKey) throw new Error('Push notification keys are not configured.');
+   await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+   const registration = await navigator.serviceWorker.ready;
+   if (!registration.active) throw new Error('The service worker is not active.');
+   setState('subscription_pending');
+   let subscription = await registration.pushManager.getSubscription();
+   if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:decodeKey(publicKey) as BufferSource });
+   const json = subscription.toJSON();
+   if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error('The browser returned an incomplete subscription.');
+   setState('synchronization_pending');
+   await registerPushSubscriptionFn({ data:{endpoint:json.endpoint,expirationTime:json.expirationTime,keys:{p256dh:json.keys.p256dh,auth:json.keys.auth},deviceLabel:/Android/.test(navigator.userAgent)?'Android device':'Browser device',platform:platformName(),browser:browserName()} });
+   const saved = await listPushDevicesFn();
+   if (!saved.some((device:any)=>device.is_active)) throw new Error('Supabase did not confirm an active device registration.');
+   setState('active'); setOpen(false);
+   localStorage.removeItem('zitro-push-onboarding-dismissed:' + user.id);
+   toast.success('Zitro Market notifications are active on this device.');
+  } catch (e) {
+   setState('error'); setError(e instanceof Error?e.message:'Unable to enable notifications.');
+  } finally { setBusy(false); }
+ };
+ if (!open || !user) return null;
+ return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 p-4" role="presentation">
+  <section role="dialog" aria-modal="true" aria-labelledby="zitro-push-title" className="w-full max-w-sm rounded-3xl border bg-card p-6 shadow-2xl">
+   <div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-primary/10"><BellRing className="size-7 text-primary"/></div>
+   <h2 id="zitro-push-title" className="text-center font-display text-xl font-extrabold">Stay connected to Zitro Market</h2>
+   <p className="mt-2 text-center text-sm text-muted-foreground">Get important marketplace updates, relevant activity, account alerts and announcements—even when Zitro Market is closed.</p>
+   <ul className="my-4 space-y-2 text-sm text-muted-foreground"><li>• Important marketplace updates</li><li>• Relevant product and service activity</li><li>• Account and security notifications</li></ul>
+   {error && <p role="alert" className="mb-3 rounded-lg bg-destructive/10 p-3 text-xs text-destructive">{error}</p>}
+   <Button className="w-full" onClick={()=>void enable()} disabled={busy}>{busy?'Activating…':'Enable Notifications'}</Button>
+   <Button className="mt-2 w-full" variant="ghost" onClick={dismiss} disabled={busy}>Not Now</Button>
+   <p className="mt-3 text-center text-[11px] text-muted-foreground">You can change notification preferences anytime in Settings.</p>
+  </section>
+ </div>;
+}
