@@ -22,7 +22,7 @@ self.addEventListener('push', (event) => {
   const options = {
     body: String(payload.body || 'You have a new update on Zitro Market.').slice(0, 180),
     icon: payload.icon || '/icon-192.png',
-    badge: payload.badge || '/notification-badge.svg',
+    badge: payload.badge || '/notification-badge.png',
     image: payload.image || undefined,
     tag: payload.tag || payload.notificationId || undefined,
     renotify: false,
@@ -33,7 +33,7 @@ self.addEventListener('push', (event) => {
 });
 
 function isAllowedDestination(path) {
-  return path === '/' || path === '/activity' || path === '/settings' || path === '/wallet' || path === '/cart' || path === '/search' || path === '/services' || path === '/subscription' || path === '/support' || path === '/referrals' || path === '/saved' || path === '/map' || path === '/profile' || /^\/(p|s|service|conversation)\/[A-Za-z0-9._~-]+$/.test(path) || /^\/c\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)?$/.test(path);
+  return path === '/' || path === '/activity' || path === '/settings' || path === '/wallet' || path === '/cart' || path === '/search' || path === '/services' || path === '/subscription' || path === '/support' || path === '/referrals' || path === '/saved' || path === '/map' || path === '/profile' || /^\/(p|s|service)\/[A-Za-z0-9._~-]+$/.test(path) || /^\/c\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)?$/.test(path);
 }
 
 function safeDestination(value) {
