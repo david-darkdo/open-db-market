@@ -267,6 +267,7 @@ export function PushNotificationOnboarding() {
    } catch (e) {
     if (!cancelled) { setState('error'); setError(e instanceof Error ? e.message : 'Device registration failed.'); }
     console.error('[Zitro Push Onboarding] registration failed', { userId:user.id, permission:Notification.permission, error:e });
+    toast.error('Could not restore Zitro Market notifications', { description: e instanceof Error ? e.message : 'Open Settings → Phone & Device Notifications to retry.' });
    }
   };
   const permission = Notification.permission;
