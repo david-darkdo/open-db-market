@@ -83,7 +83,7 @@ describe('cart row mapping, brand assets, and PWA manifest', () => {
   it('ships complete OpenMarket brand icons, manifest, and service worker without a global footer', () => {
     for (const f of [
       'public/logo.png',
-      'public/notification-badge.png',
+      'public/notification-icon-v2.png',
       'public/favicon.ico',
       'public/favicon-16x16.png',
       'public/favicon-32x32.png',
@@ -101,6 +101,11 @@ describe('cart row mapping, brand assets, and PWA manifest', () => {
     expect(manifest.short_name).toBe('Zitro Market');
     expect(manifest.display).toBe('standalone');
     expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+    expect(manifest.icons.some((icon: { src: string; purpose?: string }) => icon.src === '/notification-icon-v2.png' && icon.purpose === 'monochrome')).toBe(true);
+
+    const serviceWorker = readFileSync('public/sw.js', 'utf8');
+    expect(serviceWorker).toContain("icon: '/icon-192.png'");
+    expect(serviceWorker).toContain("badge: '/notification-icon-v2.png'");
 
     const rootSrc = readFileSync('src/routes/__root.tsx', 'utf8');
     expect(rootSrc).not.toContain('<footer');
