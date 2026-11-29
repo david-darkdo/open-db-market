@@ -146,6 +146,29 @@ export function MarketplaceMap({
       map.on("load", () => {
         map.resize();
         emitViewport();
+
+        // Reuse an already-granted browser permission without prompting on page load.
+        // If permission is still prompt/denied, the user can opt in with the My Location button.
+        if (typeof navigator !== "undefined" && navigator.geolocation && navigator.permissions?.query) {
+          void navigator.permissions.query({ name: "geolocation" as PermissionName }).then((permission) => {
+            if (permission.state !== "granted" || !isMounted) return;
+            navigator.geolocation.getCurrentPosition((position) => {
+              if (!isMounted || !mapRef.current) return;
+              const lng = position.coords.longitude;
+              const lat = position.coords.latitude;
+              map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 13), duration: 900 });
+              if (userMarkerRef.current) {
+                userMarkerRef.current.setLngLat([lng, lat]);
+              } else {
+                const el = document.createElement("div");
+                el.className = "user-location-marker";
+                el.setAttribute("aria-label", "Your current location");
+                el.innerHTML = '<div class="relative flex items-center justify-center size-6"><div class="absolute size-6 rounded-full bg-blue-400 animate-ping opacity-75"></div><div class="size-4 rounded-full bg-blue-600 border-2 border-white shadow-md"></div></div>';
+                userMarkerRef.current = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
+              }
+            }, () => undefined, { timeout: 8000, enableHighAccuracy: false, maximumAge: 300000 });
+          }).catch(() => undefined);
+        }
       });
     }
 
