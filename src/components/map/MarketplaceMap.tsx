@@ -25,6 +25,7 @@ export interface MarketplaceMapProps {
   selectedId?: string | null;
   onSelectItem?: (item: LocationFeedV2Item) => void;
   onViewportChange?: (bounds: MapBounds) => void;
+  onUserLocation?: (location: { latitude: number; longitude: number }) => void;
   initialCenter?: [number, number]; // [lng, lat]
   initialZoom?: number;
   className?: string;
@@ -35,6 +36,7 @@ export function MarketplaceMap({
   selectedId,
   onSelectItem,
   onViewportChange,
+  onUserLocation,
   initialCenter = ACTIVE_MAP_PROVIDER.defaultCenter,
   initialZoom = ACTIVE_MAP_PROVIDER.defaultZoom,
   className = "h-[420px] w-full",
@@ -156,6 +158,7 @@ export function MarketplaceMap({
               if (!isMounted || !mapRef.current) return;
               const lng = position.coords.longitude;
               const lat = position.coords.latitude;
+              onUserLocation?.({ latitude: lat, longitude: lng });
               map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 13), duration: 900 });
               if (userMarkerRef.current) {
                 userMarkerRef.current.setLngLat([lng, lat]);
@@ -191,7 +194,7 @@ export function MarketplaceMap({
         mapRef.current = null;
       }
     };
-  }, [isClient, initialCenter, initialZoom, onViewportChange]);
+  }, [isClient, initialCenter, initialZoom, onViewportChange, onUserLocation]);
 
   // Handle switching between Standard Vector and Satellite Photography modes
   const handleToggleStyle = useCallback((style: "standard" | "satellite") => {
@@ -333,6 +336,7 @@ export function MarketplaceMap({
         setGeoLocating(false);
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
+        onUserLocation?.({ latitude: lat, longitude: lng });
 
         if (mapRef.current) {
           mapRef.current.flyTo({ center: [lng, lat], zoom: 13, duration: 1200 });
