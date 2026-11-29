@@ -376,7 +376,7 @@ export function LocationSelector({
             id="location-city"
             required={!allowPartial}
             value={value.city}
-            disabled={!region || loadingCities || !regionCities.length}
+            disabled={!region || loadingCities}
             className={cls}
             onChange={(e) => onChange(selectCityLocation(value, region, e.target.value))}
           >
