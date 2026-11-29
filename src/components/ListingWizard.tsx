@@ -93,7 +93,7 @@ export function ListingWizard({
   const [role, setRole] = useState<ProductMediaRole>('gallery');
   const [current, setCurrent] = useState<Listing | null>(listing);
   const [stagedMedia, setStagedMedia] = useState<StagedProductMediaItem[]>([]);
-  const ref = useLocationReference();
+  const ref = useLocationReference(location.country);
 
   const {
     data: tax,
