@@ -39,7 +39,7 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
       countries.find((country) => country.code === countryCode)?.dialing_code ?? countries.find((country) => country.code === countryCode)?.phone_code ?? '',
     );
     const existing = [...options]
-      .sort((a, b) => digits(b.phone_code ?? "").length - digits(a.phone_code ?? "").length)
+      .sort((a, b) => digits(b.dialing_code ?? b.phone_code ?? "").length - digits(a.dialing_code ?? a.phone_code ?? "").length)
       .map((country) => normalizeDialCode(country.dialing_code ?? country.phone_code ?? ""))
       .find((code) => value.startsWith(code)) ?? '';
 
@@ -66,7 +66,7 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
       .sort((a, b) => digits(b.dialing_code ?? b.phone_code ?? '').length - digits(a.dialing_code ?? a.phone_code ?? '').length)
       .map((country) => normalizeDialCode(country.dialing_code ?? country.phone_code ?? ''))
       .find((code) => code && value.startsWith(code)) ?? '';
-    const national = oldCode ? value.slice(oldCode.length) : value.replace(/^\\+/, '');
+    const national = oldCode ? value.slice(oldCode.length) : value.replace(/^\+/, '');
     setDialCode(nextCode);
     if (national && value !== nextCode + national) onChange(nextCode + digits(national));
   }, [countryCode, countries, options, dialCode, value, onChange]);
