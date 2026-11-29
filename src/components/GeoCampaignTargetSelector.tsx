@@ -88,8 +88,6 @@ export function GeoCampaignTargetSelector({
     () => regions.find((r: any) => r.id === value.regionId)?.admin_label || 'Region / State / Province',
     [regions, value.regionId],
   );
-  const selectedCity = cities.find((c: any) => c.id === value.cityId);
-  const selectedLocality = localities.find((l: any) => l.id === value.localityId);
   const update = (patch: Partial<GeoCampaignTarget>) => onChange({ ...value, ...patch });
 
   return (
