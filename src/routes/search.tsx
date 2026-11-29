@@ -219,6 +219,8 @@ function SearchPage() {
 
   // Viewport bounds for map-led location discovery
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
+  const [viewerLocation, setViewerLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [nearbyRadiusKm, setNearbyRadiusKm] = useState<number | null>(null);
   const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -406,6 +408,9 @@ function SearchPage() {
       search.city,
       search.state,
       search.country,
+      viewerLocation?.latitude,
+      viewerLocation?.longitude,
+      nearbyRadiusKm,
       mapBounds?.minLat,
       mapBounds?.maxLat,
       mapBounds?.minLng,
@@ -421,6 +426,9 @@ function SearchPage() {
           city: search.city || undefined,
           state: search.state || undefined,
           countryCode: search.country || undefined,
+          viewerLat: viewerLocation?.latitude,
+          viewerLng: viewerLocation?.longitude,
+          radiusKm: nearbyRadiusKm ?? undefined,
           minLat: mapBounds?.minLat,
           maxLat: mapBounds?.maxLat,
           minLng: mapBounds?.minLng,
@@ -1164,16 +1172,24 @@ function SearchPage() {
                     <MapPin className="size-4 text-primary" />
                     <span>Geographic Discovery Area</span>
                   </h2>
-                  <span className="text-xs text-muted-foreground">
-                    {locationItems.length} result{locationItems.length === 1 ? '' : 's'} in visible map
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      {locationItems.length} result{locationItems.length === 1 ? '' : 's'} in visible map
+                    </span>
+                    <select aria-label="Nearby distance filter" className="h-8 rounded-md border bg-background px-2 text-xs" value={nearbyRadiusKm ?? ''} disabled={!viewerLocation} onChange={(e) => setNearbyRadiusKm(e.target.value ? Number(e.target.value) : null)}>
+                      <option value="">Any visible distance</option>
+                      {[1,5,10,25,50,100].map((km) => <option key={km} value={km}>Within {km} km</option>)}
+                    </select>
+                  </div>
                 </div>
+                {!viewerLocation && <p className="mt-1 text-[11px] text-muted-foreground">Use My Location on the map to enable distance-based nearby filters.</p>}
 
                 <MarketplaceMap
                   items={locationItems}
                   selectedId={selectedMapId}
                   onSelectItem={(item) => setSelectedMapId(item.id)}
                   onViewportChange={setMapBounds}
+                  onUserLocation={setViewerLocation}
                   className="h-[380px] sm:h-[460px] w-full shadow-sm"
                 />
               </div>
