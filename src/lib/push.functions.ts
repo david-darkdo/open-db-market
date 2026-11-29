@@ -84,10 +84,41 @@ export const updatePushMarketingPreferencesFn = createServerFn({ method: 'POST' 
   marketingEnabled?: boolean; pushEnabled?: boolean; subscriptionUpdatesEnabled?: boolean;
   businessEnquiriesEnabled?: boolean; ordersEnabled?: boolean; preferredCity?: string | null;
   preferredRegion?: string | null; preferredCountry?: string | null;
+  preferredRegionId?: string | null; preferredCityId?: string | null; preferredLocalityId?: string | null;
   interestedCategoryIds?: string[]; interestedNicheIds?: string[];
  }) => input)
  .handler(async ({ context, data }) => {
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const countryCode = data.preferredCountry?.trim().toUpperCase() || null;
+  if (countryCode && countryCode.length !== 2) throw new Error('Choose a valid ISO alpha-2 country.');
+  if (countryCode) {
+   const { data: country, error } = await (supabaseAdmin as any).from('countries').select('code').eq('code', countryCode).maybeSingle();
+   if (error || !country) throw new Error('Selected country is not in the geographic registry.');
+  }
+  let regionCountry: string | null = null;
+  if (data.preferredRegionId) {
+   const { data: region, error } = await (supabaseAdmin as any).from('regions').select('id,country_code').eq('id', data.preferredRegionId).maybeSingle();
+   if (error || !region) throw new Error('Selected region is not in the geographic registry.');
+   regionCountry = region.country_code;
+   if (countryCode && countryCode !== region.country_code) throw new Error('Selected region does not belong to the chosen country.');
+  }
+  let cityRegion: string | null = null;
+  if (data.preferredCityId) {
+   const { data: city, error } = await (supabaseAdmin as any).from('cities').select('id,region_id').eq('id', data.preferredCityId).maybeSingle();
+   if (error || !city) throw new Error('Selected city is not in the geographic registry.');
+   cityRegion = city.region_id;
+   if (data.preferredRegionId && data.preferredRegionId !== city.region_id) throw new Error('Selected city does not belong to the chosen region.');
+   if (!data.preferredRegionId) {
+    const { data: region, error: regionError } = await (supabaseAdmin as any).from('regions').select('country_code').eq('id', city.region_id).maybeSingle();
+    if (regionError || !region || (countryCode && region.country_code !== countryCode)) throw new Error('Selected city does not belong to the chosen country.');
+   }
+  }
+  if (data.preferredLocalityId) {
+   const { data: locality, error } = await (supabaseAdmin as any).from('geo_localities').select('id,city_id').eq('id', data.preferredLocalityId).maybeSingle();
+   if (error || !locality) throw new Error('Selected locality is not in the geographic registry.');
+   if (data.preferredCityId && data.preferredCityId !== locality.city_id) throw new Error('Selected locality does not belong to the chosen city.');
+   if (!data.preferredCityId) throw new Error('Choose a city before selecting a locality.');
+  }
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (data.marketingEnabled !== undefined) patch.marketing_enabled = data.marketingEnabled;
   if (data.pushEnabled !== undefined) patch.push_enabled = data.pushEnabled;
@@ -96,7 +127,10 @@ export const updatePushMarketingPreferencesFn = createServerFn({ method: 'POST' 
   if (data.ordersEnabled !== undefined) patch.orders_enabled = data.ordersEnabled;
   if (data.preferredCity !== undefined) patch.preferred_city = data.preferredCity?.slice(0,100) || null;
   if (data.preferredRegion !== undefined) patch.preferred_region = data.preferredRegion?.slice(0,100) || null;
-  if (data.preferredCountry !== undefined) patch.preferred_country = data.preferredCountry?.slice(0,3).toUpperCase() || null;
+  if (data.preferredCountry !== undefined) patch.preferred_country = countryCode;
+  if (data.preferredRegionId !== undefined) patch.preferred_region_id = data.preferredRegionId || null;
+  if (data.preferredCityId !== undefined) patch.preferred_city_id = data.preferredCityId || null;
+  if (data.preferredLocalityId !== undefined) patch.preferred_locality_id = data.preferredLocalityId || null;
   if (data.interestedCategoryIds !== undefined) patch.interested_category_ids = data.interestedCategoryIds.slice(0,100);
   if (data.interestedNicheIds !== undefined) patch.interested_niche_ids = data.interestedNicheIds.slice(0,100);
   const { error } = await (supabaseAdmin as any).from('notification_preferences').upsert({ user_id: context.userId, ...patch }, { onConflict: 'user_id' });
