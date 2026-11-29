@@ -154,10 +154,12 @@ export function LocationSelector({
   value,
   onChange,
   error: fieldError,
+  allowPartial = false,
 }: {
   value: LocationValue;
   onChange: (v: LocationValue) => void;
   error?: string;
+  allowPartial?: boolean;
 }) {
   const [countrySearch, setCountrySearch] = useState('');
   const [geo, setGeo] = useState('');
@@ -253,7 +255,7 @@ export function LocationSelector({
           </div>
           <select
             id="location-country"
-            required
+            required={!allowPartial}
             value={value.country}
             disabled={loadingRef}
             className={cls}
@@ -296,7 +298,7 @@ export function LocationSelector({
           )}
           <select
             id="location-region"
-            required
+            required={!allowPartial}
             value={region}
             disabled={!value.country || loadingRef || !regions.length}
             className={cls}
@@ -346,7 +348,7 @@ export function LocationSelector({
           )}
           <select
             id="location-city"
-            required
+            required={!allowPartial}
             value={value.city}
             disabled={!region || loadingCities || !regionCities.length}
             className={cls}
