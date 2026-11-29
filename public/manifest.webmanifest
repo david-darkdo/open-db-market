@@ -27,5 +27,11 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+    ,{
+      "src": "/notification-badge.svg",
+      "sizes": "72x72",
+      "type": "image/svg+xml",
+      "purpose": "monochrome"
+    }
   ]
 }
