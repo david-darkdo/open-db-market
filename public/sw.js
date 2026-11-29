@@ -69,7 +69,7 @@ self.addEventListener('push', (event) => {
     const options = {
       body: (typeof payload.body === 'string' && payload.body.trim() ? payload.body : 'You have a new update on Zitro Market.').slice(0, 180),
       icon: safeAsset(payload.icon, '/icon-192.png'),
-      badge: safeAsset(payload.badge, '/notification-badge.png'),
+      badge: '/notification-icon.png',
       tag: (typeof payload.tag === 'string' ? payload.tag : id || 'zitro-update').slice(0, 100),
       renotify: false,
       data: { url: safeDestination(payload.url || payload.action_url), notificationId: id },
