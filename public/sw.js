@@ -1,13 +1,21 @@
-// Zitro Market root-scoped PWA service worker with background Web Push.
-const CACHE_NAME = 'openmarket-shell-v2';
+// Zitro Market root-scoped PWA service worker with reliable background Web Push.
+const CACHE_NAME = 'zitro-shell-v3';
+const DIAGNOSTICS_PATH = '/api/push-diagnostics';
+const ALLOWED_PATHS = new Set(['/', '/activity', '/settings', '/wallet', '/cart', '/search', '/services', '/subscription', '/support', '/referrals', '/saved', '/map', '/profile']);
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) =>
-    Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
-  ).then(() => self.clients.claim()));
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => { await self.skipWaiting(); })());
 });
-
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((key) => key.startsWith('zitro-') && key !== CACHE_NAME).map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'ZITRO_SKIP_WAITING') self.skipWaiting();
+});
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
@@ -15,54 +23,103 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
 });
 
-self.addEventListener('push', (event) => {
-  let payload = {};
-  try { payload = event.data ? event.data.json() : {}; } catch { payload = { body: event.data?.text?.() || '' }; }
-  const title = String(payload.title || 'Zitro Market').slice(0, 80);
-  const options = {
-    body: String(payload.body || 'You have a new update on Zitro Market.').slice(0, 180),
-    icon: payload.icon || '/icon-192.png',
-    badge: payload.badge || '/notification-badge.png',
-    image: payload.image || undefined,
-    tag: payload.tag || payload.notificationId || undefined,
-    renotify: false,
-    data: { url: safeDestination(payload.url || payload.action_url), notificationId: payload.notificationId || null },
-    timestamp: payload.timestamp ? Number(payload.timestamp) : Date.now(),
-  };
-  event.waitUntil(self.registration.showNotification(title, options));
-});
-
-function isAllowedDestination(path) {
-  return path === '/' || path === '/activity' || path === '/settings' || path === '/wallet' || path === '/cart' || path === '/search' || path === '/services' || path === '/subscription' || path === '/support' || path === '/referrals' || path === '/saved' || path === '/map' || path === '/profile' || /^\/(p|s|service)\/[A-Za-z0-9._~-]+$/.test(path) || /^\/c\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)?$/.test(path) || /^\/conversation\/[A-Za-z0-9._~-]+\/[A-Za-z0-9._~-]+$/.test(path);
-}
-
 function safeDestination(value) {
   try {
-    const url = new URL(value || '/', self.location.origin);
-    return url.origin === self.location.origin ? isAllowedDestination(url.pathname) ? url.pathname + url.search + url.hash : '/' : '/';
+    const u = new URL(typeof value === 'string' ? value : '/', self.location.origin);
+    if (u.origin !== self.location.origin) return '/';
+    const p = u.pathname;
+    const allowed = ALLOWED_PATHS.has(p) ||
+      /^\/(p|s|service)\/[A-Za-z0-9._~-]+$/.test(p) ||
+      /^\/c\/[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)?$/.test(p) ||
+      /^\/conversation\/[A-Za-z0-9._~-]+\/[A-Za-z0-9._~-]+$/.test(p);
+    return allowed ? p + u.search + u.hash : '/';
   } catch { return '/'; }
 }
-
+function safeAsset(value, fallback) {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return fallback;
+  try { const u = new URL(value, self.location.origin); return u.origin === self.location.origin ? u.pathname : fallback; } catch { return fallback; }
+}
+function report(type, notificationId, extra = {}) {
+  const body = JSON.stringify({
+    event: type,
+    notificationId: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(notificationId || '') ? notificationId : null,
+    detail: extra.detail || undefined,
+    at: Date.now()
+  });
+  return fetch(DIAGNOSTICS_PATH, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body, credentials: 'omit', cache: 'no-store', keepalive: true
+  }).catch((error) => { console.warn('[Zitro Push] diagnostics unavailable', error?.message || error); });
+}
+self.addEventListener('push', (event) => {
+  const task = (async () => {
+    let payload = {};
+    try {
+      if (event.data) {
+        const raw = event.data.text();
+        try { payload = JSON.parse(raw); }
+        catch { payload = { body: raw }; }
+      }
+    } catch (error) {
+      console.warn('[Zitro Push] payload parsing failed', error);
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) payload = {};
+    const id = typeof payload.notificationId === 'string' ? payload.notificationId : null;
+    const title = (typeof payload.title === 'string' && payload.title.trim() ? payload.title : 'Zitro Market').slice(0, 80);
+    const options = {
+      body: (typeof payload.body === 'string' && payload.body.trim() ? payload.body : 'You have a new update on Zitro Market.').slice(0, 180),
+      icon: safeAsset(payload.icon, '/icon-192.png'),
+      badge: safeAsset(payload.badge, '/notification-badge.png'),
+      tag: (typeof payload.tag === 'string' ? payload.tag : id || 'zitro-update').slice(0, 100),
+      renotify: false,
+      data: { url: safeDestination(payload.url || payload.action_url), notificationId: id },
+      timestamp: Number.isFinite(Number(payload.timestamp)) ? Number(payload.timestamp) : Date.now()
+    };
+    if (typeof payload.image === 'string') options.image = safeAsset(payload.image, undefined);
+    // Display is attempted before telemetry and is never gated by telemetry success.
+    const display = self.registration.showNotification(title, options);
+    const receipt = report('push_received', id);
+    try {
+      await display;
+      await Promise.allSettled([report('notification_show_succeeded', id), receipt]);
+    } catch (error) {
+      console.error('[Zitro Push] showNotification failed', error);
+      await Promise.allSettled([report('notification_show_failed', id, { detail: String(error?.name || 'DisplayError').slice(0, 80) }), receipt]);
+      throw error;
+    }
+  })();
+  event.waitUntil(task);
+});
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const id = event.notification.data?.notificationId;
   const target = safeDestination(event.notification.data?.url);
   event.waitUntil((async () => {
+    const telemetry = report('notification_clicked', id);
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of windows) {
       if (new URL(client.url).origin !== self.location.origin) continue;
       if ('navigate' in client) await client.navigate(target);
-      return client.focus();
+      await client.focus();
+      await telemetry;
+      return;
     }
-    return self.clients.openWindow(target);
+    await self.clients.openWindow(target);
+    await telemetry;
   })());
 });
-
 self.addEventListener('pushsubscriptionchange', (event) => {
-  // The next authenticated app session re-registers the browser's refreshed subscription.
-  event.waitUntil(self.registration.pushManager.getSubscription().then((subscription) => {
-    if (!subscription) return;
-    return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      clients.forEach((client) => client.postMessage({ type: 'ZITRO_PUSH_SUBSCRIPTION_CHANGED' }));
-    });
-  }));
+  event.waitUntil((async () => {
+    try {
+      let subscription = event.newSubscription || await self.registration.pushManager.getSubscription();
+      if (!subscription && event.oldSubscription) {
+        // Do not silently create a subscription outside the authenticated app lifecycle.
+        const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of clients) client.postMessage({ type: 'ZITRO_PUSH_SUBSCRIPTION_CHANGED' });
+        return;
+      }
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clients) client.postMessage({ type: 'ZITRO_PUSH_SUBSCRIPTION_CHANGED' });
+    } catch (error) { console.error('[Zitro Push] subscription change handler failed', error); }
+  })());
 });
