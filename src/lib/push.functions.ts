@@ -175,3 +175,11 @@ export const sendPushTestNotificationFn = createServerFn({ method: 'POST' })
   if (!data) throw new Error('The test notification was not created. Check your notification preferences.');
   return { notificationId: data };
 });
+
+export const getPushSystemOverviewFn = createServerFn({ method: 'GET' })
+ .middleware([requireSupabaseAuth])
+ .handler(async ({ context }) => {
+  const { data, error } = await (context.supabase as any).rpc('admin_push_system_overview');
+  if (error) throw new Error(error.message);
+  return data || {};
+ });
