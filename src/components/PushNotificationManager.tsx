@@ -235,6 +235,7 @@ export function PushNotificationOnboarding() {
  const [open, setOpen] = useState(false);
  const [busy, setBusy] = useState(false);
  const [error, setError] = useState('');
+ const onboardingTimer = useRef<number | null>(null);
  const [state, setState] = useState<'unsupported'|'permission_required'|'permission_denied'|'service_worker_pending'|'subscription_pending'|'synchronization_pending'|'active'|'expired'|'error'>('unsupported');
  useEffect(() => {
   if (loading || !user?.id) { setOpen(false); return; }
@@ -285,11 +286,13 @@ export function PushNotificationOnboarding() {
     const elapsed = Date.now() - dismissedAt;
     if (!cancelled && Notification.permission === 'default' && elapsed >= 14 * 24 * 60 * 60 * 1000) setOpen(true);
    }, dismissedAt ? remaining : 120000);
-   return () => { cancelled = true; window.clearTimeout(timer); };
+   onboardingTimer.current = timer;
+   return () => { cancelled = true; window.clearTimeout(timer); if (onboardingTimer.current === timer) onboardingTimer.current = null; };
   }
   return () => { cancelled = true; };
  }, [user?.id, loading]);
  const dismiss = () => {
+  if (onboardingTimer.current !== null) { window.clearTimeout(onboardingTimer.current); onboardingTimer.current = null; }
   if (user?.id) localStorage.setItem('zitro-push-onboarding-dismissed:' + user.id, String(Date.now()));
   setOpen(false);
  };
@@ -318,6 +321,7 @@ export function PushNotificationOnboarding() {
    const saved = await listPushDevicesFn();
    if (!saved.some((device:any)=>device.is_active)) throw new Error('Supabase did not confirm an active device registration.');
    setState('active'); setOpen(false);
+   if (onboardingTimer.current !== null) { window.clearTimeout(onboardingTimer.current); onboardingTimer.current = null; }
    localStorage.removeItem('zitro-push-onboarding-dismissed:' + user.id);
    toast.success('Zitro Market notifications are active on this device.');
   } catch (e) {
