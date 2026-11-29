@@ -68,7 +68,8 @@ self.addEventListener('push', (event) => {
     const title = (typeof payload.title === 'string' && payload.title.trim() ? payload.title : 'Zitro Market').slice(0, 80);
     const options = {
       body: (typeof payload.body === 'string' && payload.body.trim() ? payload.body : 'You have a new update on Zitro Market.').slice(0, 180),
-      icon: '/icon-192.png',
+      // The installed PWA/browser supplies the single app identity icon.
+      // Do not set `icon` here: Android can render it as a second logo inside the card.
       badge: '/notification-icon-v2.png',
       tag: (typeof payload.tag === 'string' ? payload.tag : id || 'zitro-update').slice(0, 100),
       renotify: false,

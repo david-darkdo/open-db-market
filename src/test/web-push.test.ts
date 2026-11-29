@@ -35,9 +35,24 @@ describe('Web Push delivery',()=>{
   const headers=new Headers(requestInit?.headers);
   expect(headers.get('Authorization')).toMatch(/^vapid t=/);
   expect(headers.get('Content-Encoding')).toBe('aes128gcm');
-  expect(headers.get('TTL')).toBe('86400');
+  expect(headers.get('TTL')).toBe('3600');
+  expect(headers.get('Urgency')).toBe('high');
   expect(requestInit?.body).toBeInstanceOf(Uint8Array);
   expect((requestInit?.body as Uint8Array).length).toBeGreaterThan(80);
+ });
+
+ it('uses normal priority only when explicitly requested for non-urgent campaigns',async()=>{
+  vi.stubGlobal('crypto',webcrypto);
+  const keys=await makeKeys();
+  let requestInit:RequestInit|undefined;
+  vi.stubGlobal('fetch',vi.fn(async(_input:RequestInfo|URL,init?:RequestInit)=>{
+   requestInit=init;return {status:201,ok:true} as Response;
+  }));
+  await sendWebPush('https://push.example.test/send/abc',keys.subscription,{title:'Campaign'},
+   {VAPID_PUBLIC_KEY:keys.vapidPublic,VAPID_PRIVATE_KEY:keys.vapidPrivate},'normal');
+  const headers=new Headers(requestInit?.headers);
+  expect(headers.get('Urgency')).toBe('normal');
+  expect(headers.get('TTL')).toBe('86400');
  });
 
  it('fails closed when VAPID credentials are absent',async()=>{

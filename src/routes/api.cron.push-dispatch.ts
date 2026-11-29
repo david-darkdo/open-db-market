@@ -1,8 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { sendWebPush } from '@/lib/web-push.server';
 
-// Keep all Web Push payloads aligned with public/sw.js and the PWA manifest.
-const NOTIFICATION_ICON = '/icon-192.png';
+// Keep the small monochrome badge aligned with public/sw.js and the PWA manifest.
+// The PWA/browser owns the single application identity icon; payloads must not add a second logo.
 const NOTIFICATION_BADGE = '/notification-icon-v2.png';
 
 function safeNotificationBody(notification: any) {
@@ -75,7 +75,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{
       title:n.title||'Zitro Market',body:safeNotificationBody(n),
       url:n.action_url||'/',notificationId:n.id,
-      icon:NOTIFICATION_ICON,badge:NOTIFICATION_BADGE,
+      badge:NOTIFICATION_BADGE,
       image: typeof n.metadata?.image === 'string' ? n.metadata.image : undefined,
       tag: typeof n.metadata?.tag === 'string' ? n.metadata.tag : `zitro-${n.id}`,
       timestamp:new Date(n.created_at).getTime(),
@@ -126,7 +126,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
     let ok=false;
     for(const device of devices){
      try{
-      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{title:campaign.title,body:campaign.body,url:campaign.destination_url,image:campaign.image_url||undefined,tag:'campaign-'+campaign.id,icon:NOTIFICATION_ICON,badge:NOTIFICATION_BADGE},process.env as Record<string,string|undefined>);
+      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{title:campaign.title,body:campaign.body,url:campaign.destination_url,image:campaign.image_url||undefined,tag:'campaign-'+campaign.id,badge:NOTIFICATION_BADGE},process.env as Record<string,string|undefined>,'normal');
       if(result.ok){
        ok=true;accepted++;
        await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);

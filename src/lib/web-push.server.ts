@@ -48,7 +48,7 @@ async function encryptPayload(subscription: {p256dh:string;auth:string}, payload
  const rs=new Uint8Array([0,0,16,0]);
  return concat(salt,rs,new Uint8Array([asPub.length]),asPub,cipher);
 }
-export async function sendWebPush(endpoint: string, keys: {p256dh:string;auth:string}, payload: unknown, env: Env) {
+export async function sendWebPush(endpoint: string, keys: {p256dh:string;auth:string}, payload: unknown, env: Env, urgency: 'high' | 'normal' = 'high') {
  const pub=env.VAPID_PUBLIC_KEY||'', priv=env.VAPID_PRIVATE_KEY||'';
  if(!pub||!priv) throw new Error('VAPID_NOT_CONFIGURED');
  const publicBytes=unb64(pub), privateBytes=unb64(priv);
@@ -59,7 +59,9 @@ export async function sendWebPush(endpoint: string, keys: {p256dh:string;auth:st
   Authorization:'vapid t='+token+', k='+pub,
   'Crypto-Key':'p256ecdsa='+pub,
   'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream',
-  TTL:'86400',Urgency:'normal',
+  // Visible, time-sensitive marketplace events must wake Android devices promptly.
+  // Promotional campaigns opt into normal priority to respect background delivery quotas.
+  TTL:urgency==='high'?'3600':'86400',Urgency:urgency,
  },body});
  return {status:response.status,ok:response.status>=200&&response.status<300};
 }
