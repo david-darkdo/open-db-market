@@ -83,7 +83,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
      if(result.ok){
       successCount++;accepted++;
       await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),last_seen_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);
-      await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'provider_accepted',reason:'Push provider accepted request; device receipt and display are unconfirmed',notification_id:n.id,subscription_id:device.id,http_status:result.status,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
+      await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'sent',reason:'Push provider accepted request; device receipt and display are unconfirmed',notification_id:n.id,subscription_id:device.id,http_status:result.status,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
      }else{
       if(result.status===404||result.status===410){expired++;await sb.from('push_subscriptions').update({is_active:false,last_failure_at:new Date().toISOString()}).eq('id',device.id);}
       else await sb.from('push_subscriptions').update({last_failure_at:new Date().toISOString(),failure_count:(device.failure_count||0)+1}).eq('id',device.id);
@@ -130,7 +130,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
       if(result.ok){
        ok=true;accepted++;
        await sb.from('push_subscriptions').update({last_success_at:new Date().toISOString(),failure_count:0}).eq('id',device.id);
-       await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'provider_accepted',reason:'Push provider accepted request; device receipt and display are unconfirmed',subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
+       await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'sent',reason:'Push provider accepted request; device receipt and display are unconfirmed',subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
       }else if(result.status===404||result.status===410){
        expired++;await sb.from('push_subscriptions').update({is_active:false,last_failure_at:new Date().toISOString()}).eq('id',device.id);
        await sb.from('notification_delivery_logs').insert({user_id:recipient.user_id,notification_type:'push_campaign',category:'marketing',status:'expired_subscription',reason:'Push service HTTP '+result.status,subscription_id:device.id,http_status:result.status,metadata:{campaign_id:campaign.id}});
