@@ -55,6 +55,9 @@ export interface NotificationPreferences {
   preferred_city?: string | null;
   preferred_region?: string | null;
   preferred_country?: string | null;
+  preferred_region_id?: string | null;
+  preferred_city_id?: string | null;
+  preferred_locality_id?: string | null;
   interested_category_ids?: string[];
   interested_niche_ids?: string[];
 }
