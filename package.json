@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "deploy:cloudflare": "bun run build:cloudflare && bunx wrangler deploy",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types",
+    "geo:import:geonames": "bun scripts/import-geonames.ts"
   },
   "overrides": {
     "rolldown": "1.2.1"
