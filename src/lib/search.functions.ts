@@ -502,7 +502,7 @@ export const listCountriesFn = createServerFn({ method: "GET" })
   .handler(async () => {
     try {
       const sb = await db();
-      const { data: rows, error } = await (sb as any).rpc("list_countries_v2");
+      const { data: rows, error } = await (sb as any).rpc("geo_list_countries", { p_query: null, p_limit: 250, p_offset: 0 });
       if (error) {
         console.error("listCountries error:", error);
         return { countries: [] };
@@ -519,9 +519,7 @@ export const listRegionsFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     try {
       const sb = await db();
-      const { data: rows, error } = await (sb as any).rpc("list_regions_v2", {
-        p_country_code: data.countryCode,
-      });
+      const { data: rows, error } = await (sb as any).rpc("geo_list_regions", { p_country_code: data.countryCode, p_query: null, p_limit: 250, p_offset: 0 });
       if (error) {
         console.error("listRegions error:", error);
         return { regions: [] };
