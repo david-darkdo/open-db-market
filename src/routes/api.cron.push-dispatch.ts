@@ -2,8 +2,10 @@ import { createFileRoute } from '@tanstack/react-router';
 import { sendWebPush } from '@/lib/web-push.server';
 
 function safeNotificationBody(notification: any) {
+ const body = String(notification.body || '').replace(/\\s+/g, ' ').trim();
+ if (body) return body.slice(0, 180);
  if (notification.is_mandatory) return 'An important account or security notice is available. Tap to review.';
- if (notification.type === 'push_test') return 'Your device is registered for Zitro Market notifications. Tap to open settings.';
+ if (notification.type === 'push_test') return 'Your device is registered for Zitro Market push notifications.';
  if (notification.type === 'listing_comment') return 'Someone commented on your listing. Tap to respond.';
  if (notification.type === 'comment_reply') return 'Someone replied to your comment. Tap to view the discussion.';
  if (notification.type?.includes('gift')) return 'You received a Coin gift on Zitro Market.';
@@ -69,7 +71,10 @@ async function handlePushDispatch(request: Request): Promise<Response> {
      const result=await sendWebPush(device.endpoint,{p256dh:device.p256dh,auth:device.auth},{
       title:n.title||'Zitro Market',body:safeNotificationBody(n),
       url:n.action_url||'/',notificationId:n.id,
-      icon:'/logo.png',badge:'/notification-badge.png',timestamp:new Date(n.created_at).getTime(),
+      icon:'/icon-192.png',badge:'/notification-badge.png',
+      image: typeof n.metadata?.image === 'string' ? n.metadata.image : undefined,
+      tag: typeof n.metadata?.tag === 'string' ? n.metadata.tag : `zitro-${n.id}`,
+      timestamp:new Date(n.created_at).getTime(),
      },process.env as Record<string,string|undefined>);
      if(result.ok){
       successCount++;accepted++;
