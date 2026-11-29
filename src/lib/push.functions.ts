@@ -95,18 +95,14 @@ export const updatePushMarketingPreferencesFn = createServerFn({ method: 'POST' 
    const { data: country, error } = await (supabaseAdmin as any).from('countries').select('code').eq('code', countryCode).maybeSingle();
    if (error || !country) throw new Error('Selected country is not in the geographic registry.');
   }
-  let regionCountry: string | null = null;
   if (data.preferredRegionId) {
    const { data: region, error } = await (supabaseAdmin as any).from('regions').select('id,country_code').eq('id', data.preferredRegionId).maybeSingle();
    if (error || !region) throw new Error('Selected region is not in the geographic registry.');
-   regionCountry = region.country_code;
    if (countryCode && countryCode !== region.country_code) throw new Error('Selected region does not belong to the chosen country.');
   }
-  let cityRegion: string | null = null;
   if (data.preferredCityId) {
    const { data: city, error } = await (supabaseAdmin as any).from('cities').select('id,region_id').eq('id', data.preferredCityId).maybeSingle();
    if (error || !city) throw new Error('Selected city is not in the geographic registry.');
-   cityRegion = city.region_id;
    if (data.preferredRegionId && data.preferredRegionId !== city.region_id) throw new Error('Selected city does not belong to the chosen region.');
    if (!data.preferredRegionId) {
     const { data: region, error: regionError } = await (supabaseAdmin as any).from('regions').select('country_code').eq('id', city.region_id).maybeSingle();
