@@ -77,14 +77,15 @@ self.addEventListener('push', (event) => {
     };
     if (typeof payload.image === 'string') options.image = safeAsset(payload.image, undefined);
     // Display is attempted before telemetry and is never gated by telemetry success.
-    const display = self.registration.showNotification(title, options);
     const receipt = report('push_received', id);
+    const attempted = report('notification_show_attempted', id);
+    const display = self.registration.showNotification(title, options);
     try {
       await display;
-      await Promise.allSettled([report('notification_show_succeeded', id), receipt]);
+      await Promise.allSettled([report('notification_show_succeeded', id), receipt, attempted]);
     } catch (error) {
       console.error('[Zitro Push] showNotification failed', error);
-      await Promise.allSettled([report('notification_show_failed', id, { detail: String(error?.name || 'DisplayError').slice(0, 80) }), receipt]);
+      await Promise.allSettled([report('notification_show_failed', id, { detail: String(error?.name || 'DisplayError').slice(0, 80) }), receipt, attempted]);
       throw error;
     }
   })();
