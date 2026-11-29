@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { pageHead } from '@/lib/seo';
+import { GeoCampaignTargetSelector, type GeoCampaignTarget } from '@/components/GeoCampaignTargetSelector';
 import { createPushCampaignFn, getPushCampaignReportsFn, getPushSystemOverviewFn, listPushCampaignTaxonomyFn, previewPushCampaignFn } from '@/lib/push.functions';
 
 export const Route=createFileRoute('/admin/push')({
@@ -25,14 +26,12 @@ function PushCampaignPage(){
  const [imageUrl,setImageUrl]=useState('');
  const [categoryId,setCategoryId]=useState('');
  const [nicheId,setNicheId]=useState('');
- const [city,setCity]=useState('');
- const [region,setRegion]=useState('');
- const [countryCode,setCountryCode]=useState('');
+ const [geoTarget,setGeoTarget]=useState<GeoCampaignTarget>({countryCode:'',regionId:'',regionName:'',cityId:'',cityName:'',localityId:'',localityName:'',latitude:null,longitude:null,radiusKm:null});
  const [accountType,setAccountType]=useState('');
  const [estimate,setEstimate]=useState<number|null>(null);
  const [previewFor,setPreviewFor]=useState<string|null>(null);
  const [busy,setBusy]=useState(false);
- const target={categoryId:categoryId||null,nicheId:nicheId||null,city:city||null,region:region||null,countryCode:countryCode||null,accountType:accountType||null};
+ const target={categoryId:categoryId||null,nicheId:nicheId||null,city:geoTarget.cityName||null,region:geoTarget.regionName||null,countryCode:geoTarget.countryCode||null,accountType:accountType||null,regionId:geoTarget.regionId||null,cityId:geoTarget.cityId||null,localityId:geoTarget.localityId||null,latitude:geoTarget.latitude,longitude:geoTarget.longitude,radiusKm:geoTarget.radiusKm};
  const targetKey=JSON.stringify(target);
  const preview=async()=>{
   setBusy(true);setEstimate(null);setPreviewFor(null);
@@ -42,7 +41,7 @@ function PushCampaignPage(){
   if(estimate===null||previewFor!==targetKey){toast.error('Audience filters changed. Preview the current audience before publishing.');return;}
   if(!title.trim()||!body.trim()||!destinationUrl.trim()){toast.error('Title, message and destination are required.');return;}
   if(!confirm('Confirm dispatch of this campaign to '+(estimate??'the selected')+' opted-in audience members?'))return;
-  setBusy(true);try{const result=await createPushCampaignFn({data:{title,body,destinationUrl,imageUrl:imageUrl||null,...target,confirm:true}});toast.success('Campaign queued for controlled dispatch. ID: '+result.id);setTitle('');setBody('');setEstimate(null);}catch(e){toast.error(e instanceof Error?e.message:'Could not create campaign.')}finally{setBusy(false);}
+  setBusy(true);try{const result=await createPushCampaignFn({data:{title,body,destinationUrl,imageUrl:imageUrl||null,...target,confirm:true}});toast.success('Campaign queued for controlled dispatch. ID: '+result.id);setTitle('');setBody('');setEstimate(null);setGeoTarget({countryCode:'',regionId:'',regionName:'',cityId:'',cityName:'',localityId:'',localityName:'',latitude:null,longitude:null,radiusKm:null});}catch(e){toast.error(e instanceof Error?e.message:'Could not create campaign.')}finally{setBusy(false);}
  };
  return <main className="space-y-6">
   <header><h1 className="font-display text-2xl font-extrabold">Push Campaigns</h1><p className="mt-1 text-sm text-muted-foreground">Manually target opted-in marketplace audiences. No promotional messages are sent without explicit confirmation.</p></header>
@@ -99,14 +98,12 @@ function PushCampaignPage(){
   </section>
   <section className="rounded-2xl border bg-card p-5 space-y-4">
    <div className="flex items-center gap-2"><MapPin className="size-4 text-primary"/><h2 className="font-bold">Audience targeting</h2></div>
-   <p className="text-xs text-muted-foreground">There are {Number(systemOverview?.accounts||0).toLocaleString()} registered accounts in Zitro Market. “All” means no account/category/location targeting filter; campaigns still go only to people who explicitly enabled marketing, enabled push, have an active device, and are outside the 24-hour campaign limit. Location uses saved preferences and merchant/storefront locations only.</p>
+   <p className="text-xs text-muted-foreground">There are {Number(systemOverview?.accounts||0).toLocaleString()} registered accounts in Zitro Market. “All” means no account/category/location targeting filter; campaigns still go only to people who explicitly enabled marketing, enabled push, have an active device, and are outside the 24-hour campaign limit. Location uses canonical country, administrative division, city and locality IDs. Radius matching uses opted-in precise user coordinates or seller operating-location coordinates; it never bypasses marketing consent or push eligibility.</p>
    <div className="grid gap-3 sm:grid-cols-2">
     <div className="space-y-1"><Label>Account audience</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={accountType} onChange={e=>setAccountType(e.target.value)}><option value="">All account types</option><option value="buyer">Buyers</option><option value="product_seller">Product sellers</option><option value="service_provider">Service providers</option></select></div>
     <div className="space-y-1"><Label>Product category</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={categoryId} onChange={e=>setCategoryId(e.target.value)}><option value="">All categories</option>{taxonomy?.categories.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
     <div className="space-y-1"><Label>Business niche</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={nicheId} onChange={e=>setNicheId(e.target.value)}><option value="">All niches</option>{taxonomy?.niches.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
-    <div className="space-y-1"><Label>City</Label><Input value={city} onChange={e=>setCity(e.target.value)} placeholder="All cities (or enter a city)"/></div>
-    <div className="space-y-1"><Label>Region / State</Label><Input value={region} onChange={e=>setRegion(e.target.value)} placeholder="All regions (or enter a state)"/></div>
-    <div className="space-y-1"><Label>Country code</Label><Input value={countryCode} onChange={e=>setCountryCode(e.target.value.toUpperCase())} maxLength={3} placeholder="All countries (e.g. NG)"/></div>
+    <div className="sm:col-span-2"><GeoCampaignTargetSelector value={geoTarget} onChange={setGeoTarget}/></div>
    </div>
    <div className="flex flex-wrap items-center gap-3">
     <Button type="button" variant="outline" disabled={busy} onClick={()=>void preview()}><Users className="mr-2 size-4"/>Preview audience</Button>
