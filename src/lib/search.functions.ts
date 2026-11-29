@@ -120,6 +120,7 @@ export type LocationFeedV2Item = {
   seller_verified: boolean;
   score: number;
   total_count: number;
+  distance_km?: number | null;
 };
 
 export interface SearchProductsV2Input {
@@ -182,6 +183,9 @@ export interface SearchLocationFeedV2Input {
   city?: string;
   state?: string;
   countryCode?: string;
+  viewerLat?: number;
+  viewerLng?: number;
+  radiusKm?: number;
   page?: number;
   limit?: number;
 }
@@ -405,9 +409,12 @@ export const searchLocationFeedV2Fn = createServerFn({ method: "GET" })
         p_city: data?.city || null,
         p_state: data?.state || null,
         p_country_code: data?.countryCode || null,
+        p_viewer_lat: data?.viewerLat ?? null,
+        p_viewer_lng: data?.viewerLng ?? null,
+        p_radius_km: data?.radiusKm ?? null,
       };
 
-      const { data: rows, error } = await (sb as any).rpc("search_location_feed_v2", args);
+      const { data: rows, error } = await (sb as any).rpc("search_location_feed_nearby_v3", args);
       if (error) {
         console.error("search_location_feed_v2 error:", error);
         return { items: [] as LocationFeedV2Item[], total: 0, hasMore: false };
