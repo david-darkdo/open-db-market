@@ -24,7 +24,8 @@ export function WhatsAppEngagementSection() {
     if (preset === 'custom' && customStart && customEnd) {
       return { start: new Date(customStart).toISOString(), end: new Date(customEnd + 'T23:59:59').toISOString() };
     }
-    start.setDate(start.getDate() - Number(preset || 30));
+    if (preset === '1') start.setHours(0, 0, 0, 0);
+    else start.setDate(start.getDate() - Number(preset || 30));
     return { start: start.toISOString(), end: end.toISOString() };
   }, [preset, customStart, customEnd]);
   const { data, isLoading, error, refetch } = useQuery({
@@ -37,6 +38,7 @@ export function WhatsAppEngagementSection() {
       return data as Payload;
     },
     staleTime: 30_000,
+    enabled: preset !== 'custom' || Boolean(customStart && customEnd),
   });
   const m = data?.metrics;
   return <section className="space-y-4 rounded-2xl border bg-card p-4 md:p-5" aria-label="WhatsApp engagement analytics">
