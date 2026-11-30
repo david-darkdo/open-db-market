@@ -230,7 +230,7 @@ function Showroom() {
         {!isOwner && (
           <div className="mt-4 flex flex-wrap gap-2">
             <Button asChild variant="whatsapp">
-              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={() => { trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile' }); }}>
+              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={() => { trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile', destinationNumber: seller.whatsapp_e164 }); }}>
                 <MessageCircle className="size-4" />Message on WhatsApp
               </a>
             </Button>
