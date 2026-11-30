@@ -18,6 +18,8 @@ export function WhatsAppEngagementSection() {
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [page, setPage] = useState(0);
+  const [selectedProduct, setSelectedProduct] = useState<string | null>(null);
+  const [productEventPage, setProductEventPage] = useState(0);
   const range = useMemo(() => {
     const end = new Date();
     const start = new Date(end);
@@ -39,6 +41,20 @@ export function WhatsAppEngagementSection() {
     },
     staleTime: 30_000,
     enabled: preset !== 'custom' || Boolean(customStart && customEnd),
+  });
+  const productEvents = useQuery({
+    queryKey: ['admin-whatsapp-product-events', selectedProduct, range.start, range.end, productEventPage],
+    enabled: Boolean(selectedProduct),
+    queryFn: async () => {
+      const from = productEventPage * 20;
+      const { data, error, count } = await supabase.from('marketplace_events')
+        .select('id,created_at,user_id,session_id,source_component,referrer_source,metadata', { count: 'exact' })
+        .eq('event_type', 'whatsapp_inquiry').eq('entity_type', 'product').eq('entity_id', selectedProduct!)
+        .gte('created_at', range.start).lt('created_at', range.end)
+        .order('created_at', { ascending: false }).range(from, from + 19);
+      if (error) throw error;
+      return { rows: data ?? [], count: count ?? 0 };
+    },
   });
   const m = data?.metrics;
   return <section className="space-y-4 rounded-2xl border bg-card p-4 md:p-5" aria-label="WhatsApp engagement analytics">
@@ -64,8 +80,19 @@ export function WhatsAppEngagementSection() {
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="overflow-x-auto rounded-xl border p-3"><h3 className="mb-2 text-sm font-bold">Top products</h3>
         <table className="w-full text-left text-xs"><thead><tr className="border-b text-muted-foreground"><th className="py-2">Product / Seller</th><th>Clicks</th><th>Unique</th><th>Last inquiry</th></tr></thead>
-        <tbody className="divide-y">{(data?.products??[]).map(p=><tr key={p.product_id}><td className="py-2"><div className="font-semibold">{p.product_name??'Deleted product'}</div><div className="text-muted-foreground">{p.seller_name}</div></td><td>{p.clicks}</td><td>{p.unique_visitors}</td><td>{fmtDate(p.last_inquiry)}</td></tr>)}</tbody></table>
+        <tbody className="divide-y">{(data?.products??[]).map(p=><tr key={p.product_id}><td className="py-2"><button type="button" className="text-left font-semibold text-primary hover:underline" onClick={()=>{setSelectedProduct(p.product_id);setProductEventPage(0)}}>{p.product_name??'Deleted product'} · View inquiries</button><div className="text-muted-foreground">{p.seller_name}</div></td><td>{p.clicks}</td><td>{p.unique_visitors}</td><td>{fmtDate(p.last_inquiry)}</td></tr>)}</tbody></table>
         {!data?.products?.length&&!isLoading&&<p className="py-5 text-center text-xs text-muted-foreground">No product inquiries in this period.</p>}
+        {selectedProduct && <div className="mt-3 rounded-lg bg-muted/30 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2"><h4 className="text-xs font-bold">Selected product inquiry records</h4><Button size="sm" variant="ghost" onClick={()=>setSelectedProduct(null)}>Close</Button></div>
+          {productEvents.error && <p role="alert" className="text-xs text-destructive">Could not load product inquiry records.</p>}
+          <div className="space-y-2">{(productEvents.data?.rows??[]).map(e=><div key={e.id} className="flex flex-wrap justify-between gap-2 border-b pb-2 text-[11px]">
+            <span>{fmtDate(e.created_at)} · {e.user_id?'Authenticated visitor':'Anonymous visitor'}</span>
+            <span>{e.source_component||e.referrer_source||'—'} · {(e.metadata as any)?.device_type??'unknown'}</span>
+            <span className="font-mono">{(e.metadata as any)?.inquiry_ref??'Historical event'}</span>
+          </div>)}</div>
+          {!productEvents.data?.rows?.length&&!productEvents.isLoading&&<p className="text-xs text-muted-foreground">No records for this product in the selected period.</p>}
+          <div className="mt-2 flex items-center justify-between"><span className="text-[10px] text-muted-foreground">{productEvents.data?.count??0} matching records</span><div className="flex gap-2"><Button size="sm" variant="outline" disabled={productEventPage===0} onClick={()=>setProductEventPage(v=>v-1)}>Previous</Button><Button size="sm" variant="outline" disabled={(productEventPage+1)*20 >= (productEvents.data?.count??0)} onClick={()=>setProductEventPage(v=>v+1)}>Next</Button></div></div>
+        </div>}
       </div>
       <div className="overflow-x-auto rounded-xl border p-3"><h3 className="mb-2 text-sm font-bold">Seller performance</h3>
         <table className="w-full text-left text-xs"><thead><tr className="border-b text-muted-foreground"><th className="py-2">Seller</th><th>Clicks</th><th>Products</th><th>Last inquiry</th></tr></thead>
