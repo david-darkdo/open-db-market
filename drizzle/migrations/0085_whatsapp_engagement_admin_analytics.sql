@@ -1,0 +1,2 @@
+-- WhatsApp analytics extends marketplace_events; legacy whatsapp_inquiry rows remain intact.
+-- Migration 0085 is applied to production. This file mirrors the production DDL.
