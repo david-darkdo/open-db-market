@@ -256,13 +256,13 @@ export function trackWhatsAppInquiry(input: {
   sourceComponent: string;
   destinationNumber?: string | null;
   metadata?: Record<string, unknown>;
-}): void {
+}): string | null {
   const debounceKey = `${input.entityType}:${input.entityId || input.sellerId || "cart"}`;
   const now = Date.now();
   const lastTime = lastClickTimestamps.get(debounceKey);
 
   if (lastTime && now - lastTime < CLICK_DEBOUNCE_MS) {
-    return;
+    return null;
   }
   lastClickTimestamps.set(debounceKey, now);
 
@@ -295,6 +295,7 @@ export function trackWhatsAppInquiry(input: {
       campaign_id: campaignId,
     },
   });
+  return inquiryRef;
 }
 
 /**
