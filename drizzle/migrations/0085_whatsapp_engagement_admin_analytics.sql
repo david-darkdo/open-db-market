@@ -30,17 +30,17 @@ BEGIN
  ), products AS (
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.clicks DESC),'[]'::jsonb) rows FROM (
    SELECT e.entity_id product_id,l.title product_name,e.seller_id,
-    coalesce(sf.display_name,s.display_name,'Seller') seller_name,count(*) clicks,
+    coalesce(sf.display_name,'Seller') seller_name,count(*) clicks,
     count(DISTINCT coalesce(e.user_id::text,'anon:'||e.session_id)) unique_visitors,max(e.created_at) last_inquiry
    FROM ev e LEFT JOIN public.listings l ON l.id=e.entity_id
    LEFT JOIN public.sellers s ON s.id=e.seller_id
    LEFT JOIN public.storefronts sf ON sf.seller_id=e.seller_id
-   WHERE e.entity_type='product' GROUP BY e.entity_id,l.title,e.seller_id,s.display_name,sf.display_name
+   WHERE e.entity_type='product' GROUP BY e.entity_id,l.title,e.seller_id,sf.display_name
    ORDER BY clicks DESC LIMIT 100
   ) x
  ), sellers AS (
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.clicks DESC),'[]'::jsonb) rows FROM (
-   SELECT e.seller_id,coalesce(sf.display_name,s.display_name,'Seller') seller_name,count(*) clicks,
+   SELECT e.seller_id,coalesce(sf.display_name,'Seller') seller_name,count(*) clicks,
     count(DISTINCT e.entity_id) FILTER(WHERE e.entity_type='product') products_generating_inquiries,
     (SELECT l.title FROM ev e2 LEFT JOIN public.listings l ON l.id=e2.entity_id
       WHERE e2.seller_id=e.seller_id AND e2.entity_type='product'
@@ -48,15 +48,15 @@ BEGIN
     max(e.created_at) last_inquiry
    FROM ev e LEFT JOIN public.sellers s ON s.id=e.seller_id
    LEFT JOIN public.storefronts sf ON sf.seller_id=e.seller_id
-   WHERE e.seller_id IS NOT NULL GROUP BY e.seller_id,s.display_name,sf.display_name
+   WHERE e.seller_id IS NOT NULL GROUP BY e.seller_id,sf.display_name
    ORDER BY clicks DESC LIMIT 100
   ) x
  ), activity AS (
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC),'[]'::jsonb) rows FROM (
    SELECT e.id,e.created_at,e.user_id,e.session_id,e.entity_type,e.entity_id,e.seller_id,
     e.source_component,e.referrer_source,e.inquiry_ref,e.device_type,e.destination_number,e.page_url,
-    coalesce(l.title,sv.title,sf.display_name,s.display_name,initcap(e.entity_type)) entity_name,
-    coalesce(sf.display_name,s.display_name,'—') seller_name
+    coalesce(l.title,sv.title,sf.display_name,initcap(e.entity_type)) entity_name,
+    coalesce(sf.display_name,'—') seller_name
    FROM ev e LEFT JOIN public.listings l ON e.entity_type='product' AND l.id=e.entity_id
    LEFT JOIN public.services sv ON e.entity_type='service' AND sv.id=e.entity_id
    LEFT JOIN public.sellers s ON s.id=e.seller_id
