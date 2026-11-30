@@ -194,6 +194,7 @@ function CartBody() {
                           entityId: available[0]?.listing_id ?? undefined,
                           sellerId: seller.seller_id,
                           sourceComponent: 'cart_checkout',
+                          destinationNumber: seller.whatsapp_e164,
                           metadata: {
                             item_count: available.length,
                             subtotal,
