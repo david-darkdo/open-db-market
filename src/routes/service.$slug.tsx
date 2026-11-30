@@ -246,7 +246,7 @@ function ServiceDetailPage() {
           {/* Contact Provider Action */}
           {waUrl && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">
-              <a target="_blank" rel="noopener noreferrer" href={waUrl} onClick={() => { trackWhatsAppInquiry({ entityType: 'service', entityId: s.id, sellerId: s.seller_id, sourceComponent: 'service_detail', destinationNumber: s.seller?.whatsapp_e164 }); }}>
+              <a target="_blank" rel="noopener noreferrer" href={waUrl} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'service', entityId: s.id, sellerId: s.seller_id, sourceComponent: 'service_detail', destinationNumber: s.seller?.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', `${url.searchParams.get('text') ?? ''}\nReference: ${ref}`); event.currentTarget.href = url.toString(); } }}>
                 <MessageCircle className="size-4 mr-2" /> Message on WhatsApp
               </a>
             </Button>
