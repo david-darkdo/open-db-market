@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { getCommandCenterTelemetryFn } from '@/lib/analytics.functions';
 import { fmtDate } from '@/lib/admin';
 import { pageHead } from '@/lib/seo';
+import { WhatsAppEngagementSection } from '@/components/admin/WhatsAppEngagementSection';
 
 export const Route = createFileRoute('/admin/analytics')({
   head: () =>
@@ -345,6 +346,8 @@ function Analytics() {
         </ul>
         {!byCat.length && <p className="text-sm text-muted-foreground">No published listings yet.</p>}
       </section>
+
+      <WhatsAppEngagementSection />
 
       {/* Metric Reference Card */}
       <section className="rounded-xl border bg-muted/20 p-4 text-xs space-y-1.5 text-muted-foreground">
