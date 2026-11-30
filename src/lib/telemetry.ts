@@ -257,6 +257,7 @@ export function trackWhatsAppInquiry(input: {
   entityId?: string | null;
   sellerId?: string | null;
   sourceComponent: string;
+  destinationNumber?: string | null;
   metadata?: Record<string, unknown>;
 }): void {
   const debounceKey = `${input.entityType}:${input.entityId || input.sellerId || "cart"}`;
@@ -268,6 +269,18 @@ export function trackWhatsAppInquiry(input: {
   }
   lastClickTimestamps.set(debounceKey, now);
 
+  const now = new Date();
+  const date = now.toISOString().slice(0, 10).replace(/-/g, "");
+  const random = typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()
+    : Math.random().toString(36).slice(2, 10).toUpperCase();
+  const inquiryRef = `ZITRO-WA-${date}-${random}`;
+  const deviceType = typeof window === "undefined" ? "unknown"
+    : /ipad|tablet/i.test(navigator.userAgent) ? "tablet"
+    : /mobile|android|iphone/i.test(navigator.userAgent) ? "mobile" : "desktop";
+  const campaignId = typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("utm_campaign") : null;
+
   trackMarketplaceEvent({
     eventType: "whatsapp_inquiry",
     entityType: input.entityType,
@@ -275,7 +288,15 @@ export function trackWhatsAppInquiry(input: {
     sellerId: input.sellerId,
     sourceComponent: input.sourceComponent,
     referrerSource: getReferrerSource(),
-    metadata: input.metadata,
+    metadata: {
+      ...(input.metadata ?? {}),
+      event_classification: "whatsapp_clicked",
+      inquiry_ref: inquiryRef,
+      destination_number: input.destinationNumber ?? null,
+      device_type: deviceType,
+      page_url: typeof window !== "undefined" ? window.location.pathname.slice(0, 300) : null,
+      campaign_id: campaignId,
+    },
   });
 }
 
