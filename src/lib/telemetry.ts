@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { recordMarketplaceEventFn } from "@/lib/telemetry.functions";
 
 const SESSION_STORAGE_KEY = "zitro_session_id";
 const VIEW_CACHE_KEY = "zitro_view_cache";
@@ -131,19 +131,19 @@ export function trackMarketplaceEvent(input: {
 }): void {
   try {
     const sessionId = getSessionId();
-    void (supabase as any).rpc("record_marketplace_event", {
-      p_event_type: input.eventType,
-      p_entity_type: input.entityType,
-      p_entity_id: input.entityId ?? null,
-      p_seller_id: input.sellerId ?? null,
-      p_search_event_id: input.searchEventId ?? null,
-      p_rank_position: input.rankPosition ?? null,
-      p_source_component: input.sourceComponent ?? null,
-      p_referrer_source: input.referrerSource ?? null,
-      p_session_id: sessionId,
-      p_metadata: input.metadata ?? {},
-    }).then(({ error }: { error: unknown }) => {
-      if (error && process.env.NODE_ENV === "development") console.warn("[telemetry] Event dispatch skipped:", error);
+    void recordMarketplaceEventFn({
+      data: {
+        eventType: input.eventType,
+        entityType: input.entityType,
+        entityId: input.entityId,
+        sellerId: input.sellerId,
+        searchEventId: input.searchEventId,
+        rankPosition: input.rankPosition,
+        sourceComponent: input.sourceComponent,
+        referrerSource: input.referrerSource,
+        sessionId,
+        metadata: input.metadata,
+      },
     }).catch((err: unknown) => {
       if (process.env.NODE_ENV === "development") console.warn("[telemetry] Event dispatch skipped:", err);
     });
