@@ -7,6 +7,7 @@ import { fmtDate } from '@/lib/admin';
 
 type Payload = {
   metrics: { total_clicks: number; unique_visitors: number; product_inquiries: number; showroom_inquiries: number; cart_inquiries: number; sellers_contacted: number };
+  contactChannels?: { metrics: { total_contact_clicks: number; whatsapp_clicks: number; telephone_clicks: number; unique_visitors: number; authenticated_customers: number; sellers_contacted: number }; activity: Array<{id:string;created_at:string;event_type:string;user_id:string|null;customer_email:string|null;customer_phone:string|null;entity_name:string;seller_name:string;entity_type:string;source_component:string;device_type:string;inquiry_ref:string}> };
   products: Array<{ product_id: string; product_name: string; seller_name: string; clicks: number; unique_visitors: number; last_inquiry: string }>;
   sellers: Array<{ seller_id: string; seller_name: string; clicks: number; products_generating_inquiries: number; most_contacted_product: string | null; last_inquiry: string }>;
   activity: Array<{ id: string; created_at: string; user_id: string | null; entity_type: string; entity_name: string; seller_name: string; source_component: string; referrer_source: string; inquiry_ref: string; device_type: string }>;
@@ -37,7 +38,9 @@ export function WhatsAppEngagementSection() {
         p_start: range.start, p_end: range.end, p_limit: 25, p_offset: page * 25,
       });
       if (error) throw error;
-      return data as Payload;
+      const { data: contactChannels, error: channelError } = await supabase.rpc('admin_contact_channel_summary', { p_start: range.start, p_end: range.end, p_limit: 25, p_offset: page * 25 });
+      if (channelError) throw channelError;
+      return { ...(data as Payload), contactChannels: contactChannels as Payload['contactChannels'] };
     },
     staleTime: 30_000,
     enabled: preset !== 'custom' || Boolean(customStart && customEnd),
@@ -64,7 +67,7 @@ export function WhatsAppEngagementSection() {
       <Button size="sm" variant="outline" onClick={() => void refetch()}>Refresh</Button>
     </div>
     <div className="flex flex-wrap items-center gap-2">
-      {['1','7','30','60'].map(v => <Button key={v} size="sm" variant={preset===v?'default':'outline'} onClick={()=>{setPreset(v);setPage(0)}}>{v==='1'?'Today':`Last ${v} days`}</Button>)}
+      {['1','7','30','60','90','120'].map(v => <Button key={v} size="sm" variant={preset===v?'default':'outline'} onClick={()=>{setPreset(v);setPage(0)}}>{v==='1'?'Today':`Last ${v} days`}</Button>)}
       <Button size="sm" variant={preset==='custom'?'default':'outline'} onClick={()=>setPreset('custom')}>Custom range</Button>
       {preset==='custom' && <><input aria-label="Start date" type="date" value={customStart} onChange={e=>{setCustomStart(e.target.value);setPage(0)}} className="h-9 rounded-md border bg-background px-2 text-xs"/><input aria-label="End date" type="date" value={customEnd} onChange={e=>{setCustomEnd(e.target.value);setPage(0)}} className="h-9 rounded-md border bg-background px-2 text-xs"/></>}
     </div>
@@ -76,6 +79,9 @@ export function WhatsAppEngagementSection() {
       <Stat label="Showroom/profile" value={isLoading?undefined:m?.showroom_inquiries}/>
       <Stat label="Cart inquiries" value={isLoading?undefined:m?.cart_inquiries}/>
       <Stat label="Sellers contacted" value={isLoading?undefined:m?.sellers_contacted}/>
+      <Stat label="WhatsApp clicks" value={isLoading?undefined:data?.contactChannels?.metrics.whatsapp_clicks}/>
+      <Stat label="Telephone clicks" value={isLoading?undefined:data?.contactChannels?.metrics.telephone_clicks}/>
+      <Stat label="Identified customers" value={isLoading?undefined:data?.contactChannels?.metrics.authenticated_customers}/>
     </div>
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="overflow-x-auto rounded-xl border p-3"><h3 className="mb-2 text-sm font-bold">Top products</h3>
@@ -102,8 +108,8 @@ export function WhatsAppEngagementSection() {
     </div>
     <div className="overflow-x-auto rounded-xl border p-3"><h3 className="mb-2 text-sm font-bold">Inquiry activity</h3>
       <table className="w-full min-w-[760px] text-left text-xs"><thead><tr className="border-b text-muted-foreground"><th className="py-2">Date</th><th>Visitor</th><th>Item / profile</th><th>Seller</th><th>Source</th><th>Device</th><th>Reference</th></tr></thead>
-      <tbody className="divide-y">{(data?.activity??[]).map(e=><tr key={e.id}><td className="py-2 whitespace-nowrap">{fmtDate(e.created_at)}</td><td>{e.user_id?'Authenticated':'Anonymous'}</td><td>{e.entity_name} <span className="text-muted-foreground">({e.entity_type})</span></td><td>{e.seller_name}</td><td>{e.source_component||e.referrer_source||'—'}</td><td>{e.device_type}</td><td className="font-mono">{e.inquiry_ref||'Historical'}</td></tr>)}</tbody></table>
-      {!data?.activity?.length&&!isLoading&&<p className="py-5 text-center text-xs text-muted-foreground">No inquiry events in this period.</p>}
+      <tbody className="divide-y">{(data?.contactChannels?.activity??[]).map(e=><tr key={e.id}><td className="py-2 whitespace-nowrap">{fmtDate(e.created_at)}</td><td>{e.customer_email || (e.user_id ? 'Signed-in customer' : 'Anonymous visitor')}{e.customer_phone ? <div className="text-muted-foreground">{e.customer_phone}</div> : null}</td><td>{e.entity_name} <span className="text-muted-foreground">({e.entity_type})</span></td><td>{e.seller_name}</td><td>{e.event_type==='telephone_inquiry'?'Telephone':'WhatsApp'}</td><td>{e.source_component||'—'} · {e.device_type}</td><td className="font-mono">{e.inquiry_ref||'Historical'}</td></tr>)}</tbody></table>
+      {!data?.contactChannels?.activity?.length&&!isLoading&&<p className="py-5 text-center text-xs text-muted-foreground">No inquiry events in this period.</p>}
       <div className="mt-3 flex items-center justify-between"><span className="text-xs text-muted-foreground">Page {page+1} · 25 records per page</span><div className="flex gap-2"><Button size="sm" variant="outline" disabled={page===0} onClick={()=>setPage(p=>p-1)}>Previous</Button><Button size="sm" variant="outline" disabled={!data?.has_more} onClick={()=>setPage(p=>p+1)}>Next</Button></div></div>
     </div>
   </section>;
