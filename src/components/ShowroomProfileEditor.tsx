@@ -24,12 +24,13 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
   const editingLock = useRef(false);
   const [location, setLocation] = useState<LocationValue | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
+  const [callPhone, setCallPhone] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ role: 'avatar' | 'cover'; file: File } | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const { data, isLoading } = useQuery({ queryKey: ['owner-profile', sellerId], queryFn: async () => {
     const [store, seller] = await Promise.all([
       (supabase as any).from('storefronts').select('display_name,bio,country_code,region_id,city_id,address_line,city:cities(region_id),avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path)').eq('seller_id', sellerId).single(),
-      (supabase as any).from('sellers').select('whatsapp_e164,niche:niches(name)').eq('id', sellerId).single(),
+      (supabase as any).from('sellers').select('whatsapp_e164,call_phone_e164,niche:niches(name)').eq('id', sellerId).single(),
     ]);
     if (store.error) throw store.error; if (seller.error) throw seller.error;
     return { store: store.data, seller: seller.data };
@@ -50,13 +51,16 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
     e.preventDefault(); const f = new FormData(e.currentTarget); const errs: Record<string, string> = {};
     const name = String(f.get('name') ?? '').trim(); if (name.length < 2) errs['name'] = 'Enter a showroom name.';
     const phone = normalizeInternationalPhone(String(f.get('phone') ?? '')); if (!phone) errs['phone'] = 'Use + and the country calling code, e.g. +234 803 000 0000.';
+    const rawCallPhone = String(f.get('callPhone') ?? '').trim();
+    const normalizedCallPhone = rawCallPhone ? normalizeInternationalPhone(rawCallPhone) : null;
+    if (rawCallPhone && !normalizedCallPhone) errs['callPhone'] = 'Enter a valid international phone number or leave it empty to use the WhatsApp number.';
     if (!loc.country) errs['location'] = 'Choose a country.';
     else if (!loc.region) errs['location'] = 'Choose your state / province / region.';
     else if (!loc.city) errs['location'] = 'Choose your city.';
     setFieldErr(errs); if (Object.keys(errs).length) return;
     setBusy(true); setError('');
     try {
-      const r = await (supabase as any).rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, ...(loc.city ? { p_city: loc.city } : {}), ...(loc.region ? { p_region: loc.region } : {}) });
+      const r = await (supabase as any).rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, p_call_phone: normalizedCallPhone, ...(loc.city ? { p_city: loc.city } : {}), ...(loc.region ? { p_region: loc.region } : {}) });
       if (r.error) throw r.error;
       const a = await (supabase as any).from('storefronts').update({ address_line: String(f.get('address') ?? '').trim() || null }).eq('seller_id', sellerId); if (a.error) throw a.error;
       await Promise.all([qc.invalidateQueries({ queryKey: ['showroom', slug] }), qc.invalidateQueries({ queryKey: ['my-seller'] }), qc.invalidateQueries({ queryKey: ['owner-profile'] })]); onDone();
@@ -111,6 +115,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
     <div><Label htmlFor="profile-name">Showroom name</Label><Input id="profile-name" name="name" defaultValue={data.store.display_name} aria-invalid={!!fieldErr['name']} />{fieldErr['name'] && <p className="text-sm text-destructive">{fieldErr['name']}</p>}</div>
     <div><Label htmlFor="profile-bio">Description</Label><textarea id="profile-bio" name="bio" defaultValue={data.store.bio ?? ''} maxLength={600} className="min-h-24 w-full rounded-md border bg-card p-3" /></div>
     <div><Label htmlFor="profile-phone">WhatsApp number</Label><InternationalPhoneInput id="profile-phone" name="phone" value={phone ?? data.seller.whatsapp_e164 ?? ''} onChange={setPhone} countryCode={loc.country} aria-invalid={!!fieldErr['phone']} />{fieldErr['phone'] && <p className="text-sm text-destructive">{fieldErr['phone']}</p>}</div>
+    <div><Label htmlFor="profile-call-phone">Call contact (optional)</Label><InternationalPhoneInput id="profile-call-phone" name="callPhone" value={callPhone ?? data.seller.call_phone_e164 ?? ""} onChange={setCallPhone} countryCode={loc.country} aria-invalid={!!fieldErr["callPhone"]} />{fieldErr["callPhone"] && <p className="text-sm text-destructive">{fieldErr["callPhone"]}</p>}<p className="mt-1 text-xs text-muted-foreground">Leave empty to use the WhatsApp number for calls.</p></div>
     <LocationSelector value={loc} onChange={setLocation} {...(fieldErr['location'] ? { error: fieldErr['location'] } : {})} />
     <div><Label htmlFor="profile-address">Address (optional)</Label><Input id="profile-address" name="address" defaultValue={data.store.address_line ?? ''} maxLength={200} /></div>
     <p className="text-sm text-muted-foreground">Niche: {data.seller.niche?.name} · locked</p>
