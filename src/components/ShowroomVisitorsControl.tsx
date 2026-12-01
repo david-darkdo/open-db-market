@@ -25,11 +25,12 @@ import { getSellerAnalyticsFn, type SellerAnalyticsPayload } from '@/lib/analyti
 
 export function useSellerAnalytics(
   sellerId: string | undefined,
-  period: 'current_month' | 'previous_month' | 'rolling_days' = 'current_month',
-  enabled = true
+  period: string = 'current_month',
+  enabled = true,
+  range?: { start?: string; end?: string }
 ) {
   return useQuery({
-    queryKey: ['seller-analytics', sellerId, period],
+    queryKey: ['seller-analytics', sellerId, period, range?.start, range?.end],
     enabled: Boolean(sellerId) && enabled,
     queryFn: () =>
       getSellerAnalyticsFn({
@@ -37,6 +38,8 @@ export function useSellerAnalytics(
           sellerId: sellerId!,
           period,
           days: 30,
+          ...(range?.start ? { start: range.start } : {}),
+          ...(range?.end ? { end: range.end } : {}),
         },
       }),
     staleTime: 30_000,
