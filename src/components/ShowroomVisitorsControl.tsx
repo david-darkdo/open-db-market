@@ -46,7 +46,7 @@ export function useSellerAnalytics(
 }
 
 /**
- * Owner-only Showroom Visitors Control & Lifetime Analytics Sheet.
+ * Owner-only Showroom Visitors Control and monthly performance sheet.
  * Replaces the retired public follower counter.
  * Strictly hidden from public visitors and competing sellers.
  */
