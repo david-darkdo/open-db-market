@@ -1,8 +1,8 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
+import { trackPageView, trackWhatsAppInquiry, trackTelephoneInquiry } from '@/lib/telemetry';
 import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { BadgeCheck, Calendar, MapPin, MessageCircle } from 'lucide-react';
+import { BadgeCheck, Calendar, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildShowroomJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
@@ -14,7 +14,7 @@ import { OwnerProductMenu, type OwnerProductMetrics } from '@/components/OwnerPr
 import { ShowroomVisitorsControl, useSellerAnalytics } from '@/components/ShowroomVisitorsControl';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
-import { businessTenureLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
+import { businessTenureLabel, publicMediaUrl, whatsappLink, normalizeInternationalPhone } from '@/lib/format';
 
 function CameraPencilIcon({ className = 'size-4' }: { className?: string }) {
   return (
@@ -228,10 +228,15 @@ function Showroom() {
 
         {/* Visitor inquiry action only (large owner buttons removed; owner uses floating edit icon on avatar) */}
         {!isOwner && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button asChild variant="whatsapp">
-              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile', destinationNumber: seller.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', `${url.searchParams.get('text') ?? ''}\nReference: ${ref}`); event.currentTarget.href = url.toString(); } }}>
-                <MessageCircle className="size-4" />Message on WhatsApp
+          <div className="mt-4 grid max-w-md grid-cols-2 gap-2">
+            <Button asChild variant="whatsapp" className="w-full">
+              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile', destinationNumber: seller.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', (url.searchParams.get('text') ?? '') + '\\nReference: ' + ref); event.currentTarget.href = url.toString(); } }}>
+                <MessageCircle className="size-4" />WhatsApp Contact
+              </a>
+            </Button>
+            <Button asChild variant="outline" className="w-full">
+              <a href={'tel:' + (normalizeInternationalPhone(seller.call_phone_e164 || seller.whatsapp_e164) ?? seller.whatsapp_e164)} onClick={() => trackTelephoneInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile_call' })}>
+                <Phone className="size-4" />Call Now
               </a>
             </Button>
           </div>
