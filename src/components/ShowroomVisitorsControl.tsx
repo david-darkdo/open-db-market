@@ -57,14 +57,14 @@ export function ShowroomVisitorsControl({
   sellerId: string;
   isOwner: boolean;
 }) {
-  // Keep the live showroom counter on the current calendar month; the RPC also returns the prior month summary.
-  const currentMonthQuery = useSellerAnalytics(sellerId, 'current_month', isOwner);
+  // The visitor button and showroom metrics use the complete seller event history.
+  const lifetimeQuery = useSellerAnalytics(sellerId, 'lifetime', isOwner);
 
   if (!isOwner) return null;
 
-  const activeData: SellerAnalyticsPayload | undefined = currentMonthQuery.data;
+  const activeData: SellerAnalyticsPayload | undefined = lifetimeQuery.data;
 
-  const currentMonthVisits = currentMonthQuery.data?.metrics.showroom_views ?? 0;
+  const lifetimeVisits = lifetimeQuery.data?.metrics.showroom_views ?? 0;
   const showroomVisits = activeData?.metrics.showroom_views ?? 0;
   const uniqueSessions = activeData?.metrics.showroom_unique_sessions ?? 0;
   const showroomInquiries = activeData?.metrics.showroom_whatsapp_inquiries ?? 0;
@@ -86,7 +86,7 @@ export function ShowroomVisitorsControl({
           >
             <span>Visitors</span>
             <Users className="size-4" />
-            <span className="font-display font-extrabold">{currentMonthVisits}</span>
+            <span className="font-display font-extrabold">{lifetimeVisits}</span>
           </Button>
         </SheetTrigger>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
@@ -96,7 +96,7 @@ export function ShowroomVisitorsControl({
               <span>Showroom Visitors &amp; Performance</span>
             </SheetTitle>
             <SheetDescription className="text-xs">
-              Your showroom traffic and buyer engagement for this month, with the previous month preserved below.
+              Your showroom traffic and buyer engagement across all recorded activity.
             </SheetDescription>
           </SheetHeader>
 
@@ -109,7 +109,7 @@ export function ShowroomVisitorsControl({
                   <span>Reporting Period</span>
                 </span>
                 <span className="font-bold text-foreground">
-                  {activeData?.period_label ?? 'This month'}
+                  All recorded activity
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
@@ -119,7 +119,7 @@ export function ShowroomVisitorsControl({
                     'bg-primary/10 text-primary'
                   }`}
                 >
-                  Month to date
+                  All time
                 </span>
               </div>
             </div>
@@ -153,23 +153,10 @@ export function ShowroomVisitorsControl({
               </div>
             </div>
 
-            {/* Preserve and display the completed previous calendar month alongside this month's live totals. */}
-            {activeData?.previous_month_summary && (
-              <div className="rounded-xl border bg-muted/25 p-3 text-xs">
-                <div className="flex items-center justify-between font-semibold text-foreground">
-                  <span>{activeData.previous_month_summary.period_label}</span>
-                  <span>{activeData.previous_month_summary.showroom_views} visits · {activeData.previous_month_summary.showroom_unique_sessions} sessions</span>
-                </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Previous month performance is retained separately and is not reset or added into this month's counter.
-                </p>
-              </div>
-            )}
-
             {/* Secondary Business Engagement Summary */}
             <div className="rounded-xl border bg-card p-4 space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Monthly Catalog &amp; Inquiry Activity
+                Catalog &amp; Inquiry Activity
               </h3>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-muted/40 p-2.5">
@@ -237,7 +224,7 @@ export function ShowroomVisitorsControl({
                       d.inquiries === 0
                   ) && (
                     <p className="py-4 text-center text-muted-foreground">
-                      No recorded visitor events yet for this period.
+                      No recorded visitor events yet.
                     </p>
                   )}
                 </div>
@@ -273,9 +260,6 @@ export function ShowroomVisitorsControl({
           </div>
         </SheetContent>
       </Sheet>
-      <span className="text-xs text-muted-foreground">
-        This month's visitors (private to you)
-      </span>
     </div>
   );
 }
