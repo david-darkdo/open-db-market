@@ -306,6 +306,7 @@ export function trackTelephoneInquiry(input: {
   entityId?: string | null;
   sellerId?: string | null;
   sourceComponent: string;
+  destinationNumber?: string | null;
 }): void {
   trackMarketplaceEvent({
     eventType: "telephone_inquiry",
@@ -314,5 +315,6 @@ export function trackTelephoneInquiry(input: {
     sellerId: input.sellerId,
     sourceComponent: input.sourceComponent,
     referrerSource: getReferrerSource(),
+    metadata: { destination_number: input.destinationNumber ?? null },
   });
 }
