@@ -31,7 +31,7 @@ export function useSellerAnalytics(
 ) {
   return useQuery({
     queryKey: ['seller-analytics', sellerId, period, range?.start, range?.end],
-    enabled: Boolean(sellerId) && enabled,
+    enabled: Boolean(sellerId) && enabled && (period !== 'custom' || Boolean(range?.start && range?.end)),
     queryFn: () =>
       getSellerAnalyticsFn({
         data: {
