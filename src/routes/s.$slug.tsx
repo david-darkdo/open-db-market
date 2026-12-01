@@ -131,7 +131,9 @@ function Showroom() {
 
   const tenureLabel = businessTenureLabel((store as { created_at?: string | null }).created_at);
 
-  const { data: ownerAnalytics } = useSellerAnalytics(seller.id, 'current_month', isOwner);
+  // Per-product showroom badges must use the same cumulative lifetime window as the visitor count.
+  // The shared analytics query refreshes every 30 seconds so new card activity appears without a month reset.
+  const { data: ownerAnalytics } = useSellerAnalytics(seller.id, 'lifetime', isOwner);
 
   // Track showroom visits for non-owners only
   useEffect(() => {
