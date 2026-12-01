@@ -230,7 +230,7 @@ function Showroom() {
         {!isOwner && (
           <div className="mt-4 grid max-w-md grid-cols-2 gap-2">
             <Button asChild variant="whatsapp" className="w-full">
-              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile', destinationNumber: seller.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', (url.searchParams.get('text') ?? '') + '\\nReference: ' + ref); event.currentTarget.href = url.toString(); } }}>
+              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile', destinationNumber: seller.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', (url.searchParams.get('text') ?? '') + '\nReference: ' + ref); event.currentTarget.href = url.toString(); } }}>
                 <MessageCircle className="size-4" />WhatsApp Contact
               </a>
             </Button>
