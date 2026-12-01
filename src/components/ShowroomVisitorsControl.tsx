@@ -57,14 +57,14 @@ export function ShowroomVisitorsControl({
   sellerId: string;
   isOwner: boolean;
 }) {
-  // The showroom counter is a lifetime total. Date-window filtering remains in the full Analytics page.
-  const lifetimeQuery = useSellerAnalytics(sellerId, 'lifetime', isOwner);
+  // Keep the live showroom counter on the current calendar month; the RPC also returns the prior month summary.
+  const currentMonthQuery = useSellerAnalytics(sellerId, 'current_month', isOwner);
 
   if (!isOwner) return null;
 
-  const activeData: SellerAnalyticsPayload | undefined = lifetimeQuery.data;
+  const activeData: SellerAnalyticsPayload | undefined = currentMonthQuery.data;
 
-  const lifetimeVisits = lifetimeQuery.data?.metrics.showroom_views ?? 0;
+  const currentMonthVisits = currentMonthQuery.data?.metrics.showroom_views ?? 0;
   const showroomVisits = activeData?.metrics.showroom_views ?? 0;
   const uniqueSessions = activeData?.metrics.showroom_unique_sessions ?? 0;
   const showroomInquiries = activeData?.metrics.showroom_whatsapp_inquiries ?? 0;
@@ -86,7 +86,7 @@ export function ShowroomVisitorsControl({
           >
             <span>Visitors</span>
             <Users className="size-4" />
-            <span className="font-display font-extrabold">{lifetimeVisits}</span>
+            <span className="font-display font-extrabold">{currentMonthVisits}</span>
           </Button>
         </SheetTrigger>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
@@ -96,16 +96,11 @@ export function ShowroomVisitorsControl({
               <span>Showroom Visitors &amp; Performance</span>
             </SheetTitle>
             <SheetDescription className="text-xs">
-              Your cumulative showroom traffic and buyer engagement since tracking began. Lifetime totals never reset; use Business Performance Analytics to explore specific date ranges.
+              Your showroom traffic and buyer engagement for this month, with the previous month preserved below.
             </SheetDescription>
           </SheetHeader>
 
           <div className="mt-5 space-y-5">
-            {/* Lifetime totals are the default and only showroom-counter view. */}
-            <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/40 p-3">
-              <span className="text-xs font-bold text-primary">Lifetime · All recorded history</span>
-            </div>
-
             {/* Active Period Label + Partial vs Full Month Clarity */}
             <div className="rounded-xl border bg-card p-3 text-xs space-y-1.5">
               <div className="flex items-center justify-between">
@@ -114,7 +109,7 @@ export function ShowroomVisitorsControl({
                   <span>Reporting Period</span>
                 </span>
                 <span className="font-bold text-foreground">
-                  {activeData?.period_label ?? 'Lifetime'}
+                  {activeData?.period_label ?? 'This month'}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
@@ -124,7 +119,7 @@ export function ShowroomVisitorsControl({
                     'bg-primary/10 text-primary'
                   }`}
                 >
-                  Lifetime total
+                  Month to date
                 </span>
               </div>
             </div>
@@ -158,15 +153,15 @@ export function ShowroomVisitorsControl({
               </div>
             </div>
 
-            {/* Previous-month comparison is available in the full Analytics page date filters. */}
-            {false && (
+            {/* Preserve and display the completed previous calendar month alongside this month's live totals. */}
+            {activeData?.previous_month_summary && (
               <div className="rounded-xl border bg-muted/25 p-3 text-xs">
                 <div className="flex items-center justify-between font-semibold text-foreground">
-                  <span>Full Previous Month ({prevSummary.period_label})</span>
-                  <span>{prevSummary.showroom_views} visits · {prevSummary.showroom_unique_sessions} sessions</span>
+                  <span>{activeData.previous_month_summary.period_label}</span>
+                  <span>{activeData.previous_month_summary.showroom_views} visits · {activeData.previous_month_summary.showroom_unique_sessions} sessions</span>
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  Current month metrics are month-to-date ({activeData?.period_start} – {activeData?.period_end}) and accumulate daily through the end of the month.
+                  Previous month performance is retained separately and is not reset or added into this month's counter.
                 </p>
               </div>
             )}
@@ -174,7 +169,7 @@ export function ShowroomVisitorsControl({
             {/* Secondary Business Engagement Summary */}
             <div className="rounded-xl border bg-card p-4 space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Lifetime Catalog &amp; Inquiry Activity
+                Monthly Catalog &amp; Inquiry Activity
               </h3>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-muted/40 p-2.5">
@@ -279,7 +274,7 @@ export function ShowroomVisitorsControl({
         </SheetContent>
       </Sheet>
       <span className="text-xs text-muted-foreground">
-        Lifetime visitors (private to you)
+        This month's visitors (private to you)
       </span>
     </div>
   );
