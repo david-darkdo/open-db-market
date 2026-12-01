@@ -85,7 +85,7 @@ export function SellerAnalyticsDashboard({
             <input aria-label="Analytics start date" type="date" value={customStart} onChange={e=>setCustomStart(e.target.value)} className="h-8 rounded-md border bg-background px-2 text-xs" />
             <input aria-label="Analytics end date" type="date" value={customEnd} onChange={e=>setCustomEnd(e.target.value)} className="h-8 rounded-md border bg-background px-2 text-xs" />
           </>}
-        </div>  </div>
+        </div>
       </div>
 
       {isLoading && (
@@ -158,7 +158,7 @@ export function SellerAnalyticsDashboard({
           </div>
 
           {/* Transparent Period Comparison: Month-to-Date vs Full Previous Calendar Month */}
-          {prev && (
+          {prev && period === 'last_30_days' && (
             <div className="rounded-xl border bg-card p-4 shadow-2xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -166,9 +166,7 @@ export function SellerAnalyticsDashboard({
                     Monthly Comparison Context
                   </h3>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {period === 'current_month'
-                      ? `Comparing current month-to-date (${data.period_label}, in progress) against the full previous calendar month (${prev.period_label}).`
-                      : `Completed calendar month (${prev.period_label}) baseline summary.`}
+                    {`Previous calendar month (${prev.period_label}) baseline for comparison.`}
                   </p>
                 </div>
                 <span className="rounded-full border bg-secondary/60 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
