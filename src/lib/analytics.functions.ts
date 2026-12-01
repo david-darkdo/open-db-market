@@ -217,13 +217,12 @@ export const getCommandCenterTelemetryFn = createServerFn({ method: "GET" })
  */
 export const getSellerAnalyticsFn = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((i: { sellerId: string; days?: number; period?: "current_month" | "previous_month" | "rolling_days" }) => i)
+  .inputValidator((i: { sellerId: string; days?: number; period?: string; start?: string; end?: string }) => i)
   .handler(async ({ context, data }): Promise<SellerAnalyticsPayload> => {
-    const { data: res, error } = await (context.supabase as any).rpc("get_seller_analytics", {
-      p_seller_id: data.sellerId,
-      p_days: data?.days ?? 30,
-      p_period: data?.period ?? null,
-    });
+    const legacyPeriod = data?.period === "current_month" || data?.period === "previous_month";
+    const { data: res, error } = legacyPeriod
+      ? await (context.supabase as any).rpc("get_seller_analytics", { p_seller_id: data.sellerId, p_days: data?.days ?? 30, p_period: data.period })
+      : await (context.supabase as any).rpc("get_seller_analytics_range", { p_seller_id: data.sellerId, p_period: data?.period ?? "last_30_days", p_start: data?.start ?? null, p_end: data?.end ?? new Date().toISOString() });
     if (error) {
       throw new Error(error.message);
     }
