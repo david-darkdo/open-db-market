@@ -42,6 +42,10 @@ export function useSellerAnalytics(
         },
       }),
     staleTime: 30_000,
+    // Keep cumulative performance current as new marketplace events arrive.
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
 }
 
