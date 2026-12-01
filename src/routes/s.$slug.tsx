@@ -235,7 +235,7 @@ function Showroom() {
               </a>
             </Button>
             <Button asChild variant="outline" className="w-full">
-              <a href={'tel:' + (normalizeInternationalPhone(seller.call_phone_e164 || seller.whatsapp_e164) ?? seller.whatsapp_e164)} onClick={() => trackTelephoneInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile_call' })}>
+              <a href={'tel:' + (normalizeInternationalPhone(seller.call_phone_e164 || seller.whatsapp_e164) ?? seller.whatsapp_e164)} onClick={() => trackTelephoneInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile_call', destinationNumber: seller.call_phone_e164 || seller.whatsapp_e164 })}>
                 <Phone className="size-4" />Call Now
               </a>
             </Button>
