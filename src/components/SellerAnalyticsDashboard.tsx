@@ -27,7 +27,7 @@ export function SellerAnalyticsDashboard({
   mode: 'product' | 'service' | string;
   storeSlug?: string | null;
 }) {
-  const [period, setPeriod] = useState('lifetime');
+  const [period, setPeriod] = useState('last_30_days');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const range = period === 'custom' && customStart && customEnd ? { start: new Date(customStart + 'T00:00:00').toISOString(), end: new Date(customEnd + 'T23:59:59').toISOString() } : undefined;
