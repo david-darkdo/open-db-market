@@ -60,7 +60,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
     setFieldErr(errs); if (Object.keys(errs).length) return;
     setBusy(true); setError('');
     try {
-      const r = await (supabase as any).rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, p_call_phone: normalizedCallPhone, ...(loc.city ? { p_city: loc.city } : {}), ...(loc.region ? { p_region: loc.region } : {}) });
+      const r = await (supabase as any).rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, p_call_phone: normalizedCallPhone, p_city: loc.city || null, p_region: loc.region || null });
       if (r.error) throw r.error;
       const a = await (supabase as any).from('storefronts').update({ address_line: String(f.get('address') ?? '').trim() || null }).eq('seller_id', sellerId); if (a.error) throw a.error;
       await Promise.all([qc.invalidateQueries({ queryKey: ['showroom', slug] }), qc.invalidateQueries({ queryKey: ['my-seller'] }), qc.invalidateQueries({ queryKey: ['owner-profile'] })]); onDone();
