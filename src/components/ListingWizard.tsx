@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight, Check, RefreshCw, Star, Trash2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -65,6 +65,7 @@ export function ListingWizard({
   onBack: () => void;
 }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [step, setStep] = useState(0);
   const [category, setCategory] = useState(listing?.category_id ?? '');
   const [sub, setSub] = useState(listing?.subcategory_id ?? '');
@@ -809,7 +810,9 @@ export function ListingWizard({
       if (r.error) throw r.error;
       setCurrent(r.data);
       await onSaved(r.data);
-      setMessage('Published — your product is live.');
+      const storeSlug = seller.store?.slug;
+      if (!storeSlug) throw new Error('Your store page is not available yet.');
+      await navigate({ to: '/s/$slug', params: { slug: storeSlug }, replace: true });
     } catch (x) {
       setError(parseDbError(x, labels).message);
     } finally {
