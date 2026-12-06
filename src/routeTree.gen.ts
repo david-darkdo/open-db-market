@@ -42,6 +42,7 @@ import { Route as AdminPaymentsRouteImport } from './routes/admin.payments'
 import { Route as AdminPlansRouteImport } from './routes/admin.plans'
 import { Route as AdminProductArchitectureRouteImport } from './routes/admin.product-architecture'
 import { Route as AdminProductListingsRouteImport } from './routes/admin.product-listings'
+import { Route as AdminPushRouteImport } from './routes/admin.push'
 import { Route as AdminReferralsRouteImport } from './routes/admin.referrals'
 import { Route as AdminSeoRouteImport } from './routes/admin.seo'
 import { Route as AdminServiceArchitectureRouteImport } from './routes/admin.service-architecture'
@@ -50,6 +51,7 @@ import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminSupportRouteImport } from './routes/admin.support'
 import { Route as AdminUsersRouteImport } from './routes/admin.users'
 import { Route as AdminVerificationRouteImport } from './routes/admin.verification'
+import { Route as ApiPushDiagnosticsRouteImport } from './routes/api.push-diagnostics'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as MediaSplatRouteImport } from './routes/media.$'
 import { Route as PSlugRouteImport } from './routes/p.$slug'
@@ -58,10 +60,14 @@ import { Route as ServiceSlugRouteImport } from './routes/service.$slug'
 import { Route as SitemapsNameRouteImport } from './routes/sitemaps.$name'
 import { Route as SupportChatRouteImport } from './routes/support_.chat'
 import { Route as AuthenticatedSellIndexRouteImport } from './routes/_authenticated/sell.index'
+import { Route as ApiCronPushDispatchRouteImport } from './routes/api.cron.push-dispatch'
 import { Route as ApiCronSeoDispatchRouteImport } from './routes/api.cron.seo-dispatch'
 import { Route as CCategoryIndexRouteImport } from './routes/c.$category.index'
 import { Route as CCategorySubRouteImport } from './routes/c.$category.$sub'
 import { Route as ConversationEntityTypeSlugRouteImport } from './routes/conversation.$entityType.$slug'
+import { Route as LCountryCategoryRouteImport } from './routes/l.$country.$category'
+import { Route as LCountryLocationCategoryIndexRouteImport } from './routes/l.$country.$location.$category.index'
+import { Route as LCountryLocationCategorySubRouteImport } from './routes/l.$country.$location.$category.$sub'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -229,6 +235,11 @@ const AdminProductListingsRoute = AdminProductListingsRouteImport.update({
   path: '/product-listings',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminPushRoute = AdminPushRouteImport.update({
+  id: '/push',
+  path: '/push',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminReferralsRoute = AdminReferralsRouteImport.update({
   id: '/referrals',
   path: '/referrals',
@@ -270,6 +281,11 @@ const AdminVerificationRoute = AdminVerificationRouteImport.update({
   path: '/verification',
   getParentRoute: () => AdminRoute,
 } as any)
+const ApiPushDiagnosticsRoute = ApiPushDiagnosticsRouteImport.update({
+  id: '/api/push-diagnostics',
+  path: '/api/push-diagnostics',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/callback',
   path: '/callback',
@@ -310,6 +326,11 @@ const AuthenticatedSellIndexRoute = AuthenticatedSellIndexRouteImport.update({
   path: '/sell/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiCronPushDispatchRoute = ApiCronPushDispatchRouteImport.update({
+  id: '/api/cron/push-dispatch',
+  path: '/api/cron/push-dispatch',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCronSeoDispatchRoute = ApiCronSeoDispatchRouteImport.update({
   id: '/api/cron/seo-dispatch',
   path: '/api/cron/seo-dispatch',
@@ -329,6 +350,23 @@ const ConversationEntityTypeSlugRoute =
   ConversationEntityTypeSlugRouteImport.update({
     id: '/conversation/$entityType/$slug',
     path: '/conversation/$entityType/$slug',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const LCountryCategoryRoute = LCountryCategoryRouteImport.update({
+  id: '/l/$country/$category',
+  path: '/l/$country/$category',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LCountryLocationCategoryIndexRoute =
+  LCountryLocationCategoryIndexRouteImport.update({
+    id: '/l/$country/$location/$category/',
+    path: '/l/$country/$location/$category/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const LCountryLocationCategorySubRoute =
+  LCountryLocationCategorySubRouteImport.update({
+    id: '/l/$country/$location/$category/$sub',
+    path: '/l/$country/$location/$category/$sub',
     getParentRoute: () => rootRouteImport,
   } as any)
 
@@ -364,6 +402,7 @@ export interface FileRoutesByFullPath {
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
   '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/push': typeof AdminPushRoute
   '/admin/referrals': typeof AdminReferralsRoute
   '/admin/seo': typeof AdminSeoRoute
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
@@ -372,6 +411,7 @@ export interface FileRoutesByFullPath {
   '/admin/support': typeof AdminSupportRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
+  '/api/push-diagnostics': typeof ApiPushDiagnosticsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/media/$': typeof MediaSplatRoute
   '/p/$slug': typeof PSlugRoute
@@ -380,11 +420,15 @@ export interface FileRoutesByFullPath {
   '/sitemaps/$name': typeof SitemapsNameRoute
   '/support/chat': typeof SupportChatRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/cron/push-dispatch': typeof ApiCronPushDispatchRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
   '/c/$category/$sub': typeof CCategorySubRoute
   '/conversation/$entityType/$slug': typeof ConversationEntityTypeSlugRoute
+  '/l/$country/$category': typeof LCountryCategoryRoute
   '/sell/': typeof AuthenticatedSellIndexRoute
   '/c/$category/': typeof CCategoryIndexRoute
+  '/l/$country/$location/$category/$sub': typeof LCountryLocationCategorySubRoute
+  '/l/$country/$location/$category/': typeof LCountryLocationCategoryIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -417,6 +461,7 @@ export interface FileRoutesByTo {
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
   '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/push': typeof AdminPushRoute
   '/admin/referrals': typeof AdminReferralsRoute
   '/admin/seo': typeof AdminSeoRoute
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
@@ -425,6 +470,7 @@ export interface FileRoutesByTo {
   '/admin/support': typeof AdminSupportRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
+  '/api/push-diagnostics': typeof ApiPushDiagnosticsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/media/$': typeof MediaSplatRoute
   '/p/$slug': typeof PSlugRoute
@@ -433,11 +479,15 @@ export interface FileRoutesByTo {
   '/sitemaps/$name': typeof SitemapsNameRoute
   '/support/chat': typeof SupportChatRoute
   '/admin': typeof AdminIndexRoute
+  '/api/cron/push-dispatch': typeof ApiCronPushDispatchRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
   '/c/$category/$sub': typeof CCategorySubRoute
   '/conversation/$entityType/$slug': typeof ConversationEntityTypeSlugRoute
+  '/l/$country/$category': typeof LCountryCategoryRoute
   '/sell': typeof AuthenticatedSellIndexRoute
   '/c/$category': typeof CCategoryIndexRoute
+  '/l/$country/$location/$category/$sub': typeof LCountryLocationCategorySubRoute
+  '/l/$country/$location/$category': typeof LCountryLocationCategoryIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -473,6 +523,7 @@ export interface FileRoutesById {
   '/admin/plans': typeof AdminPlansRoute
   '/admin/product-architecture': typeof AdminProductArchitectureRoute
   '/admin/product-listings': typeof AdminProductListingsRoute
+  '/admin/push': typeof AdminPushRoute
   '/admin/referrals': typeof AdminReferralsRoute
   '/admin/seo': typeof AdminSeoRoute
   '/admin/service-architecture': typeof AdminServiceArchitectureRoute
@@ -481,6 +532,7 @@ export interface FileRoutesById {
   '/admin/support': typeof AdminSupportRoute
   '/admin/users': typeof AdminUsersRoute
   '/admin/verification': typeof AdminVerificationRoute
+  '/api/push-diagnostics': typeof ApiPushDiagnosticsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/media/$': typeof MediaSplatRoute
   '/p/$slug': typeof PSlugRoute
@@ -489,11 +541,15 @@ export interface FileRoutesById {
   '/sitemaps/$name': typeof SitemapsNameRoute
   '/support_/chat': typeof SupportChatRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/cron/push-dispatch': typeof ApiCronPushDispatchRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
   '/c/$category/$sub': typeof CCategorySubRoute
   '/conversation/$entityType/$slug': typeof ConversationEntityTypeSlugRoute
+  '/l/$country/$category': typeof LCountryCategoryRoute
   '/_authenticated/sell/': typeof AuthenticatedSellIndexRoute
   '/c/$category/': typeof CCategoryIndexRoute
+  '/l/$country/$location/$category/$sub': typeof LCountryLocationCategorySubRoute
+  '/l/$country/$location/$category/': typeof LCountryLocationCategoryIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -529,6 +585,7 @@ export interface FileRouteTypes {
     | '/admin/plans'
     | '/admin/product-architecture'
     | '/admin/product-listings'
+    | '/admin/push'
     | '/admin/referrals'
     | '/admin/seo'
     | '/admin/service-architecture'
@@ -537,6 +594,7 @@ export interface FileRouteTypes {
     | '/admin/support'
     | '/admin/users'
     | '/admin/verification'
+    | '/api/push-diagnostics'
     | '/auth/callback'
     | '/media/$'
     | '/p/$slug'
@@ -545,11 +603,15 @@ export interface FileRouteTypes {
     | '/sitemaps/$name'
     | '/support/chat'
     | '/admin/'
+    | '/api/cron/push-dispatch'
     | '/api/cron/seo-dispatch'
     | '/c/$category/$sub'
     | '/conversation/$entityType/$slug'
+    | '/l/$country/$category'
     | '/sell/'
     | '/c/$category/'
+    | '/l/$country/$location/$category/$sub'
+    | '/l/$country/$location/$category/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -582,6 +644,7 @@ export interface FileRouteTypes {
     | '/admin/plans'
     | '/admin/product-architecture'
     | '/admin/product-listings'
+    | '/admin/push'
     | '/admin/referrals'
     | '/admin/seo'
     | '/admin/service-architecture'
@@ -590,6 +653,7 @@ export interface FileRouteTypes {
     | '/admin/support'
     | '/admin/users'
     | '/admin/verification'
+    | '/api/push-diagnostics'
     | '/auth/callback'
     | '/media/$'
     | '/p/$slug'
@@ -598,11 +662,15 @@ export interface FileRouteTypes {
     | '/sitemaps/$name'
     | '/support/chat'
     | '/admin'
+    | '/api/cron/push-dispatch'
     | '/api/cron/seo-dispatch'
     | '/c/$category/$sub'
     | '/conversation/$entityType/$slug'
+    | '/l/$country/$category'
     | '/sell'
     | '/c/$category'
+    | '/l/$country/$location/$category/$sub'
+    | '/l/$country/$location/$category'
   id:
     | '__root__'
     | '/'
@@ -637,6 +705,7 @@ export interface FileRouteTypes {
     | '/admin/plans'
     | '/admin/product-architecture'
     | '/admin/product-listings'
+    | '/admin/push'
     | '/admin/referrals'
     | '/admin/seo'
     | '/admin/service-architecture'
@@ -645,6 +714,7 @@ export interface FileRouteTypes {
     | '/admin/support'
     | '/admin/users'
     | '/admin/verification'
+    | '/api/push-diagnostics'
     | '/auth/callback'
     | '/media/$'
     | '/p/$slug'
@@ -653,11 +723,15 @@ export interface FileRouteTypes {
     | '/sitemaps/$name'
     | '/support_/chat'
     | '/admin/'
+    | '/api/cron/push-dispatch'
     | '/api/cron/seo-dispatch'
     | '/c/$category/$sub'
     | '/conversation/$entityType/$slug'
+    | '/l/$country/$category'
     | '/_authenticated/sell/'
     | '/c/$category/'
+    | '/l/$country/$location/$category/$sub'
+    | '/l/$country/$location/$category/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -681,16 +755,21 @@ export interface RootRouteChildren {
   SubscriptionRoute: typeof SubscriptionRoute
   SupportRoute: typeof SupportRoute
   WalletRoute: typeof WalletRoute
+  ApiPushDiagnosticsRoute: typeof ApiPushDiagnosticsRoute
   MediaSplatRoute: typeof MediaSplatRoute
   PSlugRoute: typeof PSlugRoute
   SSlugRoute: typeof SSlugRoute
   ServiceSlugRoute: typeof ServiceSlugRoute
   SitemapsNameRoute: typeof SitemapsNameRoute
   SupportChatRoute: typeof SupportChatRoute
+  ApiCronPushDispatchRoute: typeof ApiCronPushDispatchRoute
   ApiCronSeoDispatchRoute: typeof ApiCronSeoDispatchRoute
   CCategorySubRoute: typeof CCategorySubRoute
   ConversationEntityTypeSlugRoute: typeof ConversationEntityTypeSlugRoute
+  LCountryCategoryRoute: typeof LCountryCategoryRoute
   CCategoryIndexRoute: typeof CCategoryIndexRoute
+  LCountryLocationCategorySubRoute: typeof LCountryLocationCategorySubRoute
+  LCountryLocationCategoryIndexRoute: typeof LCountryLocationCategoryIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -926,6 +1005,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminProductListingsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/push': {
+      id: '/admin/push'
+      path: '/push'
+      fullPath: '/admin/push'
+      preLoaderRoute: typeof AdminPushRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/referrals': {
       id: '/admin/referrals'
       path: '/referrals'
@@ -981,6 +1067,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/verification'
       preLoaderRoute: typeof AdminVerificationRouteImport
       parentRoute: typeof AdminRoute
+    }
+    '/api/push-diagnostics': {
+      id: '/api/push-diagnostics'
+      path: '/api/push-diagnostics'
+      fullPath: '/api/push-diagnostics'
+      preLoaderRoute: typeof ApiPushDiagnosticsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/auth/callback': {
       id: '/auth/callback'
@@ -1038,6 +1131,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSellIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/cron/push-dispatch': {
+      id: '/api/cron/push-dispatch'
+      path: '/api/cron/push-dispatch'
+      fullPath: '/api/cron/push-dispatch'
+      preLoaderRoute: typeof ApiCronPushDispatchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/cron/seo-dispatch': {
       id: '/api/cron/seo-dispatch'
       path: '/api/cron/seo-dispatch'
@@ -1064,6 +1164,27 @@ declare module '@tanstack/react-router' {
       path: '/conversation/$entityType/$slug'
       fullPath: '/conversation/$entityType/$slug'
       preLoaderRoute: typeof ConversationEntityTypeSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/l/$country/$category': {
+      id: '/l/$country/$category'
+      path: '/l/$country/$category'
+      fullPath: '/l/$country/$category'
+      preLoaderRoute: typeof LCountryCategoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/l/$country/$location/$category/': {
+      id: '/l/$country/$location/$category/'
+      path: '/l/$country/$location/$category'
+      fullPath: '/l/$country/$location/$category/'
+      preLoaderRoute: typeof LCountryLocationCategoryIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/l/$country/$location/$category/$sub': {
+      id: '/l/$country/$location/$category/$sub'
+      path: '/l/$country/$location/$category/$sub'
+      fullPath: '/l/$country/$location/$category/$sub'
+      preLoaderRoute: typeof LCountryLocationCategorySubRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -1094,6 +1215,7 @@ interface AdminRouteChildren {
   AdminPlansRoute: typeof AdminPlansRoute
   AdminProductArchitectureRoute: typeof AdminProductArchitectureRoute
   AdminProductListingsRoute: typeof AdminProductListingsRoute
+  AdminPushRoute: typeof AdminPushRoute
   AdminReferralsRoute: typeof AdminReferralsRoute
   AdminSeoRoute: typeof AdminSeoRoute
   AdminServiceArchitectureRoute: typeof AdminServiceArchitectureRoute
@@ -1117,6 +1239,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminPlansRoute: AdminPlansRoute,
   AdminProductArchitectureRoute: AdminProductArchitectureRoute,
   AdminProductListingsRoute: AdminProductListingsRoute,
+  AdminPushRoute: AdminPushRoute,
   AdminReferralsRoute: AdminReferralsRoute,
   AdminSeoRoute: AdminSeoRoute,
   AdminServiceArchitectureRoute: AdminServiceArchitectureRoute,
@@ -1161,16 +1284,21 @@ const rootRouteChildren: RootRouteChildren = {
   SubscriptionRoute: SubscriptionRoute,
   SupportRoute: SupportRoute,
   WalletRoute: WalletRoute,
+  ApiPushDiagnosticsRoute: ApiPushDiagnosticsRoute,
   MediaSplatRoute: MediaSplatRoute,
   PSlugRoute: PSlugRoute,
   SSlugRoute: SSlugRoute,
   ServiceSlugRoute: ServiceSlugRoute,
   SitemapsNameRoute: SitemapsNameRoute,
   SupportChatRoute: SupportChatRoute,
+  ApiCronPushDispatchRoute: ApiCronPushDispatchRoute,
   ApiCronSeoDispatchRoute: ApiCronSeoDispatchRoute,
   CCategorySubRoute: CCategorySubRoute,
   ConversationEntityTypeSlugRoute: ConversationEntityTypeSlugRoute,
+  LCountryCategoryRoute: LCountryCategoryRoute,
   CCategoryIndexRoute: CCategoryIndexRoute,
+  LCountryLocationCategorySubRoute: LCountryLocationCategorySubRoute,
+  LCountryLocationCategoryIndexRoute: LCountryLocationCategoryIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

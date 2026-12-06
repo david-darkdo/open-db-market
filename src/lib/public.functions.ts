@@ -31,9 +31,9 @@ export const searchListingsFn = createServerFn({ method: "GET" })
           p_country_code: data?.country_code || null,
           p_state: data?.state || null,
           p_city: data?.city || null,
-          p_viewer_city: data?.city || null,
-          p_viewer_state: data?.state || null,
-          p_viewer_country_code: data?.country_code || null,
+          p_viewer_city: data?.viewer_city || data?.city || null,
+          p_viewer_state: data?.viewer_state || data?.state || null,
+          p_viewer_country_code: data?.viewer_country_code || data?.country_code || null,
           p_viewer_lat: data?.user_lat ?? null,
           p_viewer_lng: data?.user_lng ?? null,
           p_limit: 300,
@@ -435,7 +435,178 @@ export const getListingFn = createServerFn({ method: "GET" })
       }
     ).slice(0, 8);
     const recommended = diversifiedRecs.map(toCard);
-    return { listing: l, specs, media: m, seller: seller.data, store: store.data, related: rel, recommended };
+
+    // Resolve canonical geo metadata + feature flags for automatic Product SEO & contextual landing link
+    const { getGeoFeatureFlags } = await import("./feature-flags.server");
+    const flags = await getGeoFeatureFlags();
+
+    type ProductGeoContext = {
+      countryCode: string | null;
+      countryName: string | null;
+      countrySlug: string | null;
+      regionName: string | null;
+      regionSlug: string | null;
+      cityName: string | null;
+      citySlug: string | null;
+      metroCityName: string | null;
+      metroCitySlug: string | null;
+      localityName: string | null;
+      localitySlug: string | null;
+    };
+
+    let geo: ProductGeoContext | null = null;
+    try {
+      const { data: geoCols } = await (sb as any)
+        .from("listings")
+        .select("location_country,location_city_id,location_region_id,location_locality_id")
+        .eq("id", l.id)
+        .maybeSingle();
+      const lAny = (geoCols ?? {}) as {
+        location_country?: string | null;
+        location_city_id?: string | null;
+        location_region_id?: string | null;
+        location_locality_id?: string | null;
+      };
+      if (lAny.location_city_id) {
+        const { data: cityRow } = await (sb as any)
+          .from("cities")
+          .select("id,name,slug,metro_city_id,region:regions(id,name,slug,country_code,country:countries(code,name,slug))")
+          .eq("id", lAny.location_city_id)
+          .maybeSingle();
+        if (cityRow) {
+          let metroName: string | null = null;
+          let metroSlug: string | null = null;
+          if (cityRow.metro_city_id) {
+            const { data: metroRow } = await (sb as any)
+              .from("cities")
+              .select("name,slug")
+              .eq("id", cityRow.metro_city_id)
+              .maybeSingle();
+            if (metroRow) {
+              metroName = metroRow.name ?? null;
+              metroSlug = metroRow.slug ?? null;
+            }
+          }
+          let localityName: string | null = null;
+          let localitySlug: string | null = null;
+          if (lAny.location_locality_id) {
+            const { data: locRow } = await (sb as any)
+              .from("geo_localities")
+              .select("name,slug")
+              .eq("id", lAny.location_locality_id)
+              .maybeSingle();
+            if (locRow) {
+              localityName = locRow.name ?? null;
+              localitySlug = locRow.slug ?? null;
+            }
+          }
+          geo = {
+            countryCode: cityRow.region?.country?.code ?? cityRow.region?.country_code ?? lAny.location_country ?? null,
+            countryName: cityRow.region?.country?.name ?? null,
+            countrySlug: cityRow.region?.country?.slug ?? null,
+            regionName: cityRow.region?.name ?? l.state ?? null,
+            regionSlug: cityRow.region?.slug ?? null,
+            cityName: cityRow.name ?? l.city ?? null,
+            citySlug: cityRow.slug ?? null,
+            metroCityName: metroName,
+            metroCitySlug: metroSlug,
+            localityName,
+            localitySlug,
+          };
+        }
+      } else if (l.city || l.state || lAny.location_country) {
+        const { data: resolved } = await (sb as any).rpc("resolve_canonical_location_v1", {
+          p_country_slug: null,
+          p_location_slug: null,
+          p_query: l.city || l.state || null,
+          p_country_code: lAny.location_country || null,
+          p_entity_type: null,
+        });
+        const row = Array.isArray(resolved) ? resolved[0] : null;
+        if (row) {
+          geo = {
+            countryCode: row.country_code ?? lAny.location_country ?? null,
+            countryName: row.country_name ?? null,
+            countrySlug: row.country_slug ?? null,
+            regionName: row.region_name ?? l.state ?? null,
+            regionSlug: row.region_slug ?? null,
+            cityName: row.city_name ?? l.city ?? null,
+            citySlug: row.city_slug ?? null,
+            metroCityName: row.metro_city_name ?? null,
+            metroCitySlug: row.metro_city_slug ?? null,
+            localityName: row.locality_name ?? null,
+            localitySlug: row.locality_slug ?? null,
+          };
+        }
+      }
+    } catch (geoErr) {
+      console.warn("[getListingFn] canonical geo resolution warning:", geoErr);
+    }
+
+    // Resolve an eligible contextual /l/... landing page ONLY when location SEO pages are enabled and indexable
+    let contextualLanding: { path: string; label: string } | null = null;
+    if (flags.ff_geo_location_seo_pages && geo?.countrySlug) {
+      const cat = l.category as { name: string; slug: string } | null;
+      const sub = l.subcategory as { name: string; slug: string } | null;
+      const locSlug = geo.metroCitySlug || geo.citySlug || geo.regionSlug;
+      const locLabel = geo.metroCityName || geo.cityName || geo.regionName || geo.countryName;
+      if (cat?.slug && locLabel) {
+        const candidates: Array<{ path: string; label: string }> = [];
+        if (locSlug && sub?.slug) {
+          candidates.push({
+            path: `/l/${geo.countrySlug}/${locSlug}/${cat.slug}/${sub.slug}`,
+            label: `More ${sub.name} in ${locLabel}`,
+          });
+        }
+        if (locSlug) {
+          candidates.push({
+            path: `/l/${geo.countrySlug}/${locSlug}/${cat.slug}`,
+            label: `More ${cat.name} in ${locLabel}`,
+          });
+        }
+        if (geo.regionSlug && geo.regionSlug !== locSlug && sub?.slug) {
+          candidates.push({
+            path: `/l/${geo.countrySlug}/${geo.regionSlug}/${cat.slug}/${sub.slug}`,
+            label: `More ${sub.name} in ${geo.regionName ?? locLabel}`,
+          });
+        }
+        if (geo.regionSlug && geo.regionSlug !== locSlug) {
+          candidates.push({
+            path: `/l/${geo.countrySlug}/${geo.regionSlug}/${cat.slug}`,
+            label: `More ${cat.name} in ${geo.regionName ?? locLabel}`,
+          });
+        }
+        candidates.push({
+          path: `/l/${geo.countrySlug}/${cat.slug}`,
+          label: `More ${cat.name} in ${geo.countryName ?? locLabel}`,
+        });
+
+        try {
+          const { data: eligiblePaths } = await (sb as any)
+            .from("geo_seo_landing_stats")
+            .select("canonical_path")
+            .in("canonical_path", candidates.map((c) => c.path))
+            .eq("is_indexable", true);
+          const eligibleSet = new Set(((eligiblePaths ?? []) as Array<{ canonical_path: string }>).map((r) => r.canonical_path));
+          contextualLanding = candidates.find((c) => eligibleSet.has(c.path)) ?? null;
+        } catch {
+          contextualLanding = null;
+        }
+      }
+    }
+
+    return {
+      listing: l,
+      specs,
+      media: m,
+      seller: seller.data,
+      store: store.data,
+      related: rel,
+      recommended,
+      geo,
+      geoSeoEnabled: flags.ff_geo_product_seo_titles,
+      contextualLanding,
+    };
   });
 
 export const getShowroomFn = createServerFn({ method: "GET" })
@@ -687,9 +858,9 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           p_country_code: (data as any)?.country_code || null,
           p_state: data?.state || null,
           p_city: data?.city || null,
-          p_viewer_city: data?.city || null,
-          p_viewer_state: data?.state || null,
-          p_viewer_country_code: (data as any)?.country_code || null,
+          p_viewer_city: (data as any)?.viewer_city || data?.city || null,
+          p_viewer_state: (data as any)?.viewer_state || data?.state || null,
+          p_viewer_country_code: (data as any)?.viewer_country_code || (data as any)?.country_code || null,
           p_viewer_lat: (data as any)?.user_lat ?? null,
           p_viewer_lng: (data as any)?.user_lng ?? null,
           p_limit: 300,

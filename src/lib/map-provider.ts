@@ -102,3 +102,44 @@ export const OPENFREEMAP_POSITRON: MapProviderConfig = {
 
 // Active default provider: OpenFreeMap Liberty full-color standard map
 export const ACTIVE_MAP_PROVIDER: MapProviderConfig = OPENFREEMAP_LIBERTY;
+
+/** Neutral worldwide viewport fallback when no discovery location is resolved. */
+export const WORLDWIDE_MAP_VIEW: { center: [number, number]; zoom: number } = {
+  center: [10, 15],
+  zoom: 2,
+};
+
+/**
+ * Resolve dynamic map initial center ([lng, lat]) and zoom from canonical discovery location.
+ * Falls back to neutral worldwide view when no location or coordinates exist.
+ */
+export function resolveDynamicMapView(loc: {
+  entity_type?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+} | null | undefined): { center: [number, number]; zoom: number } {
+  if (
+    !loc ||
+    loc.entity_type === 'worldwide' ||
+    typeof loc.latitude !== 'number' ||
+    typeof loc.longitude !== 'number' ||
+    !Number.isFinite(loc.latitude) ||
+    !Number.isFinite(loc.longitude)
+  ) {
+    return WORLDWIDE_MAP_VIEW;
+  }
+
+  const zoom =
+    loc.entity_type === 'locality'
+      ? 13
+      : loc.entity_type === 'city'
+        ? 11
+        : loc.entity_type === 'region'
+          ? 7
+          : 5;
+
+  return {
+    center: [loc.longitude, loc.latitude],
+    zoom,
+  };
+}

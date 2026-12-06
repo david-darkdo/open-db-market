@@ -15,6 +15,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SiteHeader, BottomNav } from "@/components/SiteHeader";
 import { AuthProvider } from "@/lib/auth";
+import { DiscoveryLocationProvider } from "@/lib/discovery-location";
 import { PushNotificationAutoSync, PushNotificationOnboarding, PwaInstallStateManager } from "@/components/PushNotificationManager";
 import { Toaster } from "@/components/ui/sonner";
 import { initTheme } from "@/lib/theme";
@@ -169,20 +170,22 @@ function RootComponent() {
         <PushNotificationAutoSync />
         <PushNotificationOnboarding />
         <PwaInstallStateManager />
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground"
-        >
-          Skip to content
-        </a>
-        <SiteHeader />
-        <div id="main-content" tabIndex={-1} className={isConversationRoute ? "" : "pb-16 md:pb-0"}>
-          <Suspense fallback={null}>
-            <Outlet />
-          </Suspense>
-        </div>
-        <BottomNav />
-        <Toaster />
+        <DiscoveryLocationProvider>
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-4 focus:text-foreground"
+          >
+            Skip to content
+          </a>
+          <SiteHeader />
+          <div id="main-content" tabIndex={-1} className={isConversationRoute ? "" : "pb-16 md:pb-0"}>
+            <Suspense fallback={null}>
+              <Outlet />
+            </Suspense>
+          </div>
+          <BottomNav />
+          <Toaster />
+        </DiscoveryLocationProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

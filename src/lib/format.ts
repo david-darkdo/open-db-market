@@ -1,29 +1,141 @@
-const CURRENCY_SYMBOLS: Record<string, string> = { NGN: "₦", CNY: "¥", USD: "$", EUR: "€", GBP: "£", GHS: "₵", KES: "KSh" };
+export type CurrencyMeta = {
+  code: string;
+  symbol: string;
+  decimals: number;
+  locale: string;
+};
 
-/** Currency-aware money display. ISO 4217 code required; never assumes one currency. */
-export function formatMoney(value: number | string | null | undefined, currency: string): string {
+/**
+ * Authoritative ISO-4217 currency metadata mirrored from public.currencies.
+ * Zero-decimal currencies (JPY, KRW, VND, XOF, XAF, RWF, UGX, CLP) and
+ * three-decimal currencies (KWD, BHD, OMR, JOD, TND) preserve exact precision.
+ */
+export const ISO_CURRENCY_META: Record<string, CurrencyMeta> = {
+  AED: { code: "AED", symbol: "AED ", decimals: 2, locale: "en-AE" },
+  ARS: { code: "ARS", symbol: "ARS ", decimals: 2, locale: "es-AR" },
+  AUD: { code: "AUD", symbol: "A$", decimals: 2, locale: "en-AU" },
+  BDT: { code: "BDT", symbol: "৳", decimals: 2, locale: "en-BD" },
+  BHD: { code: "BHD", symbol: "BD ", decimals: 3, locale: "en-BH" },
+  BRL: { code: "BRL", symbol: "R$", decimals: 2, locale: "pt-BR" },
+  CAD: { code: "CAD", symbol: "CA$", decimals: 2, locale: "en-CA" },
+  CHF: { code: "CHF", symbol: "CHF ", decimals: 2, locale: "de-CH" },
+  CLP: { code: "CLP", symbol: "CLP ", decimals: 0, locale: "es-CL" },
+  CNY: { code: "CNY", symbol: "¥", decimals: 2, locale: "zh-CN" },
+  COP: { code: "COP", symbol: "COP ", decimals: 2, locale: "es-CO" },
+  CZK: { code: "CZK", symbol: "Kč ", decimals: 2, locale: "cs-CZ" },
+  DKK: { code: "DKK", symbol: "kr ", decimals: 2, locale: "da-DK" },
+  DZD: { code: "DZD", symbol: "DZD ", decimals: 2, locale: "fr-DZ" },
+  EGP: { code: "EGP", symbol: "E£", decimals: 2, locale: "en-EG" },
+  ETB: { code: "ETB", symbol: "Br ", decimals: 2, locale: "en-ET" },
+  EUR: { code: "EUR", symbol: "€", decimals: 2, locale: "en-IE" },
+  GBP: { code: "GBP", symbol: "£", decimals: 2, locale: "en-GB" },
+  GHS: { code: "GHS", symbol: "₵", decimals: 2, locale: "en-GH" },
+  HKD: { code: "HKD", symbol: "HK$", decimals: 2, locale: "en-HK" },
+  HUF: { code: "HUF", symbol: "Ft ", decimals: 2, locale: "hu-HU" },
+  IDR: { code: "IDR", symbol: "Rp ", decimals: 2, locale: "id-ID" },
+  ILS: { code: "ILS", symbol: "₪", decimals: 2, locale: "he-IL" },
+  INR: { code: "INR", symbol: "₹", decimals: 2, locale: "en-IN" },
+  JOD: { code: "JOD", symbol: "JD ", decimals: 3, locale: "en-JO" },
+  JPY: { code: "JPY", symbol: "¥", decimals: 0, locale: "ja-JP" },
+  KES: { code: "KES", symbol: "KSh", decimals: 2, locale: "en-KE" },
+  KRW: { code: "KRW", symbol: "₩", decimals: 0, locale: "ko-KR" },
+  KWD: { code: "KWD", symbol: "KD ", decimals: 3, locale: "en-KW" },
+  MAD: { code: "MAD", symbol: "MAD ", decimals: 2, locale: "fr-MA" },
+  MXN: { code: "MXN", symbol: "MX$", decimals: 2, locale: "es-MX" },
+  MYR: { code: "MYR", symbol: "RM", decimals: 2, locale: "en-MY" },
+  NGN: { code: "NGN", symbol: "₦", decimals: 2, locale: "en-NG" },
+  NOK: { code: "NOK", symbol: "kr ", decimals: 2, locale: "nb-NO" },
+  NZD: { code: "NZD", symbol: "NZ$", decimals: 2, locale: "en-NZ" },
+  OMR: { code: "OMR", symbol: "OMR ", decimals: 3, locale: "en-OM" },
+  PHP: { code: "PHP", symbol: "₱", decimals: 2, locale: "en-PH" },
+  PKR: { code: "PKR", symbol: "₨", decimals: 2, locale: "en-PK" },
+  PLN: { code: "PLN", symbol: "zł ", decimals: 2, locale: "pl-PL" },
+  QAR: { code: "QAR", symbol: "QR ", decimals: 2, locale: "en-QA" },
+  RON: { code: "RON", symbol: "RON ", decimals: 2, locale: "ro-RO" },
+  RWF: { code: "RWF", symbol: "RF ", decimals: 0, locale: "en-RW" },
+  SAR: { code: "SAR", symbol: "SAR ", decimals: 2, locale: "en-SA" },
+  SEK: { code: "SEK", symbol: "kr ", decimals: 2, locale: "sv-SE" },
+  SGD: { code: "SGD", symbol: "S$", decimals: 2, locale: "en-SG" },
+  THB: { code: "THB", symbol: "฿", decimals: 2, locale: "th-TH" },
+  TND: { code: "TND", symbol: "DT ", decimals: 3, locale: "fr-TN" },
+  TRY: { code: "TRY", symbol: "₺", decimals: 2, locale: "tr-TR" },
+  TWD: { code: "TWD", symbol: "NT$", decimals: 2, locale: "zh-TW" },
+  TZS: { code: "TZS", symbol: "TSh ", decimals: 2, locale: "en-TZ" },
+  UGX: { code: "UGX", symbol: "USh ", decimals: 0, locale: "en-UG" },
+  USD: { code: "USD", symbol: "$", decimals: 2, locale: "en-US" },
+  VND: { code: "VND", symbol: "₫", decimals: 0, locale: "vi-VN" },
+  XAF: { code: "XAF", symbol: "FCFA ", decimals: 0, locale: "fr-CM" },
+  XOF: { code: "XOF", symbol: "CFA ", decimals: 0, locale: "fr-SN" },
+  ZAR: { code: "ZAR", symbol: "ZAR ", decimals: 2, locale: "en-ZA" },
+  ZMW: { code: "ZMW", symbol: "ZK ", decimals: 2, locale: "en-ZM" },
+};
+
+/**
+ * Currency-aware international money display.
+ * Always formats using the listing's authoritative ISO-4217 currency code;
+ * never infers currency from visitor location.
+ */
+export function formatMoney(
+  value: number | string | null | undefined,
+  currency: string | null | undefined,
+  opts?: { locale?: string },
+): string {
   if (value === null || value === undefined || value === "") return "Price on request";
   const n = typeof value === "string" ? Number(value) : value;
-  if (!Number.isFinite(n)) return "Price on request";
-  const symbol = CURRENCY_SYMBOLS[currency] ?? currency + " ";
-  return symbol + n.toLocaleString("en", { maximumFractionDigits: 2 });
+  if (!Number.isFinite(n) || n < 0) return "Price on request";
+
+  const code = (currency ?? "").trim().toUpperCase();
+  if (!code) {
+    return new Intl.NumberFormat(opts?.locale ?? "en", { maximumFractionDigits: 2 }).format(n);
+  }
+
+  const meta = ISO_CURRENCY_META[code];
+  if (meta) {
+    const isWhole = Math.abs(n - Math.round(n)) < 1e-9;
+    const formatted = new Intl.NumberFormat(opts?.locale ?? "en", {
+      minimumFractionDigits: isWhole ? 0 : Math.min(2, meta.decimals),
+      maximumFractionDigits: meta.decimals,
+    }).format(n);
+    return `${meta.symbol}${formatted}`;
+  }
+
+  // Fallback for valid 3-letter ISO codes outside our static table
+  if (/^[A-Z]{3}$/.test(code)) {
+    try {
+      const isWhole = Math.abs(n - Math.round(n)) < 1e-9;
+      return new Intl.NumberFormat(opts?.locale ?? "en", {
+        style: "currency",
+        currency: code,
+        currencyDisplay: "narrowSymbol",
+        minimumFractionDigits: isWhole ? 0 : 2,
+        maximumFractionDigits: 2,
+      }).format(n);
+    } catch {
+      const formatted = new Intl.NumberFormat(opts?.locale ?? "en", { maximumFractionDigits: 2 }).format(n);
+      return `${code} ${formatted}`;
+    }
+  }
+
+  // Invalid / non-ISO currency code fallback (never crashes)
+  const formatted = new Intl.NumberFormat(opts?.locale ?? "en", { maximumFractionDigits: 2 }).format(n);
+  return `${code} ${formatted}`;
 }
 
 export function formatNaira(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "Price on request";
   const n = typeof value === "string" ? Number(value) : value;
-  if (!Number.isFinite(n)) return "Price on request";
-  return "₦" + n.toLocaleString("en-NG", { maximumFractionDigits: 0 });
+  if (!Number.isFinite(n) || n < 0) return "Price on request";
+  return "₦" + new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 }).format(n);
 }
 
 export function priceLabel(l: {
   amount: number | string | null;
-  currency_code: string;
+  currency_code: string | null | undefined;
   price_unit?: string | null;
   is_starting_price?: boolean | null;
 }): string {
   const base = formatMoney(l.amount, l.currency_code);
-  if (l.amount === null || l.amount === undefined) return base;
+  if (base === "Price on request") return base;
   return `${l.is_starting_price ? "From " : ""}${base}${l.price_unit ? ` / ${l.price_unit}` : ""}`;
 }
 

@@ -48,7 +48,7 @@ export const Route = createFileRoute('/service/$slug')({
       providerSlug: store?.slug,
       city: s.city || store?.city,
       state: s.state || store?.state,
-      countryCode: s.country_code || 'NG',
+      countryCode: s.country_code || undefined,
     });
 
     const breadcrumbs = buildBreadcrumbJsonLd([

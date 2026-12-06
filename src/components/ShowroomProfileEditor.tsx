@@ -11,6 +11,7 @@ import { normalizeInternationalPhone, publicMediaUrl } from '@/lib/format';
 import { uploadMedia, validateImage, IMAGE_ACCEPT, MAX_IMAGE_BYTES } from '@/lib/seller';
 import { parseDbError } from '@/lib/db-errors';
 import { FileDropzone } from '@/components/FileDropzone';
+import { SellerLocationPinPicker } from '@/components/map/SellerLocationPinPicker';
 
 const SPECS = {
   avatar: { label: 'Profile photo', aspect: 1, round: true, out: 800 },
@@ -29,7 +30,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const { data, isLoading } = useQuery({ queryKey: ['owner-profile', sellerId], queryFn: async () => {
     const [store, seller] = await Promise.all([
-      (supabase as any).from('storefronts').select('display_name,bio,country_code,region_id,city_id,address_line,city:cities(region_id),avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path)').eq('seller_id', sellerId).single(),
+      (supabase as any).from('storefronts').select('display_name,bio,country_code,region_id,city_id,city,address_line,latitude,longitude,location_precision,city_ref:cities(region_id),avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path)').eq('seller_id', sellerId).single(),
       (supabase as any).from('sellers').select('whatsapp_e164,call_phone_e164,niche:niches(name)').eq('id', sellerId).single(),
     ]);
     if (store.error) throw store.error; if (seller.error) throw seller.error;
@@ -37,7 +38,7 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
   } });
   if (isLoading) return <p className="py-5 text-muted-foreground">Loading profile…</p>;
   if (!data) return <p role="alert">Your profile could not load.</p>;
-  const loc = location ?? { country: data.store.country_code, city: data.store.city_id ?? '', region: data.store.region_id ?? data.store.city?.region_id ?? '' };
+  const loc = location ?? { country: data.store.country_code, city: data.store.city_id ?? '', region: data.store.region_id ?? data.store.city_ref?.region_id ?? '' };
   const currentAvatarUrl = publicMediaUrl(data.store.avatar?.storage_path, 'thumb');
   const currentCoverUrl = publicMediaUrl(data.store.cover?.storage_path, 'card');
   const savePhoto = async (role: 'avatar' | 'cover', file: File) => {
@@ -118,6 +119,17 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
     <div><Label htmlFor="profile-call-phone">Call contact (optional)</Label><InternationalPhoneInput id="profile-call-phone" name="callPhone" value={callPhone ?? data.seller.call_phone_e164 ?? ""} onChange={setCallPhone} countryCode={loc.country} aria-invalid={!!fieldErr["callPhone"]} />{fieldErr["callPhone"] && <p className="text-sm text-destructive">{fieldErr["callPhone"]}</p>}<p className="mt-1 text-xs text-muted-foreground">Leave empty to use the WhatsApp number for calls.</p></div>
     <LocationSelector value={loc} onChange={setLocation} {...(fieldErr['location'] ? { error: fieldErr['location'] } : {})} />
     <div><Label htmlFor="profile-address">Address (optional)</Label><Input id="profile-address" name="address" defaultValue={data.store.address_line ?? ''} maxLength={200} /></div>
+    <SellerLocationPinPicker
+      countryCode={loc.country}
+      cityName={typeof data.store.city === 'string' ? data.store.city : null}
+      initialLat={data.store.latitude ?? null}
+      initialLng={data.store.longitude ?? null}
+      initialPrecision={data.store.location_precision ?? null}
+      onSaved={() => {
+        void qc.invalidateQueries({ queryKey: ['owner-profile', sellerId] });
+        void qc.invalidateQueries({ queryKey: ['showroom', slug] });
+      }}
+    />
     <p className="text-sm text-muted-foreground">Niche: {data.seller.niche?.name} · locked</p>
     <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</Button>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -111,6 +111,7 @@ export type LocationFeedV2Item = {
   is_starting_price: boolean | null;
   city: string | null;
   state: string | null;
+  country_code?: string | null;
   lat: number | null;
   lng: number | null;
   location_precision: "exact_entity" | "exact_storefront" | "approximate_city" | "unspecified";
@@ -132,6 +133,10 @@ export interface SearchProductsV2Input {
   city?: string;
   state?: string;
   countryCode?: string;
+  viewerCity?: string;
+  viewerState?: string;
+  viewerCountryCode?: string;
+  expandGlobal?: boolean;
   lat?: number;
   lng?: number;
   page?: number;
@@ -145,6 +150,10 @@ export interface SearchServicesV2Input {
   city?: string;
   state?: string;
   countryCode?: string;
+  viewerCity?: string;
+  viewerState?: string;
+  viewerCountryCode?: string;
+  expandGlobal?: boolean;
   lat?: number;
   lng?: number;
   page?: number;
@@ -156,6 +165,10 @@ export interface SearchProvidersV2Input {
   city?: string;
   state?: string;
   countryCode?: string;
+  viewerCity?: string;
+  viewerState?: string;
+  viewerCountryCode?: string;
+  expandGlobal?: boolean;
   lat?: number;
   lng?: number;
   page?: number;
@@ -167,6 +180,10 @@ export interface SearchShowroomsV2Input {
   city?: string;
   state?: string;
   countryCode?: string;
+  viewerCity?: string;
+  viewerState?: string;
+  viewerCountryCode?: string;
+  expandGlobal?: boolean;
   lat?: number;
   lng?: number;
   page?: number;
@@ -180,6 +197,7 @@ export interface SearchLocationFeedV2Input {
   minLng?: number;
   maxLng?: number;
   category?: string;
+  subcategory?: string;
   city?: string;
   state?: string;
   countryCode?: string;
@@ -203,6 +221,80 @@ export interface LogSearchEventInput {
   durationMs: number;
 }
 
+async function resolveUnifiedSearchLocation(
+  sb: any,
+  input: {
+    q?: string;
+    city?: string;
+    state?: string;
+    countryCode?: string;
+    viewerCity?: string;
+    viewerState?: string;
+    viewerCountryCode?: string;
+    expandGlobal?: boolean;
+    lat?: number;
+    lng?: number;
+  },
+) {
+  let queryText: string | null = input.q ? input.q.trim() || null : null;
+  let explicitCountry = input.countryCode || null;
+  let explicitState = input.state || null;
+  let explicitCity = input.city || null;
+  let hasExplicitOverride = Boolean(explicitCountry || explicitState || explicitCity);
+
+  // Use the single canonical DB search-location resolver when a search query is provided.
+  let resolvedViaDb = false;
+  if (input.q?.trim()) {
+    try {
+      const { isGeoFlagEnabled } = await import("./feature-flags.server");
+      const searchV3 = await isGeoFlagEnabled("ff_geo_location_search_v3");
+      if (searchV3) {
+        const { data: ctx } = await sb.rpc("resolve_search_location_context_v1", {
+          p_query: input.q.trim(),
+        });
+        if (ctx) {
+          resolvedViaDb = true;
+          if (ctx.has_explicit_location && ctx.location) {
+            hasExplicitOverride = true;
+            queryText = ctx.cleaned_query ? String(ctx.cleaned_query).trim() || null : null;
+            const loc = ctx.location;
+            explicitCountry = input.countryCode || loc.country_code || explicitCountry;
+            explicitState = input.state || (loc.entity_type === "region" ? loc.region_name : null) || explicitState;
+            explicitCity = input.city || loc.city_name || explicitCity;
+          }
+        }
+      }
+    } catch {
+      resolvedViaDb = false;
+    }
+  }
+
+  // Fallback to lightweight local normalizer ONLY if the canonical DB resolver was unavailable
+  if (!resolvedViaDb && input.q?.trim()) {
+    const normalized = normalizeMarketplaceSearchQuery(input.q);
+    const parsedLoc = normalized.parsedLocationHint;
+    queryText = normalized.cleanedQuery || normalized.raw || input.q.trim() || null;
+    if (parsedLoc?.countryCode || parsedLoc?.cityName) {
+      hasExplicitOverride = true;
+      explicitCountry = explicitCountry || parsedLoc.countryCode || null;
+      explicitCity = explicitCity || parsedLoc.cityName || null;
+    }
+  }
+
+  return {
+    queryText,
+    p_city: explicitCity,
+    p_state: explicitState,
+    p_country_code: explicitCountry,
+    p_viewer_city: hasExplicitOverride ? null : input.viewerCity || null,
+    p_viewer_state: hasExplicitOverride ? null : input.viewerState || null,
+    p_viewer_country_code: hasExplicitOverride ? null : input.viewerCountryCode || null,
+    p_expand_global: input.expandGlobal ?? true,
+    p_user_lat: hasExplicitOverride ? null : input.lat ?? null,
+    p_user_lng: hasExplicitOverride ? null : input.lng ?? null,
+  };
+}
+
 export const searchProductsV2Fn = createServerFn({ method: "GET" })
   .inputValidator((i?: SearchProductsV2Input) => i ?? {})
   .handler(async ({ data }) => {
@@ -212,24 +304,23 @@ export const searchProductsV2Fn = createServerFn({ method: "GET" })
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
 
-      const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
-      const parsedLoc = normalized?.parsedLocationHint;
-      const queryText = (normalized?.cleanedQuery || normalized?.raw || (data?.q ? data.q.trim() : null) || null);
-
-      const resolvedCountry = data?.countryCode || parsedLoc?.countryCode || null;
-      const resolvedCity = data?.city || parsedLoc?.cityName || null;
+      const locCtx = await resolveUnifiedSearchLocation(sb, data);
 
       const args = {
-        p_query: queryText,
+        p_query: locCtx.queryText,
         p_category: data?.category || null,
         p_subcategory: data?.subcategory || null,
         p_min_price: data?.minPrice ?? null,
         p_max_price: data?.maxPrice ?? null,
-        p_city: resolvedCity,
-        p_state: data?.state || null,
-        p_country_code: resolvedCountry,
-        p_user_lat: data?.lat ?? null,
-        p_user_lng: data?.lng ?? null,
+        p_city: locCtx.p_city,
+        p_state: locCtx.p_state,
+        p_country_code: locCtx.p_country_code,
+        p_user_lat: locCtx.p_user_lat,
+        p_user_lng: locCtx.p_user_lng,
+        p_viewer_city: locCtx.p_viewer_city,
+        p_viewer_state: locCtx.p_viewer_state,
+        p_viewer_country_code: locCtx.p_viewer_country_code,
+        p_expand_global: locCtx.p_expand_global,
         p_limit: limit,
         p_offset: offset,
       };
@@ -260,22 +351,21 @@ export const searchServicesV2Fn = createServerFn({ method: "GET" })
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
 
-      const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
-      const parsedLoc = normalized?.parsedLocationHint;
-      const queryText = (normalized?.cleanedQuery || normalized?.raw || (data?.q ? data.q.trim() : null) || null);
-
-      const resolvedCountry = data?.countryCode || parsedLoc?.countryCode || null;
-      const resolvedCity = data?.city || parsedLoc?.cityName || null;
+      const locCtx = await resolveUnifiedSearchLocation(sb, data);
 
       const args = {
-        p_query: queryText,
+        p_query: locCtx.queryText,
         p_category: data?.category || null,
         p_subcategory: data?.subcategory || null,
-        p_city: resolvedCity,
-        p_state: data?.state || null,
-        p_country_code: resolvedCountry,
-        p_user_lat: data?.lat ?? null,
-        p_user_lng: data?.lng ?? null,
+        p_city: locCtx.p_city,
+        p_state: locCtx.p_state,
+        p_country_code: locCtx.p_country_code,
+        p_user_lat: locCtx.p_user_lat,
+        p_user_lng: locCtx.p_user_lng,
+        p_viewer_city: locCtx.p_viewer_city,
+        p_viewer_state: locCtx.p_viewer_state,
+        p_viewer_country_code: locCtx.p_viewer_country_code,
+        p_expand_global: locCtx.p_expand_global,
         p_limit: limit,
         p_offset: offset,
       };
@@ -306,20 +396,19 @@ export const searchProvidersV2Fn = createServerFn({ method: "GET" })
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
 
-      const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
-      const parsedLoc = normalized?.parsedLocationHint;
-      const queryText = (normalized?.cleanedQuery || normalized?.raw || (data?.q ? data.q.trim() : null) || null);
-
-      const resolvedCountry = data?.countryCode || parsedLoc?.countryCode || null;
-      const resolvedCity = data?.city || parsedLoc?.cityName || null;
+      const locCtx = await resolveUnifiedSearchLocation(sb, data);
 
       const args = {
-        p_query: queryText,
-        p_city: resolvedCity,
-        p_state: data?.state || null,
-        p_country_code: resolvedCountry,
-        p_user_lat: data?.lat ?? null,
-        p_user_lng: data?.lng ?? null,
+        p_query: locCtx.queryText,
+        p_city: locCtx.p_city,
+        p_state: locCtx.p_state,
+        p_country_code: locCtx.p_country_code,
+        p_user_lat: locCtx.p_user_lat,
+        p_user_lng: locCtx.p_user_lng,
+        p_viewer_city: locCtx.p_viewer_city,
+        p_viewer_state: locCtx.p_viewer_state,
+        p_viewer_country_code: locCtx.p_viewer_country_code,
+        p_expand_global: locCtx.p_expand_global,
         p_limit: limit,
         p_offset: offset,
       };
@@ -350,20 +439,19 @@ export const searchShowroomsV2Fn = createServerFn({ method: "GET" })
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
 
-      const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
-      const parsedLoc = normalized?.parsedLocationHint;
-      const queryText = (normalized?.cleanedQuery || normalized?.raw || (data?.q ? data.q.trim() : null) || null);
-
-      const resolvedCountry = data?.countryCode || parsedLoc?.countryCode || null;
-      const resolvedCity = data?.city || parsedLoc?.cityName || null;
+      const locCtx = await resolveUnifiedSearchLocation(sb, data);
 
       const args = {
-        p_query: queryText,
-        p_city: resolvedCity,
-        p_state: data?.state || null,
-        p_country_code: resolvedCountry,
-        p_user_lat: data?.lat ?? null,
-        p_user_lng: data?.lng ?? null,
+        p_query: locCtx.queryText,
+        p_city: locCtx.p_city,
+        p_state: locCtx.p_state,
+        p_country_code: locCtx.p_country_code,
+        p_user_lat: locCtx.p_user_lat,
+        p_user_lng: locCtx.p_user_lng,
+        p_viewer_city: locCtx.p_viewer_city,
+        p_viewer_state: locCtx.p_viewer_state,
+        p_viewer_country_code: locCtx.p_viewer_country_code,
+        p_expand_global: locCtx.p_expand_global,
         p_limit: limit,
         p_offset: offset,
       };
@@ -390,7 +478,7 @@ export const searchLocationFeedV2Fn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     try {
       const sb = await db();
-      const limit = Math.max(1, Math.min(data?.limit ?? 24, 60));
+      const limit = Math.max(1, Math.min(data?.limit ?? 24, 100));
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
 

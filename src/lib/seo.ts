@@ -17,6 +17,8 @@ const DESCRIPTION_MAX = 160;
 
 export type SeoInput = {
   title: string;
+  /** When true, `title` is already formatted and budgeted (e.g. automatic product SEO title) and must not be clipped at TITLE_MAX. */
+  rawTitle?: boolean;
   description?: string | null;
   /** Path (e.g. `/p/my-slug`) used for canonical + og:url. Omit for non-indexable pages. */
   path?: string | undefined;
@@ -54,13 +56,18 @@ export function absoluteUrl(pathOrUrl: string): string {
   return `${SITE_ORIGIN}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`;
 }
 
-function fullTitle(title: string): string {
+function fullTitle(title: string, rawTitle = false): string {
+  if (rawTitle) {
+    const normalized = (title ?? '').replace(/\s+/g, ' ').trim();
+    if (!normalized) return SITE_NAME;
+    return normalized.toLowerCase().includes(SITE_NAME.toLowerCase()) ? normalized : `${normalized} | ${SITE_NAME}`;
+  }
   const base = cleanText(title, TITLE_MAX) || SITE_NAME;
   return base.toLowerCase().includes(SITE_NAME.toLowerCase()) ? base : `${base} | ${SITE_NAME}`;
 }
 
 export function buildSeoHead(input: SeoInput) {
-  const title = fullTitle(input.title);
+  const title = fullTitle(input.title, input.rawTitle);
   const description = cleanText(input.description) || `Discover products and services on ${SITE_NAME}.`;
   const image = input.image ? absoluteUrl(input.image) : DEFAULT_SHARE_IMAGE;
   const pageSuffix = input.page && input.page > 1 ? `?page=${Math.floor(input.page)}` : '';
