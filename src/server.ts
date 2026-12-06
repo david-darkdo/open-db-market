@@ -44,8 +44,7 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
-export default {
-  async fetch(request: Request, env: unknown, ctx: unknown) {
+async function fetchHandler(request: Request, env: unknown, ctx: unknown) {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
@@ -57,5 +56,26 @@ export default {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
     }
+}
+
+export default {
+  fetch: fetchHandler,
+  scheduled(_controller: { cron: string; scheduledTime: number }, env: unknown, ctx: { waitUntil(promise: Promise<unknown>): void }) {
+    const secret = process.env['CRON_SECRET'] || '';
+    if (!secret) { console.error('[push-dispatch] CRON_SECRET is not configured'); return; }
+    const request = new Request('https://zitromarket.com/api/cron/push-dispatch', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+    });
+    ctx.waitUntil(fetchHandler(request, env, ctx).then(async (response) => {
+      const body = await response.clone().text().catch(() => "");
+      console.log("[push-dispatch] scheduled dispatcher completed", {
+        cron: _controller.cron,
+        status: response.status,
+        response: body.slice(0, 1200),
+      });
+      if (!response.ok) console.error("[push-dispatch] scheduled dispatcher returned a non-success status", response.status);
+    }).catch((error) => {
+      console.error("[push-dispatch] scheduled dispatcher invocation failed", error);
+    }));
   },
 };

@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { useAuth } from '@/lib/auth';
 
 export type CsDirectory = 'service_provider' | 'product_merchant' | 'customer';
 export type CsChannel = 'whatsapp_chat' | 'whatsapp_call' | 'phone_call' | 'email' | 'other';
@@ -260,50 +259,6 @@ export function telUrl(phone: string | null | undefined): string | null {
   return n ? `tel:+${n}` : null;
 }
 
-/** Template key logged for the approved representative introduction. */
-export const CS_AGENT_INTRO_KEY = 'agent_intro';
-
-/** Collapse whitespace; returns null when nothing meaningful remains. */
-export function cleanCsName(raw: string | null | undefined): string | null {
-  if (typeof raw !== 'string') return null;
-  const v = raw.replace(/\s+/g, ' ').trim();
-  return v && v !== 'undefined' && v !== 'null' ? v : null;
-}
-
-/**
- * Approved WhatsApp introduction. customerName must be the person's profile display_name
- * (never store_name). Returns null when the representative identity is missing.
- */
-export function buildAgentIntroMessage(customerName: string | null | undefined, agentName: string | null | undefined): string | null {
-  const agent = cleanCsName(agentName);
-  if (!agent) return null;
-  const customer = cleanCsName(customerName);
-  return [
-    customer ? `Hello ${customer},` : 'Hello there,',
-    `My name is ${agent}, and I am your assigned Customer Service Representative at Zitro Market.`,
-    "I'll be assisting you with your enquiries and making sure you have a smooth experience with our platform.",
-    'Please feel free to reach out whenever you need assistance.',
-    'Thank you for choosing Zitro Market!',
-  ].join('\n\n');
-}
-
-/**
- * Outgoing WhatsApp text. The approved introduction is always first; a selected non-intro template
- * is appended with its leading "Hello <name>," greeting removed. Null when identity is missing.
- */
-export function buildCsWhatsAppMessage(
-  customerName: string | null | undefined,
-  agentName: string | null | undefined,
-  templateKey: string,
-): string | null {
-  const intro = buildAgentIntroMessage(customerName, agentName);
-  if (!intro || templateKey === CS_AGENT_INTRO_KEY) return intro;
-  const tpl = CS_TEMPLATES.find((t) => t.key === templateKey);
-  if (!tpl) return intro;
-  const body = tpl.body(cleanCsName(customerName) ?? 'there').replace(/^\s*Hello\b[^,]*,\s*/i, '').trim();
-  return body ? `${intro}\n\n${body}` : intro;
-}
-
 export interface CsTemplate { key: string; label: string; body: (name: string) => string }
 export const CS_TEMPLATES: CsTemplate[] = [
   { key: 'welcome', label: 'Welcome / Onboarding', body: (n) => `Hello ${n}, welcome to Zitro Market! I am your assigned Customer Service representative. I am here to assist you with completing your showroom setup so customers can easily find your business.` },
@@ -373,29 +328,6 @@ export function useMyCustomerServiceAccess(enabled = true) {
         region_names: (row?.region_names ?? []) as string[],
         city_names: (row?.city_names ?? []) as string[],
       };
-    },
-  });
-}
-
-/** Cache key partitioned by session user; the ID is never sent to the RPC or used as identity. */
-export const csIdentityQueryKey = (userId: string | null | undefined) =>
-  ['customer-service-identity', userId ?? null] as const;
-
-/** Session representative's customer-facing name, resolved server-side from auth.uid(). */
-export function useMyCustomerServiceIdentity(enabled = true) {
-  const { user, loading } = useAuth();
-  return useQuery({
-    queryKey: csIdentityQueryKey(user?.id),
-    enabled: enabled && !loading && !!user,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    retry: false,
-    queryFn: async () => {
-      const { data, error } = await csRpc('my_customer_service_identity');
-      if (error) throw error;
-      const row = (data as any[])?.[0];
-      return { is_agent: !!row?.is_agent, display_name: cleanCsName(row?.customer_service_display_name) };
     },
   });
 }

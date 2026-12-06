@@ -10,6 +10,9 @@ export function AuthProvider({ children, onChange }: { children: ReactNode; onCh
   useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       setState({ user: session?.user ?? null, loading: false });
+      if (event === "SIGNED_OUT" && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        void navigator.serviceWorker.ready.then((registration) => registration.pushManager.getSubscription()).then((subscription) => subscription?.unsubscribe()).catch(() => undefined);
+      }
       if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") onChange?.(event);
     });
     supabase.auth.getSession().then(({ data }) => setState({ user: data.session?.user ?? null, loading: false }));

@@ -9,6 +9,9 @@ export type SearchInput = {
   state?: string;
   city?: string;
   country_code?: string;
+  viewer_city?: string;
+  viewer_state?: string;
+  viewer_country_code?: string;
   user_lat?: number;
   user_lng?: number;
   min?: number;

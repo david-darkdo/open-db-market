@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { ListingMediaGallery, type MediaGalleryItem } from '@/components/ListingMediaGallery';
 import { ListingCommentsSection } from '@/components/ListingCommentsSection';
+import { ShareListingButton } from '@/components/ShareListingButton';
 
 const serviceQuery = (slug: string) =>
   queryOptions({
@@ -47,7 +48,7 @@ export const Route = createFileRoute('/service/$slug')({
       providerSlug: store?.slug,
       city: s.city || store?.city,
       state: s.state || store?.state,
-      countryCode: s.country_code || 'NG',
+      countryCode: s.country_code || undefined,
     });
 
     const breadcrumbs = buildBreadcrumbJsonLd([
@@ -57,9 +58,12 @@ export const Route = createFileRoute('/service/$slug')({
       { name: s.title, path: `/service/${params.slug}` },
     ]);
 
+    const shortDescription = (s.description || '').replace(/\\s+/g, ' ').trim().slice(0, 95);
+    const shareDescription = [priceLabel(s), store?.display_name ? `Seller: ${store.display_name}` : null, shortDescription].filter(Boolean).join(' · ');
+
     return buildSeoHead({
       title: s.title,
-      description: s.description,
+      description: shareDescription,
       path: `/service/${params.slug}`,
       image: publicMediaUrl(img?.storage_path, 'detail'),
       jsonLd: [serviceJsonLd, ...(breadcrumbs ? [breadcrumbs] : [])],
@@ -169,7 +173,7 @@ function ServiceDetailPage() {
 
         {/* Details Column — Reusing Product Detail Architecture & Spacing */}
         <div>
-          <h1 className="font-display text-2xl font-extrabold md:text-3xl">{s.title}</h1>
+          <div className="flex items-start justify-between gap-3"><h1 className="font-display text-2xl font-extrabold md:text-3xl">{s.title}</h1><ShareListingButton title={s.title} path={`/service/${slug}`} className="shrink-0" /></div>
           <p className="my-4 font-display text-2xl font-extrabold text-primary">
             {priceLabel(s)}
           </p>
@@ -242,7 +246,7 @@ function ServiceDetailPage() {
           {/* Contact Provider Action */}
           {waUrl && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">
-              <a target="_blank" rel="noopener noreferrer" href={waUrl} onClick={() => { trackWhatsAppInquiry({ entityType: 'service', entityId: s.id, sellerId: s.seller_id, sourceComponent: 'service_detail' }); }}>
+              <a target="_blank" rel="noopener noreferrer" href={waUrl} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'service', entityId: s.id, sellerId: s.seller_id, sourceComponent: 'service_detail', destinationNumber: s.seller?.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', `${url.searchParams.get('text') ?? ''}\nReference: ${ref}`); event.currentTarget.href = url.toString(); } }}>
                 <MessageCircle className="size-4 mr-2" /> Message on WhatsApp
               </a>
             </Button>

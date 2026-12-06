@@ -27,8 +27,11 @@ export function SellerAnalyticsDashboard({
   mode: 'product' | 'service' | string;
   storeSlug?: string | null;
 }) {
-  const [period, setPeriod] = useState<'current_month' | 'previous_month' | 'rolling_days'>('current_month');
-  const { data, isLoading, error } = useSellerAnalytics(sellerId, period, true);
+  const [period, setPeriod] = useState('last_30_days');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const range = period === 'custom' && customStart && customEnd ? { start: new Date(customStart + 'T00:00:00').toISOString(), end: new Date(customEnd + 'T23:59:59').toISOString() } : undefined;
+  const { data, isLoading, error } = useSellerAnalytics(sellerId, period, true, range);
 
   const m = data?.metrics;
   const prev = data?.previous_month_summary;
@@ -58,54 +61,30 @@ export function SellerAnalyticsDashboard({
             )}
             <span
               className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                period === 'current_month'
+                period === 'last_30_days' || period === 'lifetime' || period === 'custom'
                   ? 'bg-primary/10 text-primary'
                   : 'bg-secondary text-muted-foreground'
               }`}
             >
-              {period === 'current_month'
-                ? 'Month-to-date (In progress)'
-                : period === 'previous_month'
-                  ? 'Completed Full Calendar Month'
-                  : 'Rolling 30-Day Window'}
+              {period === 'lifetime' ? 'All recorded history' : period === 'custom' ? 'Selected dates' : data?.period_label ?? 'Rolling period'}
             </span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-muted/40 p-1">
-          <button
-            type="button"
-            onClick={() => setPeriod('current_month')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              period === 'current_month'
-                ? 'bg-card text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Current Month (MTD)
-          </button>
-          <button
-            type="button"
-            onClick={() => setPeriod('previous_month')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              period === 'previous_month'
-                ? 'bg-card text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Previous Month
-          </button>
-          <button
-            type="button"
-            onClick={() => setPeriod('rolling_days')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              period === 'rolling_days'
-                ? 'bg-card text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            Last 30 Days
-          </button>
+          {[
+            ['last_30_days','30 Days'],['last_60_days','60 Days'],['last_90_days','90 Days'],
+            ['last_120_days','120 Days'],['lifetime','Lifetime'],['custom','Custom'],
+          ].map(([value,label]) => (
+            <button key={value} type="button" onClick={() => setPeriod(value)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${period === value ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'}`}>
+              {label}
+            </button>
+          ))}
+          {period === 'custom' && <>
+            <input aria-label="Analytics start date" type="date" value={customStart} onChange={e=>setCustomStart(e.target.value)} className="h-8 rounded-md border bg-background px-2 text-xs" />
+            <input aria-label="Analytics end date" type="date" value={customEnd} onChange={e=>setCustomEnd(e.target.value)} className="h-8 rounded-md border bg-background px-2 text-xs" />
+          </>}
         </div>
       </div>
 
@@ -179,7 +158,7 @@ export function SellerAnalyticsDashboard({
           </div>
 
           {/* Transparent Period Comparison: Month-to-Date vs Full Previous Calendar Month */}
-          {prev && (
+          {prev && period === 'last_30_days' && (
             <div className="rounded-xl border bg-card p-4 shadow-2xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -187,9 +166,7 @@ export function SellerAnalyticsDashboard({
                     Monthly Comparison Context
                   </h3>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {period === 'current_month'
-                      ? `Comparing current month-to-date (${data.period_label}, in progress) against the full previous calendar month (${prev.period_label}).`
-                      : `Completed calendar month (${prev.period_label}) baseline summary.`}
+                    {`Previous calendar month (${prev.period_label}) baseline for comparison.`}
                   </p>
                 </div>
                 <span className="rounded-full border bg-secondary/60 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">

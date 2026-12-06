@@ -24,8 +24,9 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
   const countries = data?.countries ?? [];
   const [dialCode, setDialCode] = useState('');
   const initialized = useRef(false);
+  const previousCountry = useRef(countryCode);
   const options = useMemo(
-    () => countries.filter((country) => normalizeDialCode(country.phone_code ?? "")),
+    () => countries.filter((country) => normalizeDialCode(country.dialing_code ?? country.phone_code ?? "")),
     [countries],
   );
 
@@ -35,14 +36,14 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
     if (!options.length || initialized.current) return;
 
     const selected = normalizeDialCode(
-      countries.find((country) => country.code === countryCode)?.phone_code ?? '',
+      countries.find((country) => country.code === countryCode)?.dialing_code ?? countries.find((country) => country.code === countryCode)?.phone_code ?? '',
     );
     const existing = [...options]
-      .sort((a, b) => digits(b.phone_code ?? "").length - digits(a.phone_code ?? "").length)
-      .map((country) => normalizeDialCode(country.phone_code ?? ""))
+      .sort((a, b) => digits(b.dialing_code ?? b.phone_code ?? "").length - digits(a.dialing_code ?? a.phone_code ?? "").length)
+      .map((country) => normalizeDialCode(country.dialing_code ?? country.phone_code ?? ""))
       .find((code) => value.startsWith(code)) ?? '';
 
-    const initial = selected || existing || normalizeDialCode(options[0].phone_code ?? "");
+    const initial = selected || existing || normalizeDialCode(options[0].dialing_code ?? options[0].phone_code ?? "");
     setDialCode(initial);
     initialized.current = true;
 
@@ -51,6 +52,24 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
       if (nationalNumber) onChange(selected + nationalNumber);
     }
   }, [countries, options, countryCode, value, onChange]);
+
+  // When the profile country changes, follow its canonical dialing prefix while
+  // preserving the national digits already entered. Do not rewrite the number
+  // merely because the country shares a calling code with another territory.
+  useEffect(() => {
+    if (!initialized.current || previousCountry.current === countryCode) return;
+    previousCountry.current = countryCode;
+    const selectedCountry = countries.find((country) => country.code === countryCode);
+    const nextCode = normalizeDialCode(selectedCountry?.dialing_code ?? selectedCountry?.phone_code ?? '');
+    if (!nextCode) return;
+    const oldCode = dialCode && value.startsWith(dialCode) ? dialCode : [...options]
+      .sort((a, b) => digits(b.dialing_code ?? b.phone_code ?? '').length - digits(a.dialing_code ?? a.phone_code ?? '').length)
+      .map((country) => normalizeDialCode(country.dialing_code ?? country.phone_code ?? ''))
+      .find((code) => code && value.startsWith(code)) ?? '';
+    const national = oldCode ? value.slice(oldCode.length) : value.replace(/^\+/, '');
+    setDialCode(nextCode);
+    if (national && value !== nextCode + national) onChange(nextCode + digits(national));
+  }, [countryCode, countries, options, dialCode, value, onChange]);
 
   const nationalNumber = dialCode && value.startsWith(dialCode)
     ? value.slice(dialCode.length)
@@ -76,7 +95,7 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
       >
         {!dialCode && <option value="">Select code</option>}
         {options.map((country) => {
-          const code = normalizeDialCode(country.phone_code ?? "");
+          const code = normalizeDialCode(country.dialing_code ?? country.phone_code ?? "");
           return (
             <option key={country.code} value={code}>
               {country.name} ({code})

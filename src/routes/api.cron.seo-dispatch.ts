@@ -77,6 +77,19 @@ async function handleCron(request: Request): Promise<Response> {
       sb = publicDb();
     }
 
+    // Refresh pre-aggregated location SEO landing eligibility stats on scheduled cron runs
+    let locationStatsRefresh: unknown = null;
+    try {
+      if (typeof sb?.rpc === 'function') {
+        const refreshRes = await sb.rpc('refresh_geo_seo_landing_stats');
+        if (!refreshRes?.error) {
+          locationStatsRefresh = refreshRes?.data ?? null;
+        }
+      }
+    } catch {
+      // Never block existing outbox dispatch on optional location stats refresh
+    }
+
     const report = await processDiscoveryOutboxQueue(sb, { batchSize: 200, runSource: 'scheduled_cron' });
 
     return new Response(
@@ -87,6 +100,7 @@ async function handleCron(request: Request): Promise<Response> {
         accepted: report.accepted,
         httpStatus: report.httpStatus,
         durationMs: report.durationMs,
+        ...(locationStatsRefresh ? { locationStatsRefresh } : {}),
         ...(report.error ? { error: report.error } : {}),
         timestamp: new Date().toISOString(),
       }),

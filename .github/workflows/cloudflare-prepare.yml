@@ -10,6 +10,7 @@ on:
       - "vite.cloudflare.config.ts"
       - "wrangler.jsonc"
       - "src/**"
+      - "public/**"
       - ".github/workflows/cloudflare-prepare.yml"
   workflow_dispatch:
 
@@ -32,8 +33,23 @@ jobs:
       - name: Regenerate dependency lockfile
         run: bun install
 
+      - name: Lint changed product-upload components
+        run: bunx eslint src/components/ListingWizard.tsx src/components/ProductSeller.tsx src/components/PushNotificationManager.tsx src/components/GeoCampaignTargetSelector.tsx src/components/LocationSelector.tsx src/components/InternationalPhoneInput.tsx src/components/map/MarketplaceMap.tsx src/routes/admin.push.tsx src/routes/search.tsx src/routes/api.cron.push-dispatch.ts src/lib/push.functions.ts src/lib/search.functions.ts src/lib/map-provider.ts src/lib/web-push.server.ts src/lib/auth.tsx src/lib/notifications.ts src/test/web-push.test.ts
+
+      - name: Validate GeoNames importer bundle
+        run: bun build scripts/import-geonames.ts --target=bun --external postgres --outdir /tmp/geo-import-check
+
+      - name: Run regression tests
+        run: bun run test
+
       - name: Build Cloudflare Worker
         run: bun run build:cloudflare
+        env:
+          VITE_SUPABASE_URL: https://rfpctudoprcavdgovqyf.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_kJARhMuDSNL1m7--Bui0Vg_jGSYPfud
+
+      - name: Production deployment is managed by Cloudflare Workers Builds
+        run: echo "Cloudflare Workers Builds deploys cloudflare-migration to zitro-market after this CI build succeeds."
 
       - name: Commit regenerated lockfile
         run: |

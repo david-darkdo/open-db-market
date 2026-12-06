@@ -35,7 +35,9 @@ export const Route = createFileRoute('/sitemaps/$name')({
               ? inventory.productEntries
               : spec.kind === 'showrooms'
                 ? inventory.showroomEntries
-                : inventory.serviceEntries;
+                : spec.kind === 'services'
+                  ? inventory.serviceEntries
+                  : (inventory.locationEntries ?? []);
 
           const maxShard = Math.ceil(familyEntries.length / SITEMAP_SHARD_SIZE);
           if (maxShard === 0 || spec.shard > maxShard) {

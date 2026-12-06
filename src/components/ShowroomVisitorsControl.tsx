@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -25,26 +24,33 @@ import { getSellerAnalyticsFn, type SellerAnalyticsPayload } from '@/lib/analyti
 
 export function useSellerAnalytics(
   sellerId: string | undefined,
-  period: 'current_month' | 'previous_month' | 'rolling_days' = 'current_month',
-  enabled = true
+  period: string = 'current_month',
+  enabled = true,
+  range?: { start?: string; end?: string }
 ) {
   return useQuery({
-    queryKey: ['seller-analytics', sellerId, period],
-    enabled: Boolean(sellerId) && enabled,
+    queryKey: ['seller-analytics', sellerId, period, range?.start, range?.end],
+    enabled: Boolean(sellerId) && enabled && (period !== 'custom' || Boolean(range?.start && range?.end)),
     queryFn: () =>
       getSellerAnalyticsFn({
         data: {
           sellerId: sellerId!,
           period,
           days: 30,
+          ...(range?.start ? { start: range.start } : {}),
+          ...(range?.end ? { end: range.end } : {}),
         },
       }),
     staleTime: 30_000,
+    // Keep cumulative performance current as new marketplace events arrive.
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
 }
 
 /**
- * Owner-only Showroom Visitors Control & Monthly Analytics Sheet.
+ * Owner-only Showroom Visitors Control and monthly performance sheet.
  * Replaces the retired public follower counter.
  * Strictly hidden from public visitors and competing sellers.
  */
@@ -55,20 +61,14 @@ export function ShowroomVisitorsControl({
   sellerId: string;
   isOwner: boolean;
 }) {
-  const [period, setPeriod] = useState<'current_month' | 'previous_month'>('current_month');
-  const currentMonthQuery = useSellerAnalytics(sellerId, 'current_month', isOwner);
-  const previousMonthQuery = useSellerAnalytics(
-    sellerId,
-    'previous_month',
-    isOwner && period === 'previous_month'
-  );
+  // The visitor button and showroom metrics use the complete seller event history.
+  const lifetimeQuery = useSellerAnalytics(sellerId, 'lifetime', isOwner);
 
   if (!isOwner) return null;
 
-  const activeData: SellerAnalyticsPayload | undefined =
-    period === 'current_month' ? currentMonthQuery.data : previousMonthQuery.data;
+  const activeData: SellerAnalyticsPayload | undefined = lifetimeQuery.data;
 
-  const currentMonthVisits = currentMonthQuery.data?.metrics.showroom_views ?? 0;
+  const lifetimeVisits = lifetimeQuery.data?.metrics.showroom_views ?? 0;
   const showroomVisits = activeData?.metrics.showroom_views ?? 0;
   const uniqueSessions = activeData?.metrics.showroom_unique_sessions ?? 0;
   const showroomInquiries = activeData?.metrics.showroom_whatsapp_inquiries ?? 0;
@@ -77,7 +77,6 @@ export function ShowroomVisitorsControl({
     (activeData?.metrics.product_views ?? 0) + (activeData?.metrics.service_views ?? 0);
   const totalInquiries =
     (activeData?.metrics.total_whatsapp_inquiries ?? 0) + (activeData?.metrics.cart_inquiries ?? 0);
-  const prevSummary = currentMonthQuery.data?.previous_month_summary;
 
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -91,7 +90,7 @@ export function ShowroomVisitorsControl({
           >
             <span>Visitors</span>
             <Users className="size-4" />
-            <span className="font-display font-extrabold">{currentMonthVisits}</span>
+            <span className="font-display font-extrabold">{lifetimeVisits}</span>
           </Button>
         </SheetTrigger>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
@@ -101,37 +100,11 @@ export function ShowroomVisitorsControl({
               <span>Showroom Visitors &amp; Performance</span>
             </SheetTitle>
             <SheetDescription className="text-xs">
-              Private monthly showroom traffic and buyer engagement summary. Resets automatically at the start of each calendar month while preserving previous-month history.
+              Your showroom traffic and buyer engagement across all recorded activity.
             </SheetDescription>
           </SheetHeader>
 
           <div className="mt-5 space-y-5">
-            {/* Calendar Month Switcher */}
-            <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/40 p-1">
-              <button
-                type="button"
-                onClick={() => setPeriod('current_month')}
-                className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  period === 'current_month'
-                    ? 'bg-card text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                Current Month (MTD)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPeriod('previous_month')}
-                className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  period === 'previous_month'
-                    ? 'bg-card text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                Previous Full Month
-              </button>
-            </div>
-
             {/* Active Period Label + Partial vs Full Month Clarity */}
             <div className="rounded-xl border bg-card p-3 text-xs space-y-1.5">
               <div className="flex items-center justify-between">
@@ -140,19 +113,17 @@ export function ShowroomVisitorsControl({
                   <span>Reporting Period</span>
                 </span>
                 <span className="font-bold text-foreground">
-                  {activeData?.period_label ?? (period === 'current_month' ? 'Current Month' : 'Previous Month')}
+                  All recorded activity
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                 <span>Window: {activeData?.period_start ?? '—'} to {activeData?.period_end ?? '—'}</span>
                 <span
                   className={`rounded-full px-2 py-0.5 font-semibold ${
-                    period === 'current_month'
-                      ? 'bg-primary/10 text-primary'
-                      : 'bg-secondary text-muted-foreground'
+                    'bg-primary/10 text-primary'
                   }`}
                 >
-                  {period === 'current_month' ? 'Month-to-date (In progress)' : 'Completed full month'}
+                  All time
                 </span>
               </div>
             </div>
@@ -186,23 +157,10 @@ export function ShowroomVisitorsControl({
               </div>
             </div>
 
-            {/* Previous Full Month Baseline Comparison when viewing Current Month */}
-            {period === 'current_month' && prevSummary && (
-              <div className="rounded-xl border bg-muted/25 p-3 text-xs">
-                <div className="flex items-center justify-between font-semibold text-foreground">
-                  <span>Full Previous Month ({prevSummary.period_label})</span>
-                  <span>{prevSummary.showroom_views} visits · {prevSummary.showroom_unique_sessions} sessions</span>
-                </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Current month metrics are month-to-date ({activeData?.period_start} – {activeData?.period_end}) and accumulate daily through the end of the month.
-                </p>
-              </div>
-            )}
-
             {/* Secondary Business Engagement Summary */}
             <div className="rounded-xl border bg-card p-4 space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Monthly Catalog &amp; Inquiry Activity
+                Catalog &amp; Inquiry Activity
               </h3>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-muted/40 p-2.5">
@@ -270,7 +228,7 @@ export function ShowroomVisitorsControl({
                       d.inquiries === 0
                   ) && (
                     <p className="py-4 text-center text-muted-foreground">
-                      No recorded visitor events yet for this period.
+                      No recorded visitor events yet.
                     </p>
                   )}
                 </div>
@@ -293,7 +251,7 @@ export function ShowroomVisitorsControl({
             <div className="flex items-start gap-2 rounded-lg border bg-muted/30 p-3 text-[11px] text-muted-foreground">
               <Lock className="mt-0.5 size-3.5 shrink-0 text-primary" />
               <span>
-                Only you can see this visitor count and performance breakdown. Your own visits while signed in are automatically excluded, and individual buyer identities are never exposed.
+                Only you can see this visitor count and performance breakdown. Your own visits while signed in are automatically excluded, and buyer identities are available only in the restricted inquiry activity view when recorded.
               </span>
             </div>
 
@@ -306,9 +264,6 @@ export function ShowroomVisitorsControl({
           </div>
         </SheetContent>
       </Sheet>
-      <span className="text-xs text-muted-foreground">
-        Current month visitors (private to you)
-      </span>
     </div>
   );
 }

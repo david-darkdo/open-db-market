@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { BadgeCheck, Briefcase, MapPin } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
 import { priceLabel, publicMediaUrl, whatsappLink } from "@/lib/format";
+import { SITE_ORIGIN } from "@/lib/seo";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { trackCardClick, trackWhatsAppInquiry } from "@/lib/telemetry";
 
@@ -84,55 +85,101 @@ export const ServiceCard = memo(function ServiceCard({
           {
             title: s.title,
             quantity: 1,
-            url: typeof window === "undefined" ? `/service/${s.slug}` : `${window.location.origin}/service/${s.slug}`,
+            url: `${SITE_ORIGIN}/service/${s.slug}`,
             price: priceLabel(s),
           },
         ]
       )
     : null;
 
-  const body = (
-    <>
-      <div className="relative aspect-square overflow-hidden bg-muted">
-        {mediaUrl ? (
-          isVideo ? (
-            <video
-              ref={videoRef}
-              src={mediaUrl}
-              muted
-              loop
-              playsInline
-              preload="metadata"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <img
-              src={mediaUrl}
-              alt={s.title}
-              loading="lazy"
-              decoding="async"
-              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-            />
-          )
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-1 text-xs text-muted-foreground">
-            <Briefcase className="size-5 opacity-40" />
-            <span>No preview yet</span>
-          </div>
-        )}
-      </div>
+  const handleSelect = () => {
+    if (onSelect) {
+      onSelect();
+      return;
+    }
+    if (s.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.id)) {
+      trackCardClick({
+        entityType: "service",
+        entityId: s.id,
+        sellerId: s.seller_id,
+        sourceComponent: sourceSurface ?? "service_card",
+      });
+    }
+  };
 
-      <div className="space-y-1 px-3 pt-3">
-        <h3
-          className="line-clamp-2 text-sm font-semibold leading-snug text-foreground"
-          style={{ fontFamily: "var(--font-sans)" }}
-        >
-          {s.title}
-        </h3>
+  const seller = s.seller_name ? (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-[8px] font-bold text-primary">
+        {avatar ? (
+          <img src={avatar} alt="" loading="lazy" className="h-full w-full object-cover" />
+        ) : (
+          s.seller_name.slice(0, 2).toUpperCase()
+        )}
+      </span>
+      <span className="truncate">{s.seller_name}</span>
+      {s.seller_verified && (
+        <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-primary" aria-label="Verified provider" />
+      )}
+    </span>
+  ) : null;
+
+  return (
+    <article className="group overflow-hidden rounded-lg border bg-card shadow-card transition hover:-translate-y-0.5">
+      <Link
+        to="/service/$slug"
+        params={{ slug: s.slug }}
+        onClick={handleSelect}
+        className="block focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <div className="relative aspect-square overflow-hidden bg-muted">
+          {mediaUrl ? (
+            isVideo ? (
+              <video
+                ref={videoRef}
+                src={mediaUrl}
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <img
+                src={mediaUrl}
+                alt={s.title}
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+            )
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-1 text-xs text-muted-foreground">
+              <Briefcase className="size-5 opacity-40" />
+              <span>No preview yet</span>
+            </div>
+          )}
+        </div>
+
+        <div className="px-3 pt-3">
+          <h3
+            className="line-clamp-2 text-sm font-semibold leading-snug text-foreground"
+            style={{ fontFamily: "var(--font-sans)" }}
+          >
+            {s.title}
+          </h3>
+        </div>
+      </Link>
+
+      <div className="space-y-1 px-3 pt-1">
         <div className="flex items-center justify-between gap-2">
-          <p className="min-w-0 truncate font-display text-base font-bold text-primary">
+          <Link
+            to="/service/$slug"
+            params={{ slug: s.slug }}
+            onClick={handleSelect}
+            className="min-w-0 truncate font-display text-base font-bold text-primary focus-visible:outline-2 focus-visible:outline-ring"
+          >
             {priceLabel(s)}
-          </p>
+          </Link>
           {waUrl && (
             <a
               href={waUrl}
@@ -159,54 +206,18 @@ export const ServiceCard = memo(function ServiceCard({
           )}
         </div>
         {(s.city || s.state) && (
-          <p className="flex items-center gap-0.5 text-[11px] text-muted-foreground">
+          <Link
+            to="/service/$slug"
+            params={{ slug: s.slug }}
+            onClick={handleSelect}
+            className="flex items-center gap-0.5 text-[11px] text-muted-foreground"
+          >
             <MapPin className="h-3 w-3 shrink-0" />
             <span className="truncate">{[s.city, s.state].filter(Boolean).join(", ")}</span>
-          </p>
+          </Link>
         )}
       </div>
-    </>
-  );
 
-  const seller = s.seller_name ? (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full bg-secondary text-[8px] font-bold text-primary">
-        {avatar ? (
-          <img src={avatar} alt="" loading="lazy" className="h-full w-full object-cover" />
-        ) : (
-          s.seller_name.slice(0, 2).toUpperCase()
-        )}
-      </span>
-      <span className="truncate">{s.seller_name}</span>
-      {s.seller_verified && (
-        <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-primary" aria-label="Verified provider" />
-      )}
-    </span>
-  ) : null;
-
-  return (
-    <article className="group overflow-hidden rounded-lg border bg-card shadow-card transition hover:-translate-y-0.5">
-      <Link
-        to="/service/$slug"
-        params={{ slug: s.slug }}
-        onClick={() => {
-          if (onSelect) {
-            onSelect();
-            return;
-          }
-          if (s.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.id)) {
-            trackCardClick({
-              entityType: "service",
-              entityId: s.id,
-              sellerId: s.seller_id,
-              sourceComponent: sourceSurface ?? "service_card",
-            });
-          }
-        }}
-        className="block focus-visible:outline-2 focus-visible:outline-ring"
-      >
-        {body}
-      </Link>
       <div className="px-3 pb-3 pt-1.5 text-[11px] text-muted-foreground">
         {seller && s.seller_slug ? (
           <Link to="/s/$slug" params={{ slug: s.seller_slug }} className="block hover:text-foreground">

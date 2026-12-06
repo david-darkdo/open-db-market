@@ -100,6 +100,14 @@ describe('cart row mapping, brand assets, and PWA manifest', () => {
     expect(manifest.short_name).toBe('Zitro Market');
     expect(manifest.display).toBe('standalone');
     expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+    expect(manifest.icons.some((icon: { src: string }) => icon.src === '/icon-192.png')).toBe(true);
+    expect(manifest.icons.some((icon: { src: string }) => icon.src === '/icon-512.png')).toBe(true);
+    expect(manifest.icons.some((icon: { src: string }) => icon.src.includes('notification-icon'))).toBe(false);
+
+    const serviceWorker = readFileSync('public/sw.js', 'utf8');
+    expect(serviceWorker).not.toContain("icon: '/icon-192.png'");
+    expect(serviceWorker).not.toContain('badge:');
+    expect(serviceWorker).toContain("color: '#f97316'");
 
     const rootSrc = readFileSync('src/routes/__root.tsx', 'utf8');
     expect(rootSrc).not.toContain('<footer');

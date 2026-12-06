@@ -4,9 +4,12 @@ import { createFileRoute, Link, useNavigate, stripSearchParams } from '@tanstack
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   Briefcase,
+  Globe,
   Layers,
   Loader2,
+  Locate,
   MapPin,
+  Navigation,
   Search,
   ShoppingBag,
   SlidersHorizontal,
@@ -19,6 +22,7 @@ import { ServiceCard } from '@/components/ServiceCard';
 import { ProviderCard } from '@/components/ProviderCard';
 import { ShowroomCard } from '@/components/ShowroomCard';
 import { MarketplaceMap, type MapBounds } from '@/components/map/MarketplaceMap';
+import { useDiscoveryLocation } from '@/lib/discovery-location';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -58,14 +62,6 @@ import {
 } from '@/lib/search.functions';
 import { pageHead } from '@/lib/seo';
 import { trackSearchResultClick } from '@/lib/telemetry';
-
-const NG_STATES = [
-  'Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno',
-  'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu', 'FCT (Abuja)', 'Gombe',
-  'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara',
-  'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo', 'Plateau',
-  'Rivers', 'Sokoto', 'Taraba', 'Yobe', 'Zamfara'
-];
 
 export type DiscoveryTab = 'products' | 'services' | 'providers' | 'showrooms' | 'location';
 
@@ -211,6 +207,16 @@ function SearchPage() {
   const loaderData = Route.useLoaderData();
   const navigate = useNavigate();
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const { location: discLoc, flags: geoFlags } = useDiscoveryLocation();
+
+  const useViewerGeo =
+    (geoFlags.ff_geo_location_search_v3 || geoFlags.ff_geo_local_first_feed) &&
+    discLoc.entity_type !== 'worldwide';
+  const viewerCountry = useViewerGeo ? discLoc.country_code || undefined : undefined;
+  const viewerState = useViewerGeo ? discLoc.region_name || undefined : undefined;
+  const viewerCity = useViewerGeo ? discLoc.metro_city_name || discLoc.city_name || undefined : undefined;
+  const viewerLat = useViewerGeo && discLoc.latitude !== null ? discLoc.latitude : undefined;
+  const viewerLng = useViewerGeo && discLoc.longitude !== null ? discLoc.longitude : undefined;
 
   // STATE DETERMINATION:
   // State 1: Default Search Experience (No submitted keyword and no explicit tab)
@@ -227,6 +233,8 @@ function SearchPage() {
 
   // Viewport bounds for map-led location discovery
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
+  const [viewerLocation, setViewerLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [nearbyRadiusKm, setNearbyRadiusKm] = useState<number | null>(null);
   const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -243,16 +251,36 @@ function SearchPage() {
   // STATE 1: DEFAULT MIXED DISCOVERY FEED QUERIES (when no keyword submitted)
   // ============================================================================
   const defaultProductsInfinite = useInfiniteQuery({
-    queryKey: ['default-search-products-infinite', search.category, search.sub, search.country, search.state, search.city],
+    queryKey: [
+      'default-search-products-infinite',
+      search.category,
+      search.sub,
+      search.country,
+      search.state,
+      search.city,
+      search.min_price ?? null,
+      search.max_price ?? null,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     enabled: !hasSubmittedQuery,
     initialPageParam: 1,
     initialData: () =>
-      !hasSubmittedQuery && loaderData?.firstProducts?.rows
+      !hasSubmittedQuery && !useViewerGeo && search.min_price == null && search.max_price == null && loaderData?.firstProducts?.rows
         ? {
             pages: [loaderData.firstProducts],
             pageParams: [1],
           }
         : undefined,
+    placeholderData: (prev) =>
+      prev ??
+      (!hasSubmittedQuery && loaderData?.firstProducts?.rows
+        ? {
+            pages: [loaderData.firstProducts],
+            pageParams: [1],
+          }
+        : undefined),
     queryFn: ({ pageParam }) =>
       searchListingsFn({
         data: {
@@ -262,10 +290,17 @@ function SearchPage() {
           country_code: search.country || undefined,
           state: search.state,
           city: search.city,
+          min: search.min_price,
+          max: search.max_price,
+          viewer_country_code: viewerCountry,
+          viewer_state: viewerState,
+          viewer_city: viewerCity,
+          user_lat: viewerLocation?.latitude ?? viewerLat,
+          user_lng: viewerLocation?.longitude ?? viewerLng,
           kind: 'product',
           page: Number(pageParam) || 1,
           limit: SEARCH_PAGE_SIZE,
-          seed: `default-prod-${search.category || 'all'}-${search.sub || 'all'}`,
+          seed: `default-prod-${search.category || 'all'}-${search.sub || 'all'}-${search.country || viewerCountry || 'all'}`,
         },
       }),
     getNextPageParam: (lastPage, allPages) => {
@@ -280,16 +315,34 @@ function SearchPage() {
   });
 
   const defaultServicesInfinite = useInfiniteQuery({
-    queryKey: ['default-search-services-infinite', search.category, search.sub, search.country, search.state, search.city],
+    queryKey: [
+      'default-search-services-infinite',
+      search.category,
+      search.sub,
+      search.country,
+      search.state,
+      search.city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     enabled: !hasSubmittedQuery,
     initialPageParam: 1,
     initialData: () =>
-      !hasSubmittedQuery && loaderData?.firstServices?.items
+      !hasSubmittedQuery && !useViewerGeo && loaderData?.firstServices?.items
         ? {
             pages: [loaderData.firstServices],
             pageParams: [1],
           }
         : undefined,
+    placeholderData: (prev) =>
+      prev ??
+      (!hasSubmittedQuery && loaderData?.firstServices?.items
+        ? {
+            pages: [loaderData.firstServices],
+            pageParams: [1],
+          }
+        : undefined),
     queryFn: ({ pageParam }) =>
       getServicesMarketplaceFn({
         data: {
@@ -299,9 +352,14 @@ function SearchPage() {
           country_code: search.country || undefined,
           state: search.state,
           city: search.city,
+          viewer_country_code: viewerCountry,
+          viewer_state: viewerState,
+          viewer_city: viewerCity,
+          user_lat: viewerLocation?.latitude ?? viewerLat,
+          user_lng: viewerLocation?.longitude ?? viewerLng,
           page: Number(pageParam) || 1,
           limit: SEARCH_PAGE_SIZE,
-          seed: `default-svc-${search.category || 'all'}-${search.sub || 'all'}`,
+          seed: `default-svc-${search.category || 'all'}-${search.sub || 'all'}-${search.country || viewerCountry || 'all'}`,
         },
       }),
     getNextPageParam: (lastPage, allPages) => {
@@ -321,7 +379,20 @@ function SearchPage() {
 
   // 1. PRODUCTS (V2)
   const productsQuery = useInfiniteQuery({
-    queryKey: ['v2-products', search.q, search.category, search.sub, search.country, search.state, search.city, search.min_price, search.max_price],
+    queryKey: [
+      'v2-products',
+      search.q,
+      search.category,
+      search.sub,
+      search.country,
+      search.state,
+      search.city,
+      search.min_price,
+      search.max_price,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     enabled: showStructuredTabs && currentTab === 'products',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
@@ -333,6 +404,12 @@ function SearchPage() {
           countryCode: search.country || undefined,
           state: search.state,
           city: search.city,
+          viewerCountryCode: viewerCountry,
+          viewerState,
+          viewerCity,
+          lat: viewerLocation?.latitude ?? viewerLat,
+          lng: viewerLocation?.longitude ?? viewerLng,
+          expandGlobal: true,
           minPrice: search.min_price,
           maxPrice: search.max_price,
           page: Number(pageParam) || 1,
@@ -345,7 +422,18 @@ function SearchPage() {
 
   // 2. SERVICES (V2)
   const servicesQuery = useInfiniteQuery({
-    queryKey: ['v2-services', search.q, search.category, search.sub, search.country, search.state, search.city],
+    queryKey: [
+      'v2-services',
+      search.q,
+      search.category,
+      search.sub,
+      search.country,
+      search.state,
+      search.city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     enabled: showStructuredTabs && currentTab === 'services',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
@@ -357,6 +445,12 @@ function SearchPage() {
           countryCode: search.country || undefined,
           state: search.state,
           city: search.city,
+          viewerCountryCode: viewerCountry,
+          viewerState,
+          viewerCity,
+          lat: viewerLocation?.latitude ?? viewerLat,
+          lng: viewerLocation?.longitude ?? viewerLng,
+          expandGlobal: true,
           page: Number(pageParam) || 1,
           limit: SEARCH_PAGE_SIZE,
         },
@@ -367,7 +461,16 @@ function SearchPage() {
 
   // 3. SERVICE PROVIDERS (V2)
   const providersQuery = useInfiniteQuery({
-    queryKey: ['v2-providers', search.q, search.country, search.state, search.city],
+    queryKey: [
+      'v2-providers',
+      search.q,
+      search.country,
+      search.state,
+      search.city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     enabled: showStructuredTabs && currentTab === 'providers',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
@@ -377,6 +480,12 @@ function SearchPage() {
           countryCode: search.country || undefined,
           state: search.state,
           city: search.city,
+          viewerCountryCode: viewerCountry,
+          viewerState,
+          viewerCity,
+          lat: viewerLocation?.latitude ?? viewerLat,
+          lng: viewerLocation?.longitude ?? viewerLng,
+          expandGlobal: true,
           page: Number(pageParam) || 1,
           limit: SEARCH_PAGE_SIZE,
         },
@@ -387,7 +496,16 @@ function SearchPage() {
 
   // 4. PRODUCT SHOWROOMS (V2)
   const showroomsQuery = useInfiniteQuery({
-    queryKey: ['v2-showrooms', search.q, search.country, search.state, search.city],
+    queryKey: [
+      'v2-showrooms',
+      search.q,
+      search.country,
+      search.state,
+      search.city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     enabled: showStructuredTabs && currentTab === 'showrooms',
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
@@ -397,6 +515,12 @@ function SearchPage() {
           countryCode: search.country || undefined,
           state: search.state,
           city: search.city,
+          viewerCountryCode: viewerCountry,
+          viewerState,
+          viewerCity,
+          lat: viewerLocation?.latitude ?? viewerLat,
+          lng: viewerLocation?.longitude ?? viewerLng,
+          expandGlobal: true,
           page: Number(pageParam) || 1,
           limit: SEARCH_PAGE_SIZE,
         },
@@ -406,11 +530,19 @@ function SearchPage() {
   });
 
   // 5. LOCATION VIEWPORT FEED (V2)
+  const effectiveMapLat = viewerLocation?.latitude ?? viewerLat;
+  const effectiveMapLng = viewerLocation?.longitude ?? viewerLng;
   const locationFeedQuery = useInfiniteQuery({
     queryKey: [
       'v2-location-feed',
       search.q,
       search.category,
+      search.city,
+      search.state,
+      search.country,
+      effectiveMapLat ?? null,
+      effectiveMapLng ?? null,
+      nearbyRadiusKm,
       mapBounds?.minLat,
       mapBounds?.maxLat,
       mapBounds?.minLng,
@@ -423,12 +555,18 @@ function SearchPage() {
         data: {
           q: search.q,
           category: search.category,
+          city: search.city || undefined,
+          state: search.state || undefined,
+          countryCode: search.country || undefined,
+          viewerLat: effectiveMapLat,
+          viewerLng: effectiveMapLng,
+          radiusKm: nearbyRadiusKm ?? undefined,
           minLat: mapBounds?.minLat,
           maxLat: mapBounds?.maxLat,
           minLng: mapBounds?.minLng,
           maxLng: mapBounds?.maxLng,
           page: Number(pageParam) || 1,
-          limit: SEARCH_PAGE_SIZE,
+          limit: geoFlags.ff_geo_map_v2 ? 80 : SEARCH_PAGE_SIZE,
         },
       }),
     getNextPageParam: (lastPage, allPages) => (lastPage?.hasMore ? allPages.length + 1 : undefined),
@@ -798,7 +936,7 @@ function SearchPage() {
       )}
 
       {/* Active Filter Chips */}
-      {(search.category || search.sub || search.state || search.city) && (
+      {(search.category || search.sub || search.country || search.state || search.city || search.min_price != null || search.max_price != null) && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
           <span className="font-semibold text-muted-foreground">Active Filters:</span>
 
@@ -1166,16 +1304,26 @@ function SearchPage() {
                     <MapPin className="size-4 text-primary" />
                     <span>Geographic Discovery Area</span>
                   </h2>
-                  <span className="text-xs text-muted-foreground">
-                    {locationItems.length} result{locationItems.length === 1 ? '' : 's'} in visible map
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      {locationItems.length} result{locationItems.length === 1 ? '' : 's'} in visible map
+                    </span>
+                    <select aria-label="Nearby distance filter" className="h-8 rounded-md border bg-background px-2 text-xs" value={nearbyRadiusKm ?? ''} disabled={!effectiveMapLat || !effectiveMapLng} onChange={(e) => setNearbyRadiusKm(e.target.value ? Number(e.target.value) : null)}>
+                      <option value="">Any visible distance</option>
+                      {[1,5,10,25,50,100].map((km) => <option key={km} value={km}>Within {km} km</option>)}
+                    </select>
+                  </div>
                 </div>
+                {(!effectiveMapLat || !effectiveMapLng) && <p className="mt-1 text-[11px] text-muted-foreground">Use My Location on the map to enable distance-based nearby filters.</p>}
 
                 <MarketplaceMap
                   items={locationItems}
                   selectedId={selectedMapId}
                   onSelectItem={(item) => setSelectedMapId(item.id)}
                   onViewportChange={setMapBounds}
+                  onUserLocation={setViewerLocation}
+                  radiusKm={nearbyRadiusKm}
+                  onRadiusChange={setNearbyRadiusKm}
                   className="h-[380px] sm:h-[460px] w-full shadow-sm"
                 />
               </div>
@@ -1219,11 +1367,16 @@ function SearchPage() {
                           />
                           <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
                             <MapPin className="size-2.5 text-primary" />
-                            <span>{item.data.city || 'Nigeria'}</span>
+                            <span>{item.data.city || 'Location unavailable'}</span>
                             {item.data.location_precision === 'approximate_city' ? (
                               <span className="text-amber-600 font-medium">(approx. city)</span>
-                            ) : (
+                            ) : item.data.location_precision === 'exact_entity' || item.data.location_precision === 'exact_storefront' ? (
                               <span className="text-emerald-600 font-medium">(exact)</span>
+                            ) : (
+                              <span className="text-muted-foreground">(unverified)</span>
+                            )}
+                            {typeof item.data.distance_km === 'number' && (
+                              <span className="font-semibold text-primary">· {item.data.distance_km.toFixed(1)} km</span>
                             )}
                           </div>
                         </div>
@@ -1251,11 +1404,16 @@ function SearchPage() {
                           />
                           <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
                             <MapPin className="size-2.5 text-primary" />
-                            <span>{item.data.city || 'Nigeria'}</span>
+                            <span>{item.data.city || 'Location unavailable'}</span>
                             {item.data.location_precision === 'approximate_city' ? (
                               <span className="text-amber-600 font-medium">(approx. city)</span>
-                            ) : (
+                            ) : item.data.location_precision === 'exact_entity' || item.data.location_precision === 'exact_storefront' ? (
                               <span className="text-emerald-600 font-medium">(exact)</span>
+                            ) : (
+                              <span className="text-muted-foreground">(unverified)</span>
+                            )}
+                            {typeof item.data.distance_km === 'number' && (
+                              <span className="font-semibold text-primary">· {item.data.distance_km.toFixed(1)} km</span>
                             )}
                           </div>
                         </div>
@@ -1309,11 +1467,48 @@ function FilterPanel({
   onApply: (filters: Partial<SearchFilters>) => void;
   onReset: () => void;
 }) {
+  const {
+    location: discLoc,
+    source: discSource,
+    edgeLocation,
+    gpsPending,
+    gpsError,
+    setManualLocation,
+    setWorldwide,
+    resetToDetected,
+    requestOptInGps,
+  } = useDiscoveryLocation();
+
+  const productNicheIds = useMemo(
+    () => new Set(niches.filter((n) => n.mode === 'product').map((n) => n.id)),
+    [niches]
+  );
+  const serviceNicheIds = useMemo(
+    () => new Set(niches.filter((n) => n.mode === 'service').map((n) => n.id)),
+    [niches]
+  );
+
+  const initialScope: 'all' | 'products' | 'services' =
+    search.tab === 'services' || search.tab === 'providers'
+      ? 'services'
+      : search.tab === 'products' || search.tab === 'showrooms'
+        ? 'products'
+        : 'all';
+
+  const [draftScope, setDraftScope] = useState<'all' | 'products' | 'services'>(initialScope);
   const [draftCat, setDraftCat] = useState(search.category);
   const [draftSub, setDraftSub] = useState(search.sub);
-  const [draftCountry, setDraftCountry] = useState(search.country || 'NG');
+  const [draftCountry, setDraftCountry] = useState(search.country || '');
   const [draftState, setDraftState] = useState(search.state);
   const [draftCity, setDraftCity] = useState(search.city);
+  const [draftLocationMode, setDraftLocationMode] = useState<'detected' | 'gps' | 'worldwide' | 'manual'>(() => {
+    if (search.country || search.state || search.city) return 'manual';
+    if (discLoc.entity_type === 'worldwide') return 'worldwide';
+    if (discSource === 'gps') return 'gps';
+    if (discSource === 'manual') return 'manual';
+    return 'detected';
+  });
+  const [selectedCityMeta, setSelectedCityMeta] = useState<any | null>(null);
   const [citySuggestions, setCitySuggestions] = useState<any[]>([]);
   const [draftMinPrice, setDraftMinPrice] = useState<string>(search.min_price != null ? String(search.min_price) : '');
   const [draftMaxPrice, setDraftMaxPrice] = useState<string>(search.max_price != null ? String(search.max_price) : '');
@@ -1326,16 +1521,19 @@ function FilterPanel({
 
   const { data: regionsData } = useQuery({
     queryKey: ['filter-regions', draftCountry],
+    enabled: Boolean(draftCountry),
     queryFn: () => listRegionsFn({ data: { countryCode: draftCountry } }),
     staleTime: 10 * 60_000,
   });
 
   const handleCitySearch = async (val: string) => {
     setDraftCity(val);
+    setSelectedCityMeta(null);
+    if (val.trim()) setDraftLocationMode('manual');
     if (val.trim().length >= 2) {
       try {
         const res = await searchLocationsFn({
-          data: { query: val.trim(), countryCode: draftCountry || undefined, limit: 6 },
+          data: { query: val.trim(), countryCode: draftCountry || undefined, limit: 8 },
         });
         setCitySuggestions(res.items || []);
       } catch {
@@ -1346,14 +1544,14 @@ function FilterPanel({
     }
   };
 
-  const productNicheIds = new Set(niches.filter((n) => n.mode === 'product').map((n) => n.id));
-  const serviceNicheIds = new Set(niches.filter((n) => n.mode === 'service').map((n) => n.id));
-
-  const eligibleCategories = categories.filter((c) => {
-    if (currentTab === 'products' || currentTab === 'showrooms') return productNicheIds.has(c.niche_id);
-    if (currentTab === 'services' || currentTab === 'providers') return serviceNicheIds.has(c.niche_id);
-    return true;
-  });
+  const productCategories = useMemo(
+    () => categories.filter((c) => productNicheIds.has(c.niche_id)),
+    [categories, productNicheIds]
+  );
+  const serviceCategories = useMemo(
+    () => categories.filter((c) => serviceNicheIds.has(c.niche_id)),
+    [categories, serviceNicheIds]
+  );
 
   const activeCategoryObj = draftCat ? categories.find((c) => c.slug === draftCat) : null;
   const eligibleSubcategories = activeCategoryObj
@@ -1363,32 +1561,193 @@ function FilterPanel({
   const handleCategoryChange = (newCat: string) => {
     setDraftCat(newCat);
     setDraftSub('');
+    const catObj = categories.find((c) => c.slug === newCat);
+    if (catObj && serviceNicheIds.has(catObj.niche_id)) {
+      setDraftScope('services');
+    } else if (catObj && productNicheIds.has(catObj.niche_id) && draftScope === 'services') {
+      setDraftScope('products');
+    }
+  };
+
+  const handleUseDetected = () => {
+    resetToDetected();
+    setDraftLocationMode('detected');
+    setDraftCountry('');
+    setDraftState('');
+    setDraftCity('');
+    setSelectedCityMeta(null);
+    setCitySuggestions([]);
+  };
+
+  const handleUseGps = async () => {
+    const ok = await requestOptInGps();
+    if (ok) {
+      setDraftLocationMode('gps');
+      setDraftCountry('');
+      setDraftState('');
+      setDraftCity('');
+      setSelectedCityMeta(null);
+      setCitySuggestions([]);
+    }
+  };
+
+  const handleUseWorldwide = () => {
+    setWorldwide();
+    setDraftLocationMode('worldwide');
+    setDraftCountry('');
+    setDraftState('');
+    setDraftCity('');
+    setSelectedCityMeta(null);
+    setCitySuggestions([]);
+  };
+
+  const handleSubmitFilters = () => {
+    if (draftLocationMode === 'worldwide') {
+      setWorldwide();
+    } else if (draftLocationMode === 'detected') {
+      resetToDetected();
+    } else if (draftCountry || draftState || draftCity) {
+      const countryObj = countriesData?.countries?.find((c: any) => c.code === draftCountry);
+      const regionObj = regionsData?.regions?.find((r: any) => r.name === draftState);
+      const entityType = draftCity ? 'city' : draftState ? 'region' : 'country';
+      const displayLabel = [draftCity, draftState, countryObj?.name || draftCountry].filter(Boolean).join(', ');
+      setManualLocation({
+        entity_type: entityType,
+        entity_id: selectedCityMeta?.id ?? regionObj?.id ?? null,
+        country_code: draftCountry || selectedCityMeta?.country_code || null,
+        country_name: countryObj?.name ?? selectedCityMeta?.country_name ?? null,
+        country_slug: null,
+        region_id: selectedCityMeta?.region_id ?? regionObj?.id ?? null,
+        region_name: draftState || selectedCityMeta?.region_name || null,
+        region_slug: null,
+        city_id: selectedCityMeta?.location_type === 'city' ? selectedCityMeta.id : null,
+        city_name: draftCity || null,
+        city_slug: null,
+        metro_city_id: null,
+        metro_city_name: null,
+        metro_city_slug: null,
+        locality_id: null,
+        locality_name: null,
+        locality_slug: null,
+        display_label: displayLabel || 'Worldwide',
+        latitude: selectedCityMeta?.latitude != null ? Number(selectedCityMeta.latitude) : regionObj?.latitude != null ? Number(regionObj.latitude) : null,
+        longitude: selectedCityMeta?.longitude != null ? Number(selectedCityMeta.longitude) : regionObj?.longitude != null ? Number(regionObj.longitude) : null,
+        precision: draftCity ? 'approximate_city' : draftState ? 'approximate_region' : 'approximate_country',
+        aliases: [],
+      });
+    }
+
+    const nextTab: DiscoveryTab | undefined =
+      draftScope === 'services'
+        ? 'services'
+        : draftScope === 'products'
+          ? 'products'
+          : currentTab === 'location'
+            ? 'location'
+            : undefined;
+
+    onApply({
+      tab: nextTab,
+      category: draftCat,
+      sub: draftSub,
+      country: draftLocationMode === 'worldwide' || draftLocationMode === 'detected' || draftLocationMode === 'gps' ? '' : draftCountry,
+      state: draftLocationMode === 'worldwide' || draftLocationMode === 'detected' || draftLocationMode === 'gps' ? '' : draftState,
+      city: draftLocationMode === 'worldwide' || draftLocationMode === 'detected' || draftLocationMode === 'gps' ? '' : draftCity,
+      min_price: draftScope !== 'services' && draftMinPrice ? Number(draftMinPrice) : undefined,
+      max_price: draftScope !== 'services' && draftMaxPrice ? Number(draftMaxPrice) : undefined,
+    });
   };
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Category Dropdown */}
+      {/* Search Scope (All / Products / Services) */}
       <div className="space-y-1.5">
-        <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Category</Label>
+        <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Search Scope</Label>
+        <div className="grid grid-cols-3 gap-1 rounded-lg border bg-muted/40 p-1" role="group" aria-label="Search scope">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'products', label: 'Products' },
+              { id: 'services', label: 'Services' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                setDraftScope(opt.id);
+                if (draftCat) {
+                  const catObj = categories.find((c) => c.slug === draftCat);
+                  if (opt.id === 'products' && catObj && serviceNicheIds.has(catObj.niche_id)) {
+                    setDraftCat('');
+                    setDraftSub('');
+                  } else if (opt.id === 'services' && catObj && productNicheIds.has(catObj.niche_id)) {
+                    setDraftCat('');
+                    setDraftSub('');
+                  }
+                }
+              }}
+              className={`rounded-md px-2 py-1.5 text-[11px] font-semibold transition ${
+                draftScope === opt.id
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Category Dropdown (Products & Services) */}
+      <div className="space-y-1.5">
+        <Label htmlFor="search-filter-category" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          {draftScope === 'services' ? 'Service Category' : draftScope === 'products' ? 'Product Category' : 'Category (Products & Services)'}
+        </Label>
         <select
+          id="search-filter-category"
           value={draftCat}
           onChange={(e) => handleCategoryChange(e.target.value)}
           className="w-full rounded-lg border bg-background px-3 py-2 text-xs outline-none focus:border-primary"
         >
           <option value="">All Categories</option>
-          {eligibleCategories.map((c) => (
-            <option key={c.id} value={c.slug}>
-              {c.name}
-            </option>
-          ))}
+          {draftScope === 'all' ? (
+            <>
+              {productCategories.length > 0 && (
+                <optgroup label="Product Categories">
+                  {productCategories.map((c) => (
+                    <option key={c.id} value={c.slug}>
+                      {c.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {serviceCategories.length > 0 && (
+                <optgroup label="Service Categories">
+                  {serviceCategories.map((c) => (
+                    <option key={c.id} value={c.slug}>
+                      {c.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </>
+          ) : (
+            (draftScope === 'services' ? serviceCategories : productCategories).map((c) => (
+              <option key={c.id} value={c.slug}>
+                {c.name}
+              </option>
+            ))
+          )}
         </select>
       </div>
 
       {/* Subcategory Dropdown (if category selected) */}
       {eligibleSubcategories.length > 0 && (
         <div className="space-y-1.5">
-          <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Subcategory</Label>
+          <Label htmlFor="search-filter-subcategory" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Subcategory</Label>
           <select
+            id="search-filter-subcategory"
             value={draftSub}
             onChange={(e) => setDraftSub(e.target.value)}
             className="w-full rounded-lg border bg-background px-3 py-2 text-xs outline-none focus:border-primary"
@@ -1403,21 +1762,23 @@ function FilterPanel({
         </div>
       )}
 
-      {/* Price Range (for Products) */}
-      {currentTab === 'products' && (
+      {/* Price Range (for All & Products) */}
+      {draftScope !== 'services' && (
         <div className="space-y-1.5">
-          <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Price Range (₦)</Label>
+          <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Price Range</Label>
           <div className="grid grid-cols-2 gap-2">
             <Input
               type="number"
-              placeholder="Min ₦"
+              placeholder="Min price"
+              aria-label="Minimum price"
               value={draftMinPrice}
               onChange={(e) => setDraftMinPrice(e.target.value)}
               className="h-8 text-xs"
             />
             <Input
               type="number"
-              placeholder="Max ₦"
+              placeholder="Max price"
+              aria-label="Maximum price"
               value={draftMaxPrice}
               onChange={(e) => setDraftMaxPrice(e.target.value)}
               className="h-8 text-xs"
@@ -1426,64 +1787,123 @@ function FilterPanel({
         </div>
       )}
 
-      {/* Location Filters */}
-      <div className="space-y-2 border-t pt-3">
-        <div className="flex items-center justify-between">
-          <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Location</Label>
-          <span className="text-[10px] text-muted-foreground">Country · State · City / LGA</span>
+      {/* Unified Discovery & Filter Location Section */}
+      <div className="space-y-2.5 border-t pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Location (Near Me)</Label>
+          <span className="truncate text-[10px] font-medium text-primary">
+            {draftLocationMode === 'worldwide'
+              ? 'Worldwide'
+              : draftLocationMode === 'gps'
+                ? discLoc.display_label || 'GPS Near Me'
+                : draftLocationMode === 'detected'
+                  ? edgeLocation?.display_label || discLoc.display_label || 'Auto-detected'
+                  : [draftCity, draftState, draftCountry].filter(Boolean).join(', ') || discLoc.display_label}
+          </span>
         </div>
+
+        {/* Quick Mode Controls: Detected / GPS Near Me / Worldwide */}
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Discovery location mode">
+          <button
+            type="button"
+            onClick={handleUseDetected}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
+              draftLocationMode === 'detected'
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'bg-background text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Navigation className="size-3 shrink-0" />
+            <span className="truncate">Detected</span>
+          </button>
+          <button
+            type="button"
+            disabled={gpsPending}
+            onClick={() => void handleUseGps()}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
+              draftLocationMode === 'gps'
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'bg-background text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Locate className={`size-3 shrink-0 ${gpsPending ? 'animate-spin' : ''}`} />
+            <span className="truncate">{gpsPending ? 'Locating…' : 'Near Me'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleUseWorldwide}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
+              draftLocationMode === 'worldwide'
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'bg-background text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <Globe className="size-3 shrink-0" />
+            <span className="truncate">Worldwide</span>
+          </button>
+        </div>
+
+        {gpsError && (
+          <p role="alert" className="text-[11px] text-destructive">
+            {gpsError}
+          </p>
+        )}
+
         <div className="space-y-2">
-          {/* Country Selector */}
+          {/* Country Selector (Global, Canonical) */}
           <select
+            aria-label="Filter by country"
             value={draftCountry}
             onChange={(e) => {
-              setDraftCountry(e.target.value);
+              const val = e.target.value;
+              setDraftCountry(val);
               setDraftState('');
               setDraftCity('');
+              setSelectedCityMeta(null);
               setCitySuggestions([]);
+              setDraftLocationMode(val ? 'manual' : 'worldwide');
             }}
             className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary"
           >
-            {countriesData?.countries && countriesData.countries.length > 0 ? (
-              countriesData.countries.map((c: any) => (
-                <option key={c.code} value={c.code}>
-                  {c.name} {c.code === 'NG' ? '🇳🇬' : ''}
-                </option>
-              ))
-            ) : (
-              <option value="NG">Nigeria 🇳🇬</option>
-            )}
+            <option value="">All Countries (Worldwide)</option>
+            {countriesData?.countries?.map((c: any) => (
+              <option key={c.code} value={c.code}>
+                {c.name} ({c.code}){c.dialing_code ? ` · ${c.dialing_code}` : ''}
+              </option>
+            ))}
           </select>
 
           <div className="grid grid-cols-2 gap-2">
             {/* Region / State Selector */}
             <div>
               <select
+                aria-label="Filter by state or region"
                 value={draftState}
-                onChange={(e) => setDraftState(e.target.value)}
-                className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                disabled={!draftCountry}
+                onChange={(e) => {
+                  setDraftState(e.target.value);
+                  setDraftCity('');
+                  setSelectedCityMeta(null);
+                  if (e.target.value) setDraftLocationMode('manual');
+                }}
+                className="w-full rounded-lg border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60"
               >
-                <option value="">All States / Regions</option>
-                {regionsData?.regions && regionsData.regions.length > 0
-                  ? regionsData.regions.map((st: any) => (
-                      <option key={st.id || st.code} value={st.name}>
-                        {st.name}
-                      </option>
-                    ))
-                  : NG_STATES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
+                <option value="">{draftCountry ? 'All States / Regions' : 'Select country first'}</option>
+                {regionsData?.regions?.map((st: any) => (
+                  <option key={st.id} value={st.name}>
+                    {st.name}
+                  </option>
+                ))}
               </select>
             </div>
 
-            {/* City / LGA with live suggestions */}
+            {/* City / LGA with canonical live suggestions */}
             <div className="relative">
               <Input
                 value={draftCity}
                 onChange={(e) => void handleCitySearch(e.target.value)}
-                placeholder="City or LGA (e.g. Ikeja, Bwari)"
+                placeholder="City (e.g. Abuja, London)"
+                aria-label="Filter by city"
                 className="h-8 text-xs"
               />
               {citySuggestions.length > 0 && (
@@ -1494,9 +1914,21 @@ function FilterPanel({
                       type="button"
                       className="w-full text-left px-2 py-1.5 rounded hover:bg-muted text-[11px] flex items-center justify-between"
                       onClick={() => {
-                        setDraftCity(item.name);
-                        if (item.region_name) setDraftState(item.region_name);
-                        if (item.country_code) setDraftCountry(item.country_code);
+                        setDraftLocationMode('manual');
+                        setSelectedCityMeta(item);
+                        if (item.location_type === 'country') {
+                          setDraftCountry(item.country_code || '');
+                          setDraftState('');
+                          setDraftCity('');
+                        } else if (item.location_type === 'region') {
+                          if (item.country_code) setDraftCountry(item.country_code);
+                          setDraftState(item.region_name || item.name);
+                          setDraftCity('');
+                        } else {
+                          setDraftCity(item.name);
+                          if (item.region_name) setDraftState(item.region_name);
+                          if (item.country_code) setDraftCountry(item.country_code);
+                        }
                         setCitySuggestions([]);
                       }}
                     >
@@ -1520,14 +1952,18 @@ function FilterPanel({
           variant="ghost"
           size="sm"
           onClick={() => {
+            setDraftScope('all');
             setDraftCat('');
             setDraftSub('');
-            setDraftCountry('NG');
+            setDraftCountry('');
             setDraftState('');
             setDraftCity('');
+            setSelectedCityMeta(null);
             setCitySuggestions([]);
             setDraftMinPrice('');
             setDraftMaxPrice('');
+            resetToDetected();
+            setDraftLocationMode('detected');
             onReset();
           }}
           className="text-xs"
@@ -1537,17 +1973,7 @@ function FilterPanel({
         <Button
           type="button"
           size="sm"
-          onClick={() =>
-            onApply({
-              category: draftCat,
-              sub: draftSub,
-              country: draftCountry,
-              state: draftState,
-              city: draftCity,
-              min_price: draftMinPrice ? Number(draftMinPrice) : undefined,
-              max_price: draftMaxPrice ? Number(draftMaxPrice) : undefined,
-            })
-          }
+          onClick={handleSubmitFilters}
           className="px-5 font-bold text-xs"
         >
           Apply Filters

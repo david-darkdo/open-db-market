@@ -2,14 +2,20 @@
  * Zitro Market — Map Provider Configuration & Abstraction
  *
  * Configurable vector and hybrid satellite map provider abstraction.
- * - Standard Map: OpenFreeMap Liberty (rich full-color vector cartography: roads, cities, states, water).
- * - Satellite Hybrid: Esri World Imagery (high-resolution aerial photography showing real houses & buildings
- *   with reference boundaries and city/state labels).
- * - Zero API keys, zero monthly subscription fees, and 100% compliant with commercial use.
+ * - Active standard map: OpenFreeMap Liberty (roads, cities, boundaries and place labels).
+ * - Optional satellite hybrid: Esri World Imagery with a reference-label overlay.
  *
- * Official providers:
- * - OpenFreeMap: https://openfreemap.org/ (BSD/ODbL)
- * - Esri World Imagery: https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9
+ * Licensing / operations:
+ * - OpenFreeMap public tiles currently permit commercial use and require attribution.
+ *   The public service is provided as-is without an SLA; retain a provider fallback plan.
+ * - OpenFreeMap styles are MIT-licensed; underlying map data is OpenStreetMap/ODbL.
+ * - Esri services have separate ArcGIS Online terms and attribution requirements; do not
+ *   assume unlimited or unrestricted commercial use for the optional satellite layer.
+ *
+ * Official references:
+ * - OpenFreeMap: https://openfreemap.org/ and https://openfreemap.org/tos/
+ * - OpenStreetMap attribution: https://www.openstreetmap.org/copyright
+ * - Esri World Imagery attribution: https://support.esri.com/en-us/knowledge-base/what-is-the-correct-way-to-cite-an-arcgis-online-basema-000012040
  */
 
 export interface MapProviderConfig {
@@ -96,3 +102,44 @@ export const OPENFREEMAP_POSITRON: MapProviderConfig = {
 
 // Active default provider: OpenFreeMap Liberty full-color standard map
 export const ACTIVE_MAP_PROVIDER: MapProviderConfig = OPENFREEMAP_LIBERTY;
+
+/** Neutral worldwide viewport fallback when no discovery location is resolved. */
+export const WORLDWIDE_MAP_VIEW: { center: [number, number]; zoom: number } = {
+  center: [10, 15],
+  zoom: 2,
+};
+
+/**
+ * Resolve dynamic map initial center ([lng, lat]) and zoom from canonical discovery location.
+ * Falls back to neutral worldwide view when no location or coordinates exist.
+ */
+export function resolveDynamicMapView(loc: {
+  entity_type?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+} | null | undefined): { center: [number, number]; zoom: number } {
+  if (
+    !loc ||
+    loc.entity_type === 'worldwide' ||
+    typeof loc.latitude !== 'number' ||
+    typeof loc.longitude !== 'number' ||
+    !Number.isFinite(loc.latitude) ||
+    !Number.isFinite(loc.longitude)
+  ) {
+    return WORLDWIDE_MAP_VIEW;
+  }
+
+  const zoom =
+    loc.entity_type === 'locality'
+      ? 13
+      : loc.entity_type === 'city'
+        ? 11
+        : loc.entity_type === 'region'
+          ? 7
+          : 5;
+
+  return {
+    center: [loc.longitude, loc.latitude],
+    zoom,
+  };
+}

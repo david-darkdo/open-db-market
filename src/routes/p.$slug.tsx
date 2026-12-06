@@ -8,12 +8,15 @@ import { getListingFn } from '@/lib/public.functions';
 import { toggleSavedFn } from '@/lib/cart.functions';
 import { useCartMembership } from '@/lib/cart';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
+import { formatProductSeo } from '@/lib/product-seo';
+import { formatCanonicalPlaceLabel } from '@/lib/geo-contract';
 import { buildProductJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
 import { businessTenureLabel, priceLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductLike } from '@/components/ProductLike';
+import { ShareListingButton } from '@/components/ShareListingButton';
 import { ListingCommentsSection } from '@/components/ListingCommentsSection';
 import { useMySeller } from '@/lib/seller';
 import { useAuth } from '@/lib/auth';
@@ -38,18 +41,20 @@ export const Route = createFileRoute('/p/$slug')({
       .map((s: any) => `${s.label}: ${s.value}`)
       .join(', ');
     const fallbackDesc = `${l.title}${sub ? ` in ${sub.name}` : cat ? ` in ${cat.name}` : ''}${loaderData.store?.display_name ? ` supplied by ${loaderData.store.display_name}` : ''}${loc ? ` (${loc})` : ''}.${specsSummary ? ` Specifications: ${specsSummary}.` : ''} Enquire directly on Zitro Market.`;
-    const effectiveDesc =
+    const fullDescription =
       l.description && l.description.trim().length >= 50
         ? l.description
         : l.description
           ? `${l.description.trim()} — ${fallbackDesc}`
           : fallbackDesc;
+    const shortDescription = (l.description || fallbackDesc).replace(/\\s+/g, ' ').trim().slice(0, 95);
+    const shareDescription = [priceLabel(l), loaderData.store?.display_name ? `Seller: ${loaderData.store.display_name}` : null, shortDescription].filter(Boolean).join(' · ');
 
     const productJsonLd = buildProductJsonLd({
       id: l.id,
       slug: params.slug,
       title: l.title,
-      description: effectiveDesc,
+      description: fullDescription,
       images: loaderData.media.map((m: any) => m.path),
       amount: l.amount,
       currencyCode: l.currency_code,
@@ -67,9 +72,40 @@ export const Route = createFileRoute('/p/$slug')({
       { name: l.title, path: `/p/${params.slug}` },
     ]);
 
+    if (loaderData.geoSeoEnabled) {
+      const geoSeo = formatProductSeo({
+        title: l.title,
+        description: l.description,
+        amount: l.amount,
+        currencyCode: l.currency_code,
+        priceUnit: l.price_unit,
+        isStartingPrice: l.is_starting_price,
+        city: loaderData.geo?.cityName ?? l.city,
+        metroCity: loaderData.geo?.metroCityName ?? null,
+        region: loaderData.geo?.regionName ?? l.state,
+        countryName: loaderData.geo?.countryName ?? null,
+        countryCode: loaderData.geo?.countryCode ?? (l as any).location_country ?? null,
+        locality: loaderData.geo?.localityName ?? null,
+        categoryName: cat?.name ?? null,
+        subcategoryName: sub?.name ?? null,
+        sellerName: loaderData.store?.display_name ?? null,
+        specs: loaderData.specs,
+      });
+
+      return buildSeoHead({
+        title: geoSeo.title,
+        rawTitle: true,
+        description: geoSeo.description,
+        path: `/p/${params.slug}`,
+        image: publicMediaUrl(primary?.path, 'detail'),
+        type: 'product',
+        jsonLd: [productJsonLd, ...(breadcrumbs ? [breadcrumbs] : [])],
+      });
+    }
+
     return buildSeoHead({
       title: l.title,
-      description: effectiveDesc,
+      description: shareDescription,
       path: `/p/${params.slug}`,
       image: publicMediaUrl(primary?.path, 'detail'),
       type: 'product',
@@ -93,7 +129,14 @@ function Product() {
   const primary = data.media.find(m => m.role === 'primary');
   const isOwner = seller?.id === l.seller_id;
   const tenureLabel = businessTenureLabel((data.store as { created_at?: string | null } | null)?.created_at);
-  const locationText = [l.city, l.state].filter(Boolean).join(', ');
+  const locationText =
+    formatCanonicalPlaceLabel({
+      locality: data.geo?.localityName,
+      city: data.geo?.cityName ?? l.city,
+      metro: data.geo?.metroCityName,
+      region: data.geo?.regionName ?? l.state,
+      country: data.geo?.countryName,
+    }) || [l.city, l.state].filter(Boolean).join(', ');
 
   // Forward legacy Phase 4 ?comment= deep links directly into Dedicated Conversation Page
   useEffect(() => {
@@ -181,6 +224,16 @@ function Product() {
           <h1 className="font-display text-2xl font-extrabold md:text-3xl">{l.title}</h1>
           <p className="my-4 font-display text-2xl font-extrabold text-primary">{priceLabel(l)}</p>
           {locationText && <p className="flex items-center gap-1 text-sm text-muted-foreground"><MapPin className="size-4" />{locationText}</p>}
+          {data.contextualLanding && (
+            <p className="mt-1.5 text-xs">
+              <a
+                href={data.contextualLanding.path}
+                className="font-semibold text-primary hover:underline"
+              >
+                {data.contextualLanding.label} &rarr;
+              </a>
+            </p>
+          )}
           {l.description && <p className="my-6 whitespace-pre-wrap text-sm leading-relaxed">{l.description}</p>}
           {(!l.description || l.description.trim().length < 60) && (
             <p className="my-4 text-xs leading-relaxed text-muted-foreground">
@@ -227,11 +280,11 @@ function Product() {
               ))}
             </dl>
           )}
-          <ProductLike listingId={l.id} isOwner={isOwner} />
+          <div className="my-4 flex flex-wrap items-center gap-2"><ProductLike listingId={l.id} isOwner={isOwner} /><ShareListingButton title={l.title} path={`/p/${slug}`} /></div>
           <ProductActions listingId={l.id} slug={slug} />
           {data.seller && data.store && (
             <Button asChild variant="whatsapp" className="mt-3 w-full">
-              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(data.seller.whatsapp_e164, data.store.display_name, [{ title: l.title, quantity: 1, url: typeof window === 'undefined' ? `/p/${slug}` : window.location.href, price: priceLabel(l) }])} onClick={() => { trackWhatsAppInquiry({ entityType: 'product', entityId: l.id, sellerId: l.seller_id, sourceComponent: 'product_detail' }); }}>
+              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(data.seller.whatsapp_e164, data.store.display_name, [{ title: l.title, quantity: 1, url: typeof window === 'undefined' ? `/p/${slug}` : window.location.href, price: priceLabel(l) }])} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'product', entityId: l.id, sellerId: l.seller_id, sourceComponent: 'product_detail', destinationNumber: data.seller.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', `${url.searchParams.get('text') ?? ''}\nReference: ${ref}`); event.currentTarget.href = url.toString(); } }}>
                 Enquire on WhatsApp
               </a>
             </Button>

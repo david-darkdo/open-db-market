@@ -48,9 +48,6 @@ import {
   CS_OUTCOMES,
   CS_STATUS_META,
   CS_TEMPLATES,
-  CS_AGENT_INTRO_KEY,
-  buildCsWhatsAppMessage,
-  useMyCustomerServiceIdentity,
   completeness,
   completeFollowUp,
   fetchContactHistory,
@@ -939,7 +936,7 @@ function ContactInteractionModal({
   onClose: () => void;
   onContactLogged: () => void;
 }) {
-  const [templateKey, setTemplateKey] = useState(CS_AGENT_INTRO_KEY);
+  const [templateKey, setTemplateKey] = useState(CS_TEMPLATES[0]!.key);
   const [channel, setChannel] = useState<CsChannel>('whatsapp_chat');
   const [outcome, setOutcome] = useState<CsOutcome>('reached');
   const [note, setNote] = useState('');
@@ -949,15 +946,9 @@ function ContactInteractionModal({
   const [nextFollowUp, setNextFollowUp] = useState('');
 
   const name = row.display_name || row.store_name || 'Valued Partner';
-  const identity = useMyCustomerServiceIdentity();
-  const agentName = identity.data?.display_name ?? null;
-  const generatedText = identity.isError || identity.isPending ? null : buildCsWhatsAppMessage(row.display_name, agentName, templateKey);
-  const identityError = identity.isError
-    ? 'We could not look up your Customer Service identity, so WhatsApp is disabled. Refresh and try again, or ask an admin to check your configuration.'
-    : !identity.isPending && !generatedText
-    ? 'Your Customer Service Display Name has not been set. Ask an admin to add it in Command Center before contacting customers on WhatsApp.'
-    : null;
-  const waUrl = generatedText ? whatsappChatUrl(row.phone, generatedText) : null;
+  const tpl = CS_TEMPLATES.find((t) => t.key === templateKey) ?? CS_TEMPLATES[0]!;
+  const generatedText = tpl.body(name.split(' ')[0] || name);
+  const waUrl = whatsappChatUrl(row.phone, generatedText);
   const callUrl = telUrl(row.phone);
 
   const contactHistory = useQuery({
@@ -1012,7 +1003,6 @@ function ContactInteractionModal({
             onChange={(e) => setTemplateKey(e.target.value)}
             className="w-full rounded-md border bg-background px-3 py-2 text-xs font-medium"
           >
-            <option value={CS_AGENT_INTRO_KEY}>Representative introduction</option>
             {CS_TEMPLATES.map((t) => (
               <option key={t.key} value={t.key}>
                 {t.label}
@@ -1020,15 +1010,9 @@ function ContactInteractionModal({
             ))}
           </select>
 
-          {identityError ? (
-            <p role="alert" className="p-3 rounded-lg border border-destructive/40 bg-destructive/10 text-xs text-destructive">
-              {identityError}
-            </p>
-          ) : (
-            <p className="p-3 rounded-lg bg-background border text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
-              {identity.isPending ? 'Loading your representative name…' : generatedText}
-            </p>
-          )}
+          <p className="p-3 rounded-lg bg-background border text-xs text-muted-foreground leading-relaxed">
+            {generatedText}
+          </p>
 
           <div className="grid grid-cols-2 gap-2 pt-1">
             <Button asChild={!!waUrl} disabled={!waUrl} size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs">
@@ -1037,7 +1021,7 @@ function ContactInteractionModal({
                   <MessageCircle className="size-4 mr-1.5" /> Open in WhatsApp
                 </a>
               ) : (
-                <span>{identityError ? 'Name not configured' : 'No International WhatsApp'}</span>
+                <span>No International WhatsApp</span>
               )}
             </Button>
 

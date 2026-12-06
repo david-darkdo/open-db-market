@@ -1,0 +1,420 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useAuth } from "@/lib/auth";
+import { supabase } from "@/integrations/supabase/client";
+import {
+  DEFAULT_GEO_FEATURE_FLAGS,
+  type GeoFeatureFlags,
+} from "@/lib/feature-flags";
+import {
+  WORLDWIDE_LOCATION,
+  normalizeCanonicalLocationRow,
+  type CanonicalLocation,
+  type DiscoveryLocationSource,
+} from "@/lib/geo-contract";
+import {
+  DISCOVERY_LOCATION_COOKIE,
+  getDiscoveryBootstrapFn,
+  type DiscoveryLocationPayload,
+} from "@/lib/discovery-location.functions";
+
+const STORAGE_KEY = "zm_discovery_location_v1";
+
+export type DiscoveryLocationState = {
+  location: CanonicalLocation;
+  source: DiscoveryLocationSource;
+  edgeLocation: CanonicalLocation | null;
+  flags: GeoFeatureFlags;
+  ready: boolean;
+  gpsPending: boolean;
+  gpsError: string | null;
+  /** Explicit manual selection (overrides passive detection & cookie staleness). Never mutates seller/listing location. */
+  setManualLocation: (loc: CanonicalLocation) => void;
+  /** Reset discovery scope to Worldwide (explicit choice). */
+  setWorldwide: () => void;
+  /** Reset manual/GPS overrides back to the automatically detected/default location. */
+  resetToDetected: () => void;
+  /** Expand discovery to parent scope (city -> region -> country -> worldwide). */
+  expandScope: (target: "region" | "country" | "worldwide") => void;
+  /** Opt-in browser GPS request ONLY when explicitly invoked by user click. */
+  requestOptInGps: () => Promise<boolean>;
+};
+
+const DiscoveryLocationContext = createContext<DiscoveryLocationState>({
+  location: WORLDWIDE_LOCATION,
+  source: "worldwide",
+  edgeLocation: null,
+  flags: DEFAULT_GEO_FEATURE_FLAGS,
+  ready: false,
+  gpsPending: false,
+  gpsError: null,
+  setManualLocation: () => {},
+  setWorldwide: () => {},
+  resetToDetected: () => {},
+  expandScope: () => {},
+  requestOptInGps: async () => false,
+});
+
+/**
+ * Pure priority resolver implementing Section 9 exact precedence:
+ *   1. Explicit manual or URL location
+ *   2. Saved account discovery preference
+ *   3. Opt-in browser GPS
+ *   4. Cloudflare edge location (approximate)
+ *   5. Worldwide fallback
+ */
+export function resolveDiscoveryPriority(inputs: {
+  manual?: CanonicalLocation | null;
+  account?: CanonicalLocation | null;
+  gps?: CanonicalLocation | null;
+  edge?: CanonicalLocation | null;
+}): { location: CanonicalLocation; source: DiscoveryLocationSource } {
+  if (inputs.manual) {
+    return {
+      location: inputs.manual,
+      source: inputs.manual.entity_type === "worldwide" ? "worldwide" : "manual",
+    };
+  }
+  if (inputs.account) {
+    return {
+      location: inputs.account,
+      source: inputs.account.entity_type === "worldwide" ? "worldwide" : "account",
+    };
+  }
+  if (inputs.gps) {
+    return { location: inputs.gps, source: "gps" };
+  }
+  if (inputs.edge) {
+    return { location: inputs.edge, source: "edge" };
+  }
+  return { location: WORLDWIDE_LOCATION, source: "worldwide" };
+}
+
+function writeDiscoveryCookie(payload: DiscoveryLocationPayload) {
+  if (typeof document === "undefined") return;
+  try {
+    // Never store precise GPS coordinates in a persistent cookie; store canonical city/region/country only
+    const safeLocation: CanonicalLocation =
+      payload.source === "gps"
+        ? { ...payload.location, precision: "approximate_city" }
+        : payload.location;
+    const serialized = encodeURIComponent(
+      JSON.stringify({
+        location: safeLocation,
+        source: payload.source,
+        updatedAt: payload.updatedAt,
+      }),
+    );
+    document.cookie = `${DISCOVERY_LOCATION_COOKIE}=${serialized}; Path=/; Max-Age=${60 * 60 * 24 * 30}; SameSite=Lax`;
+  } catch {
+    // Non-fatal
+  }
+}
+
+function readLocalDiscoveryPayload(): DiscoveryLocationPayload | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DiscoveryLocationPayload>;
+    if (!parsed?.location) return null;
+    if (parsed.location.entity_type === "worldwide") {
+      return {
+        location: WORLDWIDE_LOCATION,
+        source: "manual",
+        updatedAt: Number(parsed.updatedAt) || Date.now(),
+      };
+    }
+    const norm = normalizeCanonicalLocationRow(parsed.location as unknown as Record<string, unknown>);
+    if (!norm) return null;
+    return {
+      location: norm,
+      source: (parsed.source as DiscoveryLocationSource) || "manual",
+      updatedAt: Number(parsed.updatedAt) || Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function persistLocalDiscoveryPayload(payload: DiscoveryLocationPayload) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Non-fatal
+  }
+  writeDiscoveryCookie(payload);
+}
+
+export function DiscoveryLocationProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const [flags, setFlags] = useState<GeoFeatureFlags>(DEFAULT_GEO_FEATURE_FLAGS);
+  const [manualLoc, setManualLoc] = useState<CanonicalLocation | null>(null);
+  const [accountLoc, setAccountLoc] = useState<CanonicalLocation | null>(null);
+  const [gpsLoc, setGpsLoc] = useState<CanonicalLocation | null>(null);
+  const [edgeLoc, setEdgeLoc] = useState<CanonicalLocation | null>(null);
+  const [ready, setReady] = useState(false);
+  const [gpsPending, setGpsPending] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+
+  // 1. Bootstrap server flags + edge location + local manual selection (never auto-requests GPS)
+  useEffect(() => {
+    let active = true;
+    const stored = readLocalDiscoveryPayload();
+    if (stored) {
+      setManualLoc(stored.location);
+    }
+
+    getDiscoveryBootstrapFn()
+      .then((res) => {
+        if (!active) return;
+        setFlags(res.flags);
+        setEdgeLoc(res.edgeLocation);
+        if (!stored && res.resolved.source === "manual") {
+          setManualLoc(res.resolved.location);
+        }
+        setReady(true);
+      })
+      .catch(() => {
+        if (active) setReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // 2. Load saved account discovery preference when signed in (read-only; never modifies seller/listing locations)
+  useEffect(() => {
+    if (!user?.id) {
+      setAccountLoc(null);
+      return;
+    }
+    let active = true;
+    (supabase as any)
+      .from("user_location_preferences")
+      .select("country_code,region_id,city_id,locality_id,location_label")
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(async ({ data }: { data: any }) => {
+        if (!active || !data) return;
+        const query = data.location_label || null;
+        if (!query && !data.country_code) return;
+        const { data: rows } = await (supabase as any).rpc("resolve_canonical_location_v1", {
+          p_country_slug: null,
+          p_location_slug: null,
+          p_query: query,
+          p_country_code: data.country_code || null,
+          p_entity_type: null,
+        });
+        const first = Array.isArray(rows) ? rows[0] : null;
+        if (active && first) {
+          setAccountLoc(normalizeCanonicalLocationRow(first));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  const persistAccountPreference = useCallback(
+    async (loc: CanonicalLocation) => {
+      if (!user?.id) return;
+      try {
+        await (supabase as any).from("user_location_preferences").upsert(
+          {
+            user_id: user.id,
+            country_code: loc.country_code,
+            region_id: loc.region_id,
+            city_id: loc.city_id,
+            locality_id: loc.locality_id,
+            location_label: loc.display_label,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" },
+        );
+      } catch {
+        // Non-fatal; manual cookie/localStorage remains active
+      }
+    },
+    [user?.id],
+  );
+
+  const setManualLocation = useCallback(
+    (loc: CanonicalLocation) => {
+      setGpsError(null);
+      setManualLoc(loc);
+      const payload: DiscoveryLocationPayload = {
+        location: loc,
+        source: loc.entity_type === "worldwide" ? "worldwide" : "manual",
+        updatedAt: Date.now(),
+      };
+      persistLocalDiscoveryPayload(payload);
+      void persistAccountPreference(loc);
+    },
+    [persistAccountPreference],
+  );
+
+  const setWorldwide = useCallback(() => {
+    setManualLocation(WORLDWIDE_LOCATION);
+  }, [setManualLocation]);
+
+  const resetToDetected = useCallback(() => {
+    setGpsError(null);
+    setManualLoc(null);
+    setGpsLoc(null);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Non-fatal
+      }
+    }
+    if (typeof document !== "undefined") {
+      try {
+        document.cookie = `${DISCOVERY_LOCATION_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
+      } catch {
+        // Non-fatal
+      }
+    }
+  }, []);
+
+  const resolved = useMemo(
+    () =>
+      resolveDiscoveryPriority({
+        manual: manualLoc,
+        account: accountLoc,
+        gps: gpsLoc,
+        edge: edgeLoc,
+      }),
+    [manualLoc, accountLoc, gpsLoc, edgeLoc],
+  );
+
+  const expandScope = useCallback(
+    (target: "region" | "country" | "worldwide") => {
+      const cur = resolved.location;
+      if (target === "worldwide") {
+        setWorldwide();
+        return;
+      }
+      if (target === "country" && cur.country_code && cur.country_name) {
+        setManualLocation({
+          ...WORLDWIDE_LOCATION,
+          entity_type: "country",
+          entity_id: cur.country_code,
+          country_code: cur.country_code,
+          country_name: cur.country_name,
+          country_slug: cur.country_slug,
+          display_label: cur.country_name,
+          precision: "approximate_country",
+        });
+        return;
+      }
+      if (target === "region" && cur.region_id && cur.region_name && cur.country_code) {
+        setManualLocation({
+          ...WORLDWIDE_LOCATION,
+          entity_type: "region",
+          entity_id: cur.region_id,
+          country_code: cur.country_code,
+          country_name: cur.country_name,
+          country_slug: cur.country_slug,
+          region_id: cur.region_id,
+          region_name: cur.region_name,
+          region_slug: cur.region_slug,
+          display_label: cur.country_name ? `${cur.region_name}, ${cur.country_name}` : cur.region_name,
+          precision: "approximate_region",
+        });
+      }
+    },
+    [resolved.location, setManualLocation, setWorldwide],
+  );
+
+  const requestOptInGps = useCallback(async (): Promise<boolean> => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsError("GPS is not supported in this browser.");
+      return false;
+    }
+    setGpsPending(true);
+    setGpsError(null);
+
+    try {
+      const coords = await new Promise<GeolocationCoordinates>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve(pos.coords),
+          (err) => reject(err),
+          { enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 },
+        );
+      });
+
+      const { data: rows } = await (supabase as any).rpc("resolve_edge_location_v1", {
+        p_country_code: null,
+        p_region_name: null,
+        p_city_name: null,
+        p_lat: coords.latitude,
+        p_lng: coords.longitude,
+      });
+      const first = Array.isArray(rows) ? rows[0] : null;
+      const canonical = first
+        ? normalizeCanonicalLocationRow({
+            ...first,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            location_precision: "gps_precise",
+          })
+        : null;
+
+      if (canonical) {
+        setGpsLoc(canonical);
+        // Clear stale manual selection so explicit GPS click takes effect immediately
+        setManualLoc(null);
+        if (typeof window !== "undefined") {
+          try {
+            window.localStorage.removeItem(STORAGE_KEY);
+          } catch {
+            // Non-fatal
+          }
+        }
+        setGpsPending(false);
+        return true;
+      }
+
+      setGpsError("Could not match your GPS coordinates to a known city.");
+      setGpsPending(false);
+      return false;
+    } catch {
+      setGpsError("Location permission was denied or unavailable.");
+      setGpsPending(false);
+      return false;
+    }
+  }, []);
+
+  const value = useMemo<DiscoveryLocationState>(
+    () => ({
+      location: resolved.location,
+      source: resolved.source,
+      edgeLocation: edgeLoc,
+      flags,
+      ready,
+      gpsPending,
+      gpsError,
+      setManualLocation,
+      setWorldwide,
+      resetToDetected,
+      expandScope,
+      requestOptInGps,
+    }),
+    [resolved, edgeLoc, flags, ready, gpsPending, gpsError, setManualLocation, setWorldwide, resetToDetected, expandScope, requestOptInGps],
+  );
+
+  return (
+    <DiscoveryLocationContext.Provider value={value}>
+      {children}
+    </DiscoveryLocationContext.Provider>
+  );
+}
+
+export function useDiscoveryLocation(): DiscoveryLocationState {
+  return useContext(DiscoveryLocationContext);
+}

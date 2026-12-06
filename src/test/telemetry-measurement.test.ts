@@ -182,7 +182,8 @@ describe('Phase 3C: Marketplace Measurement & Telemetry Suite', () => {
       expect(spy.mock.calls[1][0].data.sourceComponent).toBe('service_detail');
       expect(spy.mock.calls[2][0].data.sourceComponent).toBe('showroom_profile');
       expect(spy.mock.calls[3][0].data.sourceComponent).toBe('cart_checkout');
-      expect(spy.mock.calls[3][0].data.metadata).toEqual({ itemsCount: 3, totalNgn: 45000 });
+      expect(spy.mock.calls[3][0].data.metadata).toMatchObject({ itemsCount: 3, totalNgn: 45000, event_classification: 'whatsapp_clicked' });
+      expect(spy.mock.calls[3][0].data.metadata.inquiry_ref).toContain('ZITRO-WA-');
     });
 
     it('debounces rapid double-clicks on WhatsApp inquiry buttons', () => {

@@ -187,19 +187,25 @@ function CartBody() {
                   <a
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={() => {
+                    onClick={(event) => {
                       if (seller.seller_id) {
-                        trackWhatsAppInquiry({
+                        const ref = trackWhatsAppInquiry({
                           entityType: 'cart',
                           entityId: available[0]?.listing_id ?? undefined,
                           sellerId: seller.seller_id,
                           sourceComponent: 'cart_checkout',
+                          destinationNumber: seller.whatsapp_e164,
                           metadata: {
                             item_count: available.length,
                             subtotal,
                             currency_code: currency,
                           },
                         });
+                        if (ref) {
+                          const url = new URL(event.currentTarget.href);
+                          url.searchParams.set('text', `${url.searchParams.get('text') ?? ''}\nReference: ${ref}`);
+                          event.currentTarget.href = url.toString();
+                        }
                       }
                     }}
                     href={whatsappLink(seller.whatsapp_e164, seller.seller_name, available.map(i => ({

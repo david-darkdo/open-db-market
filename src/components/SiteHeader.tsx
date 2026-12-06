@@ -237,9 +237,9 @@ export function BottomNav() {
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 flex items-end border-t border-ink-border bg-ink pb-[env(safe-area-inset-bottom)]">
       <Link to="/" search={{ category: '' }} className={item} activeOptions={{ exact: true }}><Home className="size-5" />Feed</Link>
       <Link to="/search" search={{ q: '', category: '', niche: '', city: '', scope: 'all' }} className={item}><Search className="size-5" />Search</Link>
-      <Link to="/create" aria-label="Create" onClick={handleCreateClick} className="flex flex-1 flex-col items-center">
+      <Link to="/create" aria-label="Upload" onClick={handleCreateClick} className="flex flex-1 flex-col items-center">
         <span className="-mt-5 grid size-12 place-items-center rounded-full bg-primary text-primary-foreground shadow-glow"><Plus className="size-6" /></span>
-        <span className="py-1 text-[10px] font-semibold text-ink-muted">Create</span>
+        <span className="py-1 text-[10px] font-semibold text-ink-muted">Upload</span>
       </Link>
       <input
         ref={createInputRef}

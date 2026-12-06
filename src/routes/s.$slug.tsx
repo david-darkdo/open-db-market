@@ -1,8 +1,8 @@
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
+import { trackPageView, trackWhatsAppInquiry, trackTelephoneInquiry } from '@/lib/telemetry';
 import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { BadgeCheck, Calendar, MapPin, MessageCircle } from 'lucide-react';
+import { BadgeCheck, Calendar, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildShowroomJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
@@ -13,9 +13,8 @@ import { ShowroomProfileEditor } from '@/components/ShowroomProfileEditor';
 import { OwnerProductMenu, type OwnerProductMetrics } from '@/components/OwnerProductMenu';
 import { ShowroomVisitorsControl, useSellerAnalytics } from '@/components/ShowroomVisitorsControl';
 import { useAuth } from '@/lib/auth';
-import { useIsAdmin } from '@/lib/admin';
 import { useMySeller } from '@/lib/seller';
-import { businessTenureLabel, publicMediaUrl, whatsappLink } from '@/lib/format';
+import { businessTenureLabel, publicMediaUrl, whatsappLink, normalizeInternationalPhone } from '@/lib/format';
 
 function CameraPencilIcon({ className = 'size-4' }: { className?: string }) {
   return (
@@ -69,7 +68,7 @@ export const Route = createFileRoute('/s/$slug')({
       coverPath: store.cover?.storage_path,
       city: store.city,
       state: store.state,
-      countryCode: store.country_code || 'NG',
+      countryCode: store.country_code || undefined,
     });
 
     const breadcrumbs = buildBreadcrumbJsonLd([
@@ -118,9 +117,9 @@ function Showroom() {
   const { data } = useSuspenseQuery(showroomQuery(slug));
   const { user, loading: authLoading } = useAuth();
   const { data: mySeller, isLoading: sellerLoading } = useMySeller(user?.id);
-  const { data: isAdmin } = useIsAdmin(user?.id);
   const isOwner = !!mySeller && mySeller.id === data.seller.id;
-  const canEditProfile = isOwner || Boolean(isAdmin);
+  // Only the actual showroom owner may see or open the profile editor.
+  const canEditProfile = isOwner;
   const [editing, setEditing] = useState(false);
   const store = data.store;
   const seller = data.seller;
@@ -132,7 +131,9 @@ function Showroom() {
 
   const tenureLabel = businessTenureLabel((store as { created_at?: string | null }).created_at);
 
-  const { data: ownerAnalytics } = useSellerAnalytics(seller.id, 'current_month', isOwner);
+  // Per-product showroom badges must use the same cumulative lifetime window as the visitor count.
+  // The shared analytics query refreshes every 30 seconds so new card activity appears without a month reset.
+  const { data: ownerAnalytics } = useSellerAnalytics(seller.id, 'lifetime', isOwner);
 
   // Track showroom visits for non-owners only
   useEffect(() => {
@@ -229,10 +230,15 @@ function Showroom() {
 
         {/* Visitor inquiry action only (large owner buttons removed; owner uses floating edit icon on avatar) */}
         {!isOwner && (
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button asChild variant="whatsapp">
-              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={() => { trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile' }); }}>
-                <MessageCircle className="size-4" />Message on WhatsApp
+          <div className="mt-4 grid max-w-md grid-cols-2 gap-2">
+            <Button asChild variant="whatsapp" className="w-full">
+              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile', destinationNumber: seller.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', (url.searchParams.get('text') ?? '') + '\nReference: ' + ref); event.currentTarget.href = url.toString(); } }}>
+                <MessageCircle className="size-4" />WhatsApp Contact
+              </a>
+            </Button>
+            <Button asChild variant="outline" className="w-full">
+              <a href={'tel:' + (normalizeInternationalPhone(seller.call_phone_e164 || seller.whatsapp_e164) ?? seller.whatsapp_e164)} onClick={() => trackTelephoneInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile_call', destinationNumber: seller.call_phone_e164 || seller.whatsapp_e164 })}>
+                <Phone className="size-4" />Call Now
               </a>
             </Button>
           </div>

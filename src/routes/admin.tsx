@@ -2,6 +2,7 @@ import { createFileRoute, Link, Outlet } from '@tanstack/react-router';
 import { useState } from 'react';
 import {
   Activity,
+  BellRing,
   BadgeCheck,
   BarChart3,
   Briefcase,
@@ -40,6 +41,7 @@ const NAV_ICONS: Record<string, any> = {
   '/admin/product-architecture': Layers,
   '/admin/service-architecture': Wrench,
   '/admin/seo': Search,
+  '/admin/push': BellRing,
   '/admin/users': Users,
   '/admin/customer-service': Headset,
   '/admin/payments': CreditCard,

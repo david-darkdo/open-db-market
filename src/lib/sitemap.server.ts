@@ -112,20 +112,21 @@ export type SitemapPartitionSpec =
   | { kind: 'categories' }
   | { kind: 'products'; shard: number }
   | { kind: 'showrooms'; shard: number }
-  | { kind: 'services'; shard: number };
+  | { kind: 'services'; shard: number }
+  | { kind: 'locations'; shard: number };
 
 /**
- * Parse a partition filename such as "static.xml", "categories.xml", "products-1.xml".
+ * Parse a partition filename such as "static.xml", "categories.xml", "products-1.xml", "locations-1.xml".
  */
 export function parseSitemapPartitionName(rawName: string): SitemapPartitionSpec | null {
   const name = rawName.trim().toLowerCase();
   if (name === 'static.xml') return { kind: 'static' };
   if (name === 'categories.xml') return { kind: 'categories' };
 
-  const match = /^(products|showrooms|services)-([1-9]\d*)\.xml$/.exec(name);
+  const match = /^(products|showrooms|services|locations)-([1-9]\d*)\.xml$/.exec(name);
   if (!match) return null;
 
-  const family = match[1] as 'products' | 'showrooms' | 'services';
+  const family = match[1] as 'products' | 'showrooms' | 'services' | 'locations';
   const shard = parseInt(match[2] ?? '1', 10);
   if (!Number.isFinite(shard) || shard < 1) return null;
 
@@ -138,6 +139,7 @@ export interface EligibleSitemapInventory {
   productEntries: SitemapUrlEntry[];
   showroomEntries: SitemapUrlEntry[];
   serviceEntries: SitemapUrlEntry[];
+  locationEntries?: SitemapUrlEntry[];
   diagnostics: {
     totalPublishedProducts: number;
     eligibleProducts: number;
@@ -151,6 +153,7 @@ export interface EligibleSitemapInventory {
     eligibleCategories: number;
     totalActiveSubcategories: number;
     eligibleSubcategories: number;
+    eligibleLocationPages?: number;
     productsMissingDescription: number;
     servicesMissingDescription: number;
     showroomsMissingBio: number;
@@ -614,12 +617,50 @@ export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInv
     },
   ];
 
+  // 7. Independently flag-gated location SEO landing pages (/l/...) from pre-aggregated geo_seo_landing_stats
+  // Never inserts /p/ product URLs; existing product sitemaps retain exclusive ownership of product URLs.
+  const locationEntries: SitemapUrlEntry[] = [];
+  try {
+    const { isGeoFlagEnabled } = await import('./feature-flags.server.ts');
+    const locationsEnabled = await isGeoFlagEnabled('ff_geo_location_sitemaps');
+    if (locationsEnabled) {
+      const rawLocationPages = await fetchAllRowsPaginated<{
+        canonical_path: string;
+        page_level: string;
+        last_listing_updated_at: string | null;
+        refreshed_at: string | null;
+      }>((from, to) =>
+        (sb as any)
+          .from('geo_seo_landing_stats')
+          .select('canonical_path,page_level,last_listing_updated_at,refreshed_at')
+          .eq('is_indexable', true)
+          .order('canonical_path', { ascending: true })
+          .range(from, to)
+      );
+
+      for (const lp of rawLocationPages) {
+        const p = (lp.canonical_path ?? '').trim();
+        if (!p.startsWith('/l/')) continue;
+        locationEntries.push({
+          loc: sitemapCanonicalUrl(p),
+          lastmod: toIsoLastmod(lp.last_listing_updated_at || lp.refreshed_at),
+          changefreq: 'daily',
+          priority: lp.page_level === 'country_category' ? '0.8' : '0.7',
+        });
+      }
+    }
+  } catch (locErr) {
+    // Do not degrade existing core sitemaps if optional location stats lookup fails
+    console.warn('[sitemap] Location sitemap lookup skipped:', locErr);
+  }
+
   return {
     staticEntries,
     categoryEntries,
     productEntries,
     showroomEntries,
     serviceEntries,
+    locationEntries,
     diagnostics: {
       totalPublishedProducts: rawListings.length,
       eligibleProducts: productEntries.length,
@@ -633,6 +674,7 @@ export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInv
       eligibleCategories: eligibleCategoriesCount,
       totalActiveSubcategories: rawSubcategories.length,
       eligibleSubcategories: eligibleSubcategoriesCount,
+      eligibleLocationPages: locationEntries.length,
       productsMissingDescription,
       servicesMissingDescription,
       showroomsMissingBio,
@@ -668,7 +710,7 @@ export function buildSitemapIndexEntriesFromInventory(
   ];
 
   const addFamilyShards = (
-    family: 'products' | 'showrooms' | 'services',
+    family: 'products' | 'showrooms' | 'services' | 'locations',
     entries: SitemapUrlEntry[]
   ) => {
     if (entries.length === 0) return;
@@ -685,6 +727,7 @@ export function buildSitemapIndexEntriesFromInventory(
   addFamilyShards('products', inv.productEntries);
   addFamilyShards('showrooms', inv.showroomEntries);
   addFamilyShards('services', inv.serviceEntries);
+  addFamilyShards('locations', inv.locationEntries ?? []);
 
   return indexEntries;
 }

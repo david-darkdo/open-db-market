@@ -6,6 +6,7 @@ import { Loader2, MapPin } from 'lucide-react';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { CategoryCarousel } from '@/components/CategoryCarousel';
+import { useDiscoveryLocation } from '@/lib/discovery-location';
 import { buildSeoHead } from '@/lib/seo';
 import { buildOrganizationJsonLd, buildWebSiteJsonLd } from '@/lib/structured-data';
 import { searchListingsFn, getTaxonomyFn, getServicesMarketplaceFn } from '@/lib/public.functions';
@@ -159,20 +160,46 @@ function Home() {
   const loaderData = Route.useLoaderData();
   const navigate = useNavigate();
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const { location: discLoc, flags: geoFlags } = useDiscoveryLocation();
+
+  const useLocalFirst = geoFlags.ff_geo_local_first_feed && discLoc.entity_type !== 'worldwide';
+  const viewerCountry = useLocalFirst ? discLoc.country_code || undefined : undefined;
+  const viewerState = useLocalFirst ? discLoc.region_name || undefined : undefined;
+  const viewerCity = useLocalFirst ? discLoc.metro_city_name || discLoc.city_name || undefined : undefined;
+  const viewerLat = useLocalFirst && discLoc.latitude !== null ? discLoc.latitude : undefined;
+  const viewerLng = useLocalFirst && discLoc.longitude !== null ? discLoc.longitude : undefined;
 
   const { data: taxData } = useQuery({ ...taxonomyQuery, initialData: loaderData?.taxonomy });
 
   const productInfinite = useInfiniteQuery({
-    queryKey: ['public-feed-products-infinite', category, sub, country, state, city],
+    queryKey: [
+      'public-feed-products-infinite',
+      category,
+      sub,
+      country,
+      state,
+      city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     enabled: mode === 'product',
     initialPageParam: 1,
     initialData: () =>
-      mode === 'product' && loaderData?.products?.rows
+      mode === 'product' && !useLocalFirst && loaderData?.products?.rows
         ? {
             pages: [loaderData.products],
             pageParams: [1],
           }
         : undefined,
+    placeholderData: (prev) =>
+      prev ??
+      (mode === 'product' && loaderData?.products?.rows
+        ? {
+            pages: [loaderData.products],
+            pageParams: [1],
+          }
+        : undefined),
     queryFn: ({ pageParam }) =>
       searchListingsFn({
         data: {
@@ -181,9 +208,14 @@ function Home() {
           country_code: country || undefined,
           state: state || undefined,
           city: city || undefined,
+          viewer_country_code: viewerCountry,
+          viewer_state: viewerState,
+          viewer_city: viewerCity,
+          user_lat: viewerLat,
+          user_lng: viewerLng,
           page: Number(pageParam) || 1,
           limit: FEED_PAGE_SIZE,
-          seed: `feed-prod-${category || 'all'}-${sub || 'all'}-${country || 'all'}`,
+          seed: `feed-prod-${category || 'all'}-${sub || 'all'}-${country || viewerCountry || 'all'}`,
         },
       }),
     getNextPageParam: (lastPage, allPages) => {
@@ -200,16 +232,34 @@ function Home() {
   });
 
   const serviceInfinite = useInfiniteQuery({
-    queryKey: ['public-feed-services-infinite', category, sub, country, state, city],
+    queryKey: [
+      'public-feed-services-infinite',
+      category,
+      sub,
+      country,
+      state,
+      city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     enabled: mode === 'service',
     initialPageParam: 1,
     initialData: () =>
-      mode === 'service' && loaderData?.services?.items
+      mode === 'service' && !useLocalFirst && loaderData?.services?.items
         ? {
             pages: [loaderData.services],
             pageParams: [1],
           }
         : undefined,
+    placeholderData: (prev) =>
+      prev ??
+      (mode === 'service' && loaderData?.services?.items
+        ? {
+            pages: [loaderData.services],
+            pageParams: [1],
+          }
+        : undefined),
     queryFn: ({ pageParam }) =>
       getServicesMarketplaceFn({
         data: {
@@ -218,9 +268,14 @@ function Home() {
           country_code: country || undefined,
           state: state || undefined,
           city: city || undefined,
+          viewer_country_code: viewerCountry,
+          viewer_state: viewerState,
+          viewer_city: viewerCity,
+          user_lat: viewerLat,
+          user_lng: viewerLng,
           page: Number(pageParam) || 1,
           limit: FEED_PAGE_SIZE,
-          seed: `feed-svc-${category || 'all'}-${sub || 'all'}-${country || 'all'}`,
+          seed: `feed-svc-${category || 'all'}-${sub || 'all'}-${country || viewerCountry || 'all'}`,
         },
       }),
     getNextPageParam: (lastPage, allPages) => {
