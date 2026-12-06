@@ -89,4 +89,11 @@ describe("Zitro Market Recovery & Global SEO Integration Gates", () => {
     expect(map).toContain("distance_km");
     expect(map).toContain("ESRI_SATELLITE_HYBRID");
   });
+
+  it("keeps ServiceCard WhatsApp URL hydration-safe across SSR and client", () => {
+    const svcCard = readFileSync("src/components/ServiceCard.tsx", "utf8");
+    expect(svcCard).toContain("SITE_ORIGIN");
+    expect(svcCard).not.toContain("window.location.origin");
+    expect(svcCard).not.toContain('typeof window === "undefined"');
+  });
 });

@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { BadgeCheck, Briefcase, MapPin } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
 import { priceLabel, publicMediaUrl, whatsappLink } from "@/lib/format";
+import { SITE_ORIGIN } from "@/lib/seo";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { trackCardClick, trackWhatsAppInquiry } from "@/lib/telemetry";
 
@@ -84,7 +85,7 @@ export const ServiceCard = memo(function ServiceCard({
           {
             title: s.title,
             quantity: 1,
-            url: typeof window === "undefined" ? `/service/${s.slug}` : `${window.location.origin}/service/${s.slug}`,
+            url: `${SITE_ORIGIN}/service/${s.slug}`,
             price: priceLabel(s),
           },
         ]
