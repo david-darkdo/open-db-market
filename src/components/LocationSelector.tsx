@@ -295,7 +295,7 @@ export function LocationSelector({
             <option value="">{loadingRef ? 'Loading countries…' : 'Select country'}</option>
             {filteredCountries.map((c) => (
               <option key={c.code} value={c.code}>
-                {c.name} ({c.code}){c.dialing_code ? ` · ${c.dialing_code}` : ''}
+                {c.name}
               </option>
             ))}
           </select>
