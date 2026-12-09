@@ -11,7 +11,7 @@ type Props = {
   'aria-invalid'?: boolean;
 };
 
-const digits = (value: string) => String(value ?? '').replace(/\\D/g, '');
+const digits = (value: string) => String(value ?? '').replace(/\D/g, '');
 const normalizeDialCode = (value: string) => {
   const numericCode = digits(value);
   return numericCode ? `+${numericCode}` : '';
@@ -57,14 +57,14 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
     const nextCode = normalizeDialCode(next.dialing_code ?? next.phone_code ?? '');
     if (!nextCode) return;
     const currentCode = dialCode && value.startsWith(dialCode) ? dialCode : '';
-    const national = currentCode ? value.slice(currentCode.length) : value.replace(/^\\+/, '');
+    const national = currentCode ? value.slice(currentCode.length) : value.replace(/^\+/, '');
     setSelectedCountry(next.code);
     if (national && value !== nextCode + national) onChange(nextCode + digits(national));
   }, [countryCode, options, dialCode, value, onChange]);
 
   const nationalNumber = dialCode && value.startsWith(dialCode)
     ? value.slice(dialCode.length)
-    : value.replace(/^\\+/, '');
+    : value.replace(/^\+/, '');
 
   const updateCountry = (code: string) => {
     const next = options.find((country) => country.code === code);
