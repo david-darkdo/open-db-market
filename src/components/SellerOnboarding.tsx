@@ -124,7 +124,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
 
   useEffect(() => {
     writeOnboardingDraft(user?.id, { step, identity, mode, niche, name, link, phone, callPhone, bio, loc });
-  }, [user?.id, step, identity, mode, niche, name, link, phone, bio, loc]);
+  }, [user?.id, step, identity, mode, niche, name, link, phone, callPhone, bio, loc]);
 
   const ref = useLocationReference(loc.country);
   const { data: regionCities = [] } = useRegionCities(loc.region);
