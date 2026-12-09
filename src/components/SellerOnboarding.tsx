@@ -33,6 +33,7 @@ type OnboardingDraft = {
   name: string;
   link: string;
   phone: string;
+  callPhone: string;
   bio: string;
   loc: LocationValue;
 };
@@ -54,6 +55,7 @@ function readOnboardingDraft(userId?: string): OnboardingDraft | null {
       name: typeof parsed.name === 'string' ? parsed.name : '',
       link: typeof parsed.link === 'string' ? parsed.link : '',
       phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+      callPhone: typeof parsed.callPhone === 'string' ? parsed.callPhone : '',
       bio: typeof parsed.bio === 'string' ? parsed.bio : '',
       loc: {
         country: typeof parsed.loc?.country === 'string' ? parsed.loc.country : '',
@@ -95,6 +97,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState(initialDraft?.name ?? '');
   const [link, setLink] = useState(initialDraft?.link ?? '');
   const [phone, setPhone] = useState(initialDraft?.phone ?? '');
+  const [callPhone, setCallPhone] = useState(initialDraft?.callPhone ?? '');
   const [bio, setBio] = useState(initialDraft?.bio ?? '');
   const [loc, setLoc] = useState<LocationValue>(
     initialDraft?.loc ?? { country: '', region: '', city: '' }
@@ -113,14 +116,15 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
       setName(saved.name);
       setLink(saved.link);
       setPhone(saved.phone);
+      setCallPhone(saved.callPhone ?? '');
       setBio(saved.bio);
       setLoc(saved.loc);
     }
   }, [user?.id]);
 
   useEffect(() => {
-    writeOnboardingDraft(user?.id, { step, identity, mode, niche, name, link, phone, bio, loc });
-  }, [user?.id, step, identity, mode, niche, name, link, phone, bio, loc]);
+    writeOnboardingDraft(user?.id, { step, identity, mode, niche, name, link, phone, callPhone, bio, loc });
+  }, [user?.id, step, identity, mode, niche, name, link, phone, callPhone, bio, loc]);
 
   const ref = useLocationReference(loc.country);
   const { data: regionCities = [] } = useRegionCities(loc.region);
@@ -141,9 +145,12 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
   const submit = async () => {
     const e: Record<string, string> = {};
     const wa = normalizeInternationalPhone(phone);
+    const rawCallPhone = callPhone.trim();
+    const normalizedCallPhone = rawCallPhone ? normalizeInternationalPhone(rawCallPhone) : null;
     if (name.trim().length < 2) e['name'] = 'Enter a showroom name.';
     if (slugify(link || name).length < 3) e['link'] = 'Use at least 3 letters or numbers.';
-    if (!wa) e['phone'] = 'Use + and the country calling code, e.g. +234 803 000 0000.';
+    if (!wa) e['phone'] = 'Enter a valid WhatsApp number with its country calling code.';
+    if (rawCallPhone && !normalizedCallPhone) e['callPhone'] = 'Enter a valid phone number with its country calling code, or leave it empty.';
     const locErr = validateLocationSelection(loc, ref.data, regionCities, true);
     if (locErr) e['location'] = locErr;
     setErrs(e);
@@ -160,6 +167,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
         p_display_name: name.trim(),
         p_slug: slugify(link || name),
         p_whatsapp: wa!,
+        p_call_phone: normalizedCallPhone,
         p_city: n.city,
         p_state: n.region,
         p_country: loc.country,
@@ -325,6 +333,12 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
             <Label htmlFor="ob-phone">WhatsApp number</Label>
             <InternationalPhoneInput id="ob-phone" value={phone} onChange={setPhone} countryCode={loc.country} aria-invalid={!!errs['phone']} />
             {errs['phone'] && <p className="text-sm text-destructive">{errs['phone']}</p>}
+          </div>
+          <div>
+            <Label htmlFor="ob-call-phone">Phone call number (optional)</Label>
+            <InternationalPhoneInput id="ob-call-phone" value={callPhone} onChange={setCallPhone} countryCode={loc.country} aria-invalid={!!errs['callPhone']} />
+            {errs['callPhone'] && <p className="text-sm text-destructive">{errs['callPhone']}</p>}
+            <p className="mt-1 text-xs text-muted-foreground">Customers can call this number. Leave it empty to use your WhatsApp number for calls.</p>
           </div>
           <LocationSelector
             value={loc}
