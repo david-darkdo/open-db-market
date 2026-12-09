@@ -35,9 +35,8 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
   useEffect(() => {
     if (!options.length || initialized.current) return;
 
-    const selected = normalizeDialCode(
-      countries.find((country) => country.code === countryCode)?.dialing_code ?? countries.find((country) => country.code === countryCode)?.phone_code ?? '',
-    );
+    const selectedCountry = countries.find((country) => country.code?.toUpperCase() === countryCode?.toUpperCase());
+    const selected = normalizeDialCode(selectedCountry?.dialing_code ?? selectedCountry?.phone_code ?? '');
     const existing = [...options]
       .sort((a, b) => digits(b.dialing_code ?? b.phone_code ?? "").length - digits(a.dialing_code ?? a.phone_code ?? "").length)
       .map((country) => normalizeDialCode(country.dialing_code ?? country.phone_code ?? ""))
@@ -95,12 +94,8 @@ export function InternationalPhoneInput({ id, value, onChange, countryCode, name
       >
         {!dialCode && <option value="">Select code</option>}
         {options.map((country) => {
-          const code = normalizeDialCode(country.dialing_code ?? country.phone_code ?? "");
-          return (
-            <option key={country.code} value={code}>
-              {country.name} ({code})
-            </option>
-          );
+          const code = normalizeDialCode(country.dialing_code ?? country.phone_code ?? '');
+          return <option key={`${country.code}-${code}`} value={code}>{country.name} ({code})</option>;
         })}
       </select>
       <Input
