@@ -48,21 +48,19 @@ describe("Zitro Market Recovery & Global SEO Integration Gates", () => {
     expect(sf).not.toContain('"list_regions_v2"');
   });
 
-  it("preserves exact 4-level Product breadcrumb without Product Family, keeps ShareListingButton, and enables automatic geo Product SEO", () => {
+  it("preserves Product breadcrumb without Product Family, keeps ShareListingButton, and enables automatic geo Product SEO", () => {
     const pSlug = readFileSync("src/routes/p.$slug.tsx", "utf8");
+    const navUi = readFileSync("src/components/ProductNavigation.tsx", "utf8");
+    const navLib = readFileSync("src/lib/product-navigation.ts", "utf8");
     expect(pSlug).toContain("ShareListingButton");
     expect(pSlug).toContain("formatProductSeo");
-    expect(pSlug).toContain("data.contextualLanding");
-    const breadcrumbNav = pSlug.slice(
-      pSlug.indexOf('aria-label="Breadcrumb"'),
-      pSlug.indexOf("</nav>", pSlug.indexOf('aria-label="Breadcrumb"')),
-    );
-    expect(breadcrumbNav).toContain("Home");
-    expect(breadcrumbNav).toContain("{cat.name}");
-    expect(breadcrumbNav).toContain("{sub.name}");
-    expect(breadcrumbNav).toContain("{l.title}");
-    expect(breadcrumbNav).not.toContain("catalogue_family");
-    expect(breadcrumbNav).not.toContain("family");
+    expect(pSlug).toContain("ProductBreadcrumb");
+    expect(pSlug).toContain("ProductLocationLinks");
+    expect(navUi).toContain('aria-label="Breadcrumb"');
+    expect(navUi).not.toContain("catalogue_family");
+    expect(navUi).not.toContain("family");
+    expect(navLib).not.toContain("catalogue_family");
+    expect(navLib).not.toContain("family");
   });
 
   it("preserves one-click Publish and immediate redirect to seller showroom", () => {

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
 import { ProductGallery } from '@/components/ProductGallery';
 import { ProductLike } from '@/components/ProductLike';
+import { ProductBreadcrumb, ProductLocationLinks } from '@/components/ProductNavigation';
 import { ShareListingButton } from '@/components/ShareListingButton';
 import { ListingCommentsSection } from '@/components/ListingCommentsSection';
 import { useMySeller } from '@/lib/seller';
@@ -65,12 +66,16 @@ export const Route = createFileRoute('/p/$slug')({
       brand: brandSpec || undefined,
     });
 
-    const breadcrumbs = buildBreadcrumbJsonLd([
-      { name: 'Home', path: '/' },
-      ...(cat ? [{ name: cat.name, path: `/c/${cat.slug}` }] : []),
-      ...(cat && sub ? [{ name: sub.name, path: `/c/${cat.slug}/${sub.slug}` }] : []),
-      { name: l.title, path: `/p/${params.slug}` },
-    ]);
+    const breadcrumbs = buildBreadcrumbJsonLd(
+      loaderData.navigation?.breadcrumbs?.length
+        ? loaderData.navigation.breadcrumbs.map((b) => ({ name: b.name, path: b.path }))
+        : [
+            { name: 'Home', path: '/' },
+            ...(cat ? [{ name: cat.name, path: `/c/${cat.slug}` }] : []),
+            ...(cat && sub ? [{ name: sub.name, path: `/c/${cat.slug}/${sub.slug}` }] : []),
+            { name: l.title, path: `/p/${params.slug}` },
+          ],
+    );
 
     if (loaderData.geoSeoEnabled) {
       const geoSeo = formatProductSeo({
@@ -167,35 +172,11 @@ function Product() {
   return (
     <main className="mx-auto max-w-6xl px-4 pb-24 pt-6">
       {/* Crawlable HTML Breadcrumbs */}
-      <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-        <Link to="/" className="font-medium hover:text-primary">
-          Home
-        </Link>
-        {cat && (
-          <>
-            <span aria-hidden="true">/</span>
-            <Link to="/c/$category" params={{ category: cat.slug }} className="font-medium hover:text-primary">
-              {cat.name}
-            </Link>
-          </>
-        )}
-        {cat && sub && (
-          <>
-            <span aria-hidden="true">/</span>
-            <Link
-              to="/c/$category/$sub"
-              params={{ category: cat.slug, sub: sub.slug }}
-              className="font-medium hover:text-primary"
-            >
-              {sub.name}
-            </Link>
-          </>
-        )}
-        <span aria-hidden="true">/</span>
-        <span className="truncate font-semibold text-foreground" aria-current="page">
-          {l.title}
-        </span>
-      </nav>
+      <ProductBreadcrumb
+        navigation={data.navigation}
+        categorySlug={cat?.slug ?? null}
+        subcategorySlug={sub?.slug ?? null}
+      />
 
       <div className="grid gap-8 md:grid-cols-2">
         <div>
@@ -224,16 +205,7 @@ function Product() {
           <h1 className="font-display text-2xl font-extrabold md:text-3xl">{l.title}</h1>
           <p className="my-4 font-display text-2xl font-extrabold text-primary">{priceLabel(l)}</p>
           {locationText && <p className="flex items-center gap-1 text-sm text-muted-foreground"><MapPin className="size-4" />{locationText}</p>}
-          {data.contextualLanding && (
-            <p className="mt-1.5 text-xs">
-              <a
-                href={data.contextualLanding.path}
-                className="font-semibold text-primary hover:underline"
-              >
-                {data.contextualLanding.label} &rarr;
-              </a>
-            </p>
-          )}
+          <ProductLocationLinks navigation={data.navigation} />
           {l.description && <p className="my-6 whitespace-pre-wrap text-sm leading-relaxed">{l.description}</p>}
           {(!l.description || l.description.trim().length < 60) && (
             <p className="my-4 text-xs leading-relaxed text-muted-foreground">
