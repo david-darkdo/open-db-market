@@ -2,11 +2,14 @@ import { publicDb } from "./public-db.server";
 import {
   DEFAULT_GEO_FEATURE_FLAGS,
   DEFAULT_GEO_SEO_ELIGIBILITY_CONFIG,
+  DEFAULT_PRODUCT_BREADCRUMB_FLAG,
   parseGeoFeatureFlags,
   parseGeoSeoEligibilityConfig,
+  parseProductBreadcrumbFlag,
   type GeoFeatureFlagKey,
   type GeoFeatureFlags,
   type GeoSeoEligibilityConfig,
+  type ProductBreadcrumbFlagConfig,
 } from "./feature-flags";
 
 const CACHE_TTL_MS = 15_000;
@@ -14,6 +17,7 @@ const CACHE_TTL_MS = 15_000;
 let cachedPayload: {
   flags: GeoFeatureFlags;
   seoConfig: GeoSeoEligibilityConfig;
+  productBreadcrumbFlag: ProductBreadcrumbFlagConfig;
   expiresAt: number;
 } | null = null;
 
@@ -29,10 +33,15 @@ function readProcessEnv(): Record<string, string | undefined> {
 async function loadFlagsAndConfig(bypassCache = false): Promise<{
   flags: GeoFeatureFlags;
   seoConfig: GeoSeoEligibilityConfig;
+  productBreadcrumbFlag: ProductBreadcrumbFlagConfig;
 }> {
   const now = Date.now();
   if (!bypassCache && cachedPayload && cachedPayload.expiresAt > now) {
-    return { flags: cachedPayload.flags, seoConfig: cachedPayload.seoConfig };
+    return {
+      flags: cachedPayload.flags,
+      seoConfig: cachedPayload.seoConfig,
+      productBreadcrumbFlag: cachedPayload.productBreadcrumbFlag,
+    };
   }
 
   const env = readProcessEnv();
@@ -44,19 +53,22 @@ async function loadFlagsAndConfig(bypassCache = false): Promise<{
       return {
         flags: parseGeoFeatureFlags(null, env),
         seoConfig: { ...DEFAULT_GEO_SEO_ELIGIBILITY_CONFIG },
+        productBreadcrumbFlag: parseProductBreadcrumbFlag(null, env),
       };
     }
 
     const raw = (data && typeof data === "object" ? data : null) as Record<string, unknown> | null;
     const flags = parseGeoFeatureFlags(raw, env);
     const seoConfig = parseGeoSeoEligibilityConfig(raw);
-    cachedPayload = { flags, seoConfig, expiresAt: now + CACHE_TTL_MS };
-    return { flags, seoConfig };
+    const productBreadcrumbFlag = parseProductBreadcrumbFlag(raw, env);
+    cachedPayload = { flags, seoConfig, productBreadcrumbFlag, expiresAt: now + CACHE_TTL_MS };
+    return { flags, seoConfig, productBreadcrumbFlag };
   } catch (err) {
     console.error("[feature-flags] Exception reading feature flags:", err);
     return {
-      flags: { ...DEFAULT_GEO_FEATURE_FLAGS },
+      flags: parseGeoFeatureFlags(null, env),
       seoConfig: { ...DEFAULT_GEO_SEO_ELIGIBILITY_CONFIG },
+      productBreadcrumbFlag: parseProductBreadcrumbFlag(null, env),
     };
   }
 }
@@ -74,4 +86,9 @@ export async function isGeoFlagEnabled(key: GeoFeatureFlagKey, opts?: { bypassCa
 export async function getGeoSeoEligibilityConfig(opts?: { bypassCache?: boolean }): Promise<GeoSeoEligibilityConfig> {
   const { seoConfig } = await loadFlagsAndConfig(opts?.bypassCache ?? false);
   return seoConfig;
+}
+
+export async function getProductBreadcrumbFlag(opts?: { bypassCache?: boolean }): Promise<ProductBreadcrumbFlagConfig> {
+  const { productBreadcrumbFlag } = await loadFlagsAndConfig(opts?.bypassCache ?? false);
+  return productBreadcrumbFlag;
 }
