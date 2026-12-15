@@ -18,7 +18,25 @@ const SPECS = {
   cover: { label: 'Cover photo', aspect: 3, round: false, out: 1800 },
 } as const;
 
-export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: string; slug: string; onDone: () => void }) {
+export interface ShowroomProfileUpdateResult {
+  seller_id?: string;
+  display_name?: string;
+  previous_slug?: string;
+  slug?: string;
+  slug_changed?: boolean;
+  slug_preserved_for_seo?: boolean;
+  redirect_created?: boolean;
+}
+
+export function ShowroomProfileEditor({
+  sellerId,
+  slug,
+  onDone,
+}: {
+  sellerId: string;
+  slug: string;
+  onDone: (result?: ShowroomProfileUpdateResult) => void;
+}) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [progress, setProgress] = useState<number | null>(null);
   const photoLock = useRef(false);
@@ -61,15 +79,23 @@ export function ShowroomProfileEditor({ sellerId, slug, onDone }: { sellerId: st
     setFieldErr(errs); if (Object.keys(errs).length) return;
     setBusy(true); setError('');
     try {
-      const r = await (supabase as any).rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, p_call_phone: normalizedCallPhone, p_city: loc.city || null, p_region: loc.region || null });
+      const r = await (supabase as any).rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, p_call_phone: normalizedCallPhone, p_city: loc.city || null, p_region: loc.region || null, p_adapt_slug: true });
       if (r.error) throw r.error;
+      const result = (r.data ?? undefined) as ShowroomProfileUpdateResult | undefined;
+      const nextSlug = result?.slug || slug;
       const a = await (supabase as any).from('storefronts').update({ address_line: String(f.get('address') ?? '').trim() || null }).eq('seller_id', sellerId); if (a.error) throw a.error;
-      await Promise.all([qc.invalidateQueries({ queryKey: ['showroom', slug] }), qc.invalidateQueries({ queryKey: ['my-seller'] }), qc.invalidateQueries({ queryKey: ['owner-profile'] })]); onDone();
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['showroom', slug] }),
+        ...(nextSlug !== slug ? [qc.invalidateQueries({ queryKey: ['showroom', nextSlug] })] : []),
+        qc.invalidateQueries({ queryKey: ['my-seller'] }),
+        qc.invalidateQueries({ queryKey: ['owner-profile'] }),
+      ]);
+      onDone(result);
     } catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); }
   }}>
     <div className="flex items-center justify-between gap-2">
       <h2 className="font-bold">Edit showroom profile</h2>
-      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onDone}>Close</Button>
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => onDone()}>Close</Button>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
       {(['avatar', 'cover'] as const).map(role => {

@@ -1,4 +1,4 @@
-import { createFileRoute, Link, notFound } from '@tanstack/react-router';
+import { createFileRoute, isNotFound, isRedirect, Link, notFound, redirect, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { trackPageView, trackWhatsAppInquiry, trackTelephoneInquiry } from '@/lib/telemetry';
 import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
@@ -39,8 +39,15 @@ function CameraPencilIcon({ className = 'size-4' }: { className?: string }) {
 
 const showroomQuery = (slug: string) => queryOptions({
   queryKey: ['showroom', slug],
-  queryFn: async () => { const r = await getShowroomFn({ data: { slug } }); if (!r) throw notFound(); return r; },
-  retry: 2,
+  queryFn: async () => {
+    const r = await getShowroomFn({ data: { slug } });
+    if (!r) throw notFound();
+    if ('redirectToSlug' in r) {
+      throw redirect({ to: '/s/$slug', params: { slug: r.redirectToSlug }, statusCode: 301 });
+    }
+    return r;
+  },
+  retry: (attempt, error) => !isRedirect(error) && !isNotFound(error) && attempt < 2,
   retryDelay: (attempt) => Math.min(500 * 2 ** attempt, 2_000),
 });
 
@@ -114,6 +121,8 @@ function ShowroomSkeleton() {
 
 function Showroom() {
   const { slug } = Route.useParams();
+  const navigate = useNavigate();
+  const [slugNotice, setSlugNotice] = useState<string | null>(null);
   const { data } = useSuspenseQuery(showroomQuery(slug));
   const { user, loading: authLoading } = useAuth();
   const { data: mySeller, isLoading: sellerLoading } = useMySeller(user?.id);
@@ -244,7 +253,28 @@ function Showroom() {
           </div>
         )}
 
-        {canEditProfile && editing && <ShowroomProfileEditor sellerId={seller.id} slug={slug} onDone={() => setEditing(false)} />}
+        {slugNotice && (
+          <div role="status" className="my-4 rounded-lg border border-border bg-secondary/40 px-4 py-3 text-sm text-foreground">
+            {slugNotice}
+          </div>
+        )}
+        {canEditProfile && editing && (
+          <ShowroomProfileEditor
+            sellerId={seller.id}
+            slug={slug}
+            onDone={(result) => {
+              setEditing(false);
+              if (result?.slug_changed && result.slug && result.slug !== slug) {
+                setSlugNotice(null);
+                navigate({ to: '/s/$slug', params: { slug: result.slug }, replace: true });
+              } else if (result?.slug_preserved_for_seo) {
+                setSlugNotice(
+                  'Your business name was updated. Your existing showroom URL was preserved automatically to protect your Google indexing and existing links.'
+                );
+              }
+            }}
+          />
+        )}
 
         {/* Owner-only Showroom Visitors Control (replaces retired public follower button) */}
         <ShowroomVisitorsControl sellerId={seller.id} isOwner={isOwner} />

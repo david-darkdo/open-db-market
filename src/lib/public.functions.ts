@@ -663,6 +663,26 @@ export const getListingFn = createServerFn({ method: "GET" })
     };
   });
 
+export async function resolveShowroomSlugRedirect(
+  sb: any,
+  requestedSlug: string
+): Promise<string | null> {
+  const { data: redirectRow, error: redirectError } = await sb
+    .from("storefront_slug_redirects")
+    .select("seller_id")
+    .eq("old_slug", requestedSlug)
+    .maybeSingle();
+  if (redirectError || !redirectRow?.seller_id) return null;
+
+  const { data: targetStore, error: targetError } = await sb
+    .from("storefronts")
+    .select("slug")
+    .eq("seller_id", redirectRow.seller_id)
+    .maybeSingle();
+  if (targetError || !targetStore?.slug || targetStore.slug === requestedSlug) return null;
+  return String(targetStore.slug);
+}
+
 export const getShowroomFn = createServerFn({ method: "GET" })
   .inputValidator((i: { slug: string }) => i)
   .handler(async ({ data }) => {
@@ -676,7 +696,11 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       console.error("[showroom] storefront lookup failed", { slug: data.slug, code: storeError.code, message: storeError.message, details: storeError.details, hint: storeError.hint });
       throw new Error(`SHOWROOM_STOREFRONT_QUERY_FAILED: ${storeError.message}`);
     }
-    if (!store) return null;
+    if (!store) {
+      const redirectToSlug = await resolveShowroomSlugRedirect(sb, data.slug);
+      if (redirectToSlug) return { redirectToSlug };
+      return null;
+    }
 
     const [sellerResult, facetsResult, countResult, servicesResult, followersResult, listingsResult, familyResult] = await Promise.all([
       sb.from("sellers").select("id,mode,whatsapp_e164,call_phone_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
