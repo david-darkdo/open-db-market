@@ -732,26 +732,25 @@ export function ListingWizard({
         is_starting_price: starting,
         ...(current?.status === 'published' ? {} : { status: 'draft' as const }),
       };
-      const r = current
-        ? await supabase.from('listings').update(payload).eq('id', current.id).select().single()
-        : await supabase.from('listings').insert({ ...payload, slug: '' }).select().single();
-      if (r.error) throw r.error;
-      // Keep the persisted draft attached to this wizard session immediately. If a later
-      // attribute/media operation fails, retry updates this draft instead of creating another.
-      setCurrent(r.data);
-      const stale = saved.filter(v => !attrs.some(a => a.id === v.attribute_id) || !values[v.attribute_id]);
-      if (stale.length) {
-        const d = await supabase.from('listing_attribute_values').delete().in('id', stale.map(v => v.id));
-        if (d.error) throw d.error;
-      }
+      // Save the listing and its selected specifications in one database transaction.
+      // The RPC temporarily moves an already-published listing to draft inside the
+      // transaction, synchronizes its attributes, then restores publication. This avoids
+      // listings_guard validating stale attribute rows before the new selections attach.
       const rows = attrs
-        .filter(a => values[a.id])
-        .map(a => ({ listing_id: r.data.id, attribute_id: a.id, ...attributeValueColumns(a, values[a.id]!) }));
-      if (rows.length) {
-        const u = await supabase.from('listing_attribute_values').upsert(rows, { onConflict: 'listing_id,attribute_id' });
-        if (u.error) throw u.error;
-      }
-      await qc.invalidateQueries({ queryKey: ['editor-values', r.data.id] });
+        .filter(a => values[a.id] !== undefined && values[a.id] !== '')
+        .map(a => ({ attribute_id: a.id, ...attributeValueColumns(a, values[a.id]!) }));
+      const r = await supabase.rpc('save_listing_with_attributes' as any, {
+        p_listing_id: current?.id ?? null,
+        p_payload: payload,
+        p_attributes: rows,
+      } as any);
+      if (r.error) throw r.error;
+      const savedListing = r.data as unknown as Listing;
+      if (!savedListing?.id) throw new Error('The listing save did not return the saved product.');
+      // Retain the exact product ID returned by the transaction. Retries update this
+      // same listing rather than creating a detached duplicate.
+      setCurrent(savedListing);
+      await qc.invalidateQueries({ queryKey: ['editor-values', savedListing.id] });
 
       // Upload any staged media that has not been uploaded yet (idempotent: already uploaded files are skipped)
       const pendingFiles = stagedMedia.filter(item => !item.uploaded).map(item => item.file);
@@ -1408,6 +1407,7 @@ export function ListingWizard({
                                 : 'text'
                           }
                           step={a.data_type === 'number' ? '1' : 'any'}
+                          inputMode={['decimal', 'measurement'].includes(a.data_type) ? 'decimal' : a.data_type === 'number' ? 'numeric' : undefined}
                           {...(a.min_value != null ? { min: a.min_value } : {})}
                           {...(a.max_value != null ? { max: a.max_value } : {})}
                         />

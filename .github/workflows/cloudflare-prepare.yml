@@ -10,6 +10,7 @@ on:
       - "vite.cloudflare.config.ts"
       - "wrangler.jsonc"
       - "src/**"
+      - "drizzle/migrations/**"
       - "public/**"
       - ".github/workflows/cloudflare-prepare.yml"
   workflow_dispatch:
