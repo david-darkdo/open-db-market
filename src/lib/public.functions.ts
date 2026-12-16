@@ -316,6 +316,17 @@ export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () 
   }
 });
 
+export function formatNumericSpecUnit(
+  key: string | null | undefined,
+  unit: string | null | undefined,
+  val: number
+): string {
+  if ((key === "width_cm" || key === "height_cm") && unit === "m" && val >= 20) {
+    return `${val} cm`;
+  }
+  return `${val}${unit ? " " + unit : ""}`;
+}
+
 export const getListingFn = createServerFn({ method: "GET" })
   .inputValidator((i: { slug: string }) => i)
   .handler(async ({ data }) => {
@@ -338,7 +349,7 @@ export const getListingFn = createServerFn({ method: "GET" })
     const [attrs, media, seller, store, related] = await Promise.all([
       sb
         .from("listing_attribute_values")
-        .select("value_text,value_number,value_bool,attr:attribute_definitions(label,unit,data_type,sort_order)")
+        .select("value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type,sort_order)")
         .eq("listing_id", l.id),
       sb
         .from("listing_media")
@@ -383,9 +394,10 @@ export const getListingFn = createServerFn({ method: "GET" })
       : [];
     const specs = (attrs.data ?? [])
       .map((a) => {
-        const def = a.attr as { label: string; unit: string | null; data_type: string; sort_order: number } | null;
+        const def = a.attr as { key?: string; label: string; unit: string | null; data_type: string; sort_order: number } | null;
         const v =
-          (a.value_text ? a.value_text.split("|").join(", ") : null) ?? (a.value_number !== null ? `${a.value_number}${def?.unit ? " " + def.unit : ""}` : a.value_bool ? "Yes" : "No");
+          (a.value_text ? a.value_text.split("|").join(", ") : null) ??
+          (a.value_number !== null ? formatNumericSpecUnit(def?.key, def?.unit, a.value_number) : a.value_bool ? "Yes" : "No");
         return { label: def?.label ?? "", value: v, order: def?.sort_order ?? 0 };
       })
       .sort((a, b) => a.order - b.order);
