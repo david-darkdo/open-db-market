@@ -1,5 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
+import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
+
+function safeSetHeader(name: string, value: string) {
+  try {
+    setResponseHeader(name, value);
+  } catch {
+    // Ignore outside active HTTP SSR response contexts (e.g. unit tests)
+  }
+}
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { searchRpcArgs, type SearchInput } from "./search-input";
 import {
@@ -245,34 +253,29 @@ export const searchListingsFn = createServerFn({ method: "GET" })
 export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () => {
   try {
     const sb = await db();
-    const [n, c, s, lCounts, sCounts, sellersRes, storefrontsRes] = await Promise.all([
+    const [n, c, s, countsRes, showroomsRes] = await Promise.all([
       sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
       sb.from("categories").select("id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path)").eq("is_active", true).order("sort_order"),
       sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
-      sb.from("listings").select("category_id,subcategory_id,seller_id").eq("status", "published"),
-      sb.from("services").select("category_id,subcategory_id,seller_id").eq("status", "published"),
-      sb.from("sellers").select("id,status,is_verified").eq("status", "active"),
-      sb.from("storefronts").select("slug,display_name,city,state,seller_id").order("updated_at", { ascending: false }),
+      (sb as any).rpc("get_active_taxonomy_counts_v1"),
+      (sb as any).rpc("search_showrooms_v2", { p_limit: 100, p_offset: 0 }),
     ]);
 
-    const activeSellers = new Map<string, boolean>();
-    for (const sel of sellersRes.data ?? []) {
-      if ((sel as any).id) activeSellers.set((sel as any).id as string, Boolean((sel as any).is_verified));
-    }
+    const countPayload = (countsRes?.data ?? {}) as {
+      product_categories?: Array<{ category_id: string; count: number }>;
+      product_subcategories?: Array<{ subcategory_id: string; count: number }>;
+      service_categories?: Array<{ category_id: string; count: number }>;
+      service_subcategories?: Array<{ subcategory_id: string; count: number }>;
+    };
 
     const catCounts = new Map<string, number>();
     const subCounts = new Map<string, number>();
-    const sellerListingCounts = new Map<string, number>();
 
-    for (const row of [...(lCounts.data ?? []), ...(sCounts.data ?? [])]) {
-      const cid = (row as any).category_id as string | null;
-      const sid = (row as any).subcategory_id as string | null;
-      const selId = (row as any).seller_id as string | null;
-      if (cid) catCounts.set(cid, (catCounts.get(cid) ?? 0) + 1);
-      if (sid) subCounts.set(sid, (subCounts.get(sid) ?? 0) + 1);
-      if (selId && activeSellers.has(selId)) {
-        sellerListingCounts.set(selId, (sellerListingCounts.get(selId) ?? 0) + 1);
-      }
+    for (const row of [...(countPayload.product_categories ?? []), ...(countPayload.service_categories ?? [])]) {
+      if (row.category_id) catCounts.set(row.category_id, (catCounts.get(row.category_id) ?? 0) + Number(row.count ?? 0));
+    }
+    for (const row of [...(countPayload.product_subcategories ?? []), ...(countPayload.service_subcategories ?? [])]) {
+      if (row.subcategory_id) subCounts.set(row.subcategory_id, (subCounts.get(row.subcategory_id) ?? 0) + Number(row.count ?? 0));
     }
 
     const catSlugById = new Map<string, string>();
@@ -298,17 +301,18 @@ export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () 
       active_count: subCounts.get(sub.id as string) ?? 0,
     }));
 
-    const showrooms = (storefrontsRes.data ?? [])
-      .filter((st: any) => st.slug && st.seller_id && (sellerListingCounts.get(st.seller_id as string) ?? 0) > 0)
-      .map((st: any) => ({
+    const showrooms = ((showroomsRes?.data ?? []) as any[])
+      .filter((st) => st.slug && Number(st.active_listings_count ?? 0) > 0)
+      .map((st) => ({
         slug: st.slug as string,
         display_name: (st.display_name as string) || (st.slug as string),
         city: (st.city as string | null) ?? null,
         state: (st.state as string | null) ?? null,
-        is_verified: activeSellers.get(st.seller_id as string) ?? false,
-        item_count: sellerListingCounts.get(st.seller_id as string) ?? 0,
+        is_verified: Boolean(st.is_verified),
+        item_count: Number(st.active_listings_count ?? 0),
       }));
 
+    safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
     return { niches: n.data ?? [], categories, subcategories, showrooms };
   } catch (err) {
     console.error("getTaxonomyFn error:", err);
@@ -339,14 +343,86 @@ export const getListingFn = createServerFn({ method: "GET" })
       .eq("slug", data.slug)
       .eq("status", "published")
       .maybeSingle();
-    if (!l) return null;
+    if (!l) {
+      const { data: lc } = await (sb as any).rpc("resolve_public_url_lifecycle", {
+        p_entity_type: "product",
+        p_slug: data.slug,
+      });
+      if (lc?.outcome === "redirect" && lc?.target_path) {
+        return {
+          lifecycleStatus: "redirect" as const,
+          redirectStatus: Number(lc.http_status || 301),
+          targetPath: String(lc.target_path),
+        };
+      }
+      if (lc?.outcome === "temporarily_unavailable") {
+        safeSetHeader("X-Robots-Tag", "noindex, follow");
+        safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60");
+        return {
+          lifecycleStatus: "temporarily_unavailable" as const,
+          reason: String(lc.reason || "plan_quota_exceeded"),
+          entity: (lc.entity ?? null) as {
+            id?: string;
+            slug?: string;
+            title?: string;
+            primary_path?: string | null;
+            category_slug?: string | null;
+            category_name?: string | null;
+            subcategory_slug?: string | null;
+            subcategory_name?: string | null;
+            seller_slug?: string | null;
+            seller_name?: string | null;
+          } | null,
+        };
+      }
+      if (lc?.outcome === "gone") {
+        safeSetHeader("X-Robots-Tag", "noindex, follow");
+        safeSetHeader("X-Zitro-Http-Status", "410");
+        safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=120");
+        return {
+          lifecycleStatus: "gone" as const,
+          reason: String(lc.reason || "permanently_removed"),
+          entity: (lc.entity ?? null) as {
+            id?: string;
+            slug?: string;
+            title?: string;
+            category_slug?: string | null;
+            category_name?: string | null;
+            subcategory_slug?: string | null;
+            subcategory_name?: string | null;
+            seller_slug?: string | null;
+            seller_name?: string | null;
+          } | null,
+        };
+      }
+      return null;
+    }
     const { data: activeQuota, error: quotaError } = await sb.rpc("seller_entitlement", {
       _seller: l.seller_id,
       _key: "max_active_listings",
     });
     if (quotaError) throw new Error(quotaError.message);
-    if (Number(activeQuota ?? 0) <= 0) return null;
-    const [attrs, media, seller, store, related] = await Promise.all([
+    if (Number(activeQuota ?? 0) <= 0) {
+      safeSetHeader("X-Robots-Tag", "noindex, follow");
+      safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60");
+      return {
+        lifecycleStatus: "temporarily_unavailable" as const,
+        reason: "subscription_inactive",
+        entity: {
+          id: l.id,
+          slug: l.slug,
+          title: l.title,
+          primary_path: null,
+          category_slug: (l.category as any)?.slug ?? null,
+          category_name: (l.category as any)?.name ?? null,
+          subcategory_slug: (l.subcategory as any)?.slug ?? null,
+          subcategory_name: (l.subcategory as any)?.name ?? null,
+          seller_slug: null,
+          seller_name: null,
+        },
+      };
+    }
+    const [attrs, media, seller, store, related, recRpc] = await Promise.all([
       sb
         .from("listing_attribute_values")
         .select("value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type,sort_order)")
@@ -368,19 +444,18 @@ export const getListingFn = createServerFn({ method: "GET" })
             .neq("id", l.id)
             .limit(8)
         : Promise.resolve({ data: [] as never[], error: null }),
+      sb.rpc("recommend_listings", { p_listing: l.id, p_limit: 20 }).then(
+        (res) => res,
+        (err) => ({ data: [] as never[], error: err }),
+      ),
     ]);
     if ((related as any)?.error) {
       console.warn("[getListingFn] related products query error:", (related as any).error);
     }
-    // Recommendations are a separate discovery signal (category/family/location/likes/freshness), never the related set.
-    let recIds: string[] = [];
-    try {
-      const recRpc = await sb.rpc("recommend_listings", { p_listing: l.id, p_limit: 20 });
-      if (recRpc.error) console.warn("[getListingFn] recommend_listings rpc error:", recRpc.error);
-      else recIds = ((recRpc.data ?? []) as { listing_id: string }[]).map((r) => r.listing_id);
-    } catch (e) {
-      console.warn("[getListingFn] recommend_listings exception:", e);
+    if ((recRpc as any)?.error) {
+      console.warn("[getListingFn] recommend_listings rpc error:", (recRpc as any).error);
     }
+    const recIds: string[] = (((recRpc as any)?.data ?? []) as { listing_id: string }[]).map((r) => r.listing_id);
     const recRows = recIds.length
       ? (
           await sb
@@ -660,7 +735,11 @@ export const getListingFn = createServerFn({ method: "GET" })
       enhancedBreadcrumbEnabled,
     });
 
+    safeSetHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
+    safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+
     return {
+      lifecycleStatus: "active" as const,
       listing: l,
       specs,
       media: m,
@@ -711,6 +790,22 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     if (!store) {
       const redirectToSlug = await resolveShowroomSlugRedirect(sb, data.slug);
       if (redirectToSlug) return { redirectToSlug };
+      const { data: lc } = await (sb as any).rpc("resolve_public_url_lifecycle", {
+        p_entity_type: "showroom",
+        p_slug: data.slug,
+      });
+      if (lc?.outcome === "redirect" && lc?.target_path?.startsWith("/s/")) {
+        return { redirectToSlug: String(lc.target_path).slice(3) };
+      }
+      if (lc?.outcome === "gone") {
+        safeSetHeader("X-Robots-Tag", "noindex, follow");
+        safeSetHeader("X-Zitro-Http-Status", "410");
+        return {
+          lifecycleStatus: "gone" as const,
+          reason: String(lc.reason || "showroom_closed"),
+          entity: (lc.entity ?? null) as { title?: string } | null,
+        };
+      }
       return null;
     }
 
@@ -783,16 +878,25 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     }
     const showroomFamilies = Array.from(famMap.values());
 
+    const activeProductCount = subscriptionActive ? countResult.count ?? 0 : 0;
+    const activeServiceCount = subscriptionActive ? (servicesResult.data?.length ?? 0) : 0;
+    const isEmptyOrInactive = !subscriptionActive || (activeProductCount === 0 && activeServiceCount === 0);
+
+    safeSetHeader("X-Robots-Tag", isEmptyOrInactive ? "noindex, follow" : "index, follow, max-image-preview:large");
+    safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+
     return {
+      lifecycleStatus: "active" as const,
       store,
       seller: sellerResult.data,
       facets: subscriptionActive ? facetsResult.data ?? [] : [],
       families: subscriptionActive ? showroomFamilies : [],
-      productCount: subscriptionActive ? countResult.count ?? 0 : 0,
+      productCount: activeProductCount,
       followerCount: Number(followersResult.data ?? 0),
       services: subscriptionActive ? servicesResult.data ?? [] : [],
       initialListings: subscriptionActive ? firstPageListings : [],
       subscriptionActive,
+      isEmptyOrInactive,
     };
   });
 
@@ -1215,8 +1319,53 @@ export const getServiceFn = createServerFn({ method: "GET" })
         console.error("getServiceFn query error:", error);
         return null;
       }
-      if (!s) return null;
-      if (s.seller && s.seller.status !== "active") return null;
+      if (!s) {
+        const { data: lc } = await (sb as any).rpc("resolve_public_url_lifecycle", {
+          p_entity_type: "service",
+          p_slug: data.slug,
+        });
+        if (lc?.outcome === "redirect" && lc?.target_path) {
+          return {
+            lifecycleStatus: "redirect" as const,
+            redirectStatus: Number(lc.http_status || 301),
+            targetPath: String(lc.target_path),
+          };
+        }
+        if (lc?.outcome === "temporarily_unavailable") {
+          safeSetHeader("X-Robots-Tag", "noindex, follow");
+          safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60");
+          return {
+            lifecycleStatus: "temporarily_unavailable" as const,
+            reason: String(lc.reason || "plan_quota_exceeded"),
+            entity: lc.entity ?? null,
+          };
+        }
+        if (lc?.outcome === "gone") {
+          safeSetHeader("X-Robots-Tag", "noindex, follow");
+          safeSetHeader("X-Zitro-Http-Status", "410");
+          safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=120");
+          return {
+            lifecycleStatus: "gone" as const,
+            reason: String(lc.reason || "permanently_removed"),
+            entity: lc.entity ?? null,
+          };
+        }
+        return null;
+      }
+      if (s.seller && s.seller.status !== "active") {
+        safeSetHeader("X-Robots-Tag", "noindex, follow");
+        return {
+          lifecycleStatus: "temporarily_unavailable" as const,
+          reason: "seller_inactive",
+          entity: {
+            id: s.id,
+            slug: s.slug,
+            title: s.title,
+            category_slug: (s.category as any)?.slug ?? null,
+            category_name: (s.category as any)?.name ?? null,
+          },
+        };
+      }
 
       // Entitlement check
       const { data: quota, error: quotaErr } = await sb.rpc("seller_entitlement", {
@@ -1226,7 +1375,20 @@ export const getServiceFn = createServerFn({ method: "GET" })
       if (quotaErr) {
         console.error("service entitlement error:", quotaErr);
       }
-      if (Number(quota ?? 0) <= 0) return null;
+      if (Number(quota ?? 0) <= 0) {
+        safeSetHeader("X-Robots-Tag", "noindex, follow");
+        return {
+          lifecycleStatus: "temporarily_unavailable" as const,
+          reason: "subscription_inactive",
+          entity: {
+            id: s.id,
+            slug: s.slug,
+            title: s.title,
+            category_slug: (s.category as any)?.slug ?? null,
+            category_name: (s.category as any)?.name ?? null,
+          },
+        };
+      }
 
       const { data: store } = await sb
         .from("storefronts")
@@ -1234,7 +1396,11 @@ export const getServiceFn = createServerFn({ method: "GET" })
         .eq("seller_id", s.seller_id)
         .maybeSingle();
 
+      safeSetHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
+      safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+
       return {
+        lifecycleStatus: "active" as const,
         service: s,
         store: store ?? null,
         media: (s.service_media ?? [])
@@ -1299,7 +1465,7 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
       } | null;
       const mode: "product" | "service" = nicheObj?.mode === "service" ? "service" : "product";
 
-      const [subsRes, siblingsRes, pubListingsCounts, pubServicesCounts] = await Promise.all([
+      const [subsRes, siblingsRes, countsRes] = await Promise.all([
         sb
           .from("subcategories")
           .select("id,name,slug,category_id")
@@ -1314,17 +1480,23 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
           .neq("id", catRow.id)
           .order("sort_order")
           .limit(24),
-        sb.from("listings").select("category_id,subcategory_id").eq("status", "published"),
-        sb.from("services").select("category_id,subcategory_id").eq("status", "published"),
+        (sb as any).rpc("get_active_taxonomy_counts_v1"),
       ]);
+
+      const countPayload = (countsRes?.data ?? {}) as {
+        product_categories?: Array<{ category_id: string; count: number }>;
+        product_subcategories?: Array<{ subcategory_id: string; count: number }>;
+        service_categories?: Array<{ category_id: string; count: number }>;
+        service_subcategories?: Array<{ subcategory_id: string; count: number }>;
+      };
 
       const catItemCounts = new Map<string, number>();
       const subItemCounts = new Map<string, number>();
-      for (const row of [...(pubListingsCounts.data ?? []), ...(pubServicesCounts.data ?? [])]) {
-        const cid = (row as any).category_id as string | null;
-        const sid = (row as any).subcategory_id as string | null;
-        if (cid) catItemCounts.set(cid, (catItemCounts.get(cid) ?? 0) + 1);
-        if (sid) subItemCounts.set(sid, (subItemCounts.get(sid) ?? 0) + 1);
+      for (const row of [...(countPayload.product_categories ?? []), ...(countPayload.service_categories ?? [])]) {
+        if (row.category_id) catItemCounts.set(row.category_id, (catItemCounts.get(row.category_id) ?? 0) + Number(row.count ?? 0));
+      }
+      for (const row of [...(countPayload.product_subcategories ?? []), ...(countPayload.service_subcategories ?? [])]) {
+        if (row.subcategory_id) subItemCounts.set(row.subcategory_id, (subItemCounts.get(row.subcategory_id) ?? 0) + Number(row.count ?? 0));
       }
 
       const subcategories = (subsRes.data ?? []).map((s: any) => ({
@@ -1376,6 +1548,8 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
         });
         const total = svcRes.total ?? 0;
         const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        safeSetHeader("X-Robots-Tag", total === 0 ? "noindex, follow" : "index, follow, max-image-preview:large");
+        safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
         return {
           mode,
           category: categoryInfo,
@@ -1403,6 +1577,8 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
       });
       const total = prodRes.total ?? 0;
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      safeSetHeader("X-Robots-Tag", total === 0 ? "noindex, follow" : "index, follow, max-image-preview:large");
+      safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
       return {
         mode,
         category: categoryInfo,

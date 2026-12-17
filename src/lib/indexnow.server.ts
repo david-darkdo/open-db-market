@@ -157,7 +157,7 @@ export async function submitIndexNowBatch(
   const payload = {
     host: INDEXNOW_HOST,
     key,
-    keyLocation: `${SITE_ORIGIN}/indexnow.txt`,
+    keyLocation: `${SITE_ORIGIN}/${key}.txt`,
     urlList: urls,
   };
 

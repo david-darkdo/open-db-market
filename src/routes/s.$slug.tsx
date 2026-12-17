@@ -55,7 +55,19 @@ export const Route = createFileRoute('/s/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(showroomQuery(params.slug)),
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Showroom unavailable');
+    if ('lifecycleStatus' in loaderData && loaderData.lifecycleStatus === 'gone') {
+      return buildSeoHead({
+        title: loaderData.entity?.title ? `${loaderData.entity.title} — Closed` : 'Showroom Closed',
+        description: 'This business showroom is permanently closed on Zitro Market.',
+        noindex: true,
+        follow: true,
+      });
+    }
+    if ('redirectToSlug' in loaderData || !('store' in loaderData)) {
+      return unavailableHead('Showroom unavailable');
+    }
     const isService = loaderData.seller?.mode === 'service';
+    const isEmptyOrInactive = Boolean(loaderData.isEmptyOrInactive);
     const store = loaderData.store;
     const loc = [store.city, store.state].filter(Boolean).join(', ');
     const facetNames = Array.from(
@@ -90,7 +102,9 @@ export const Route = createFileRoute('/s/$slug')({
       path: `/s/${params.slug}`,
       image: publicMediaUrl(store.cover?.storage_path ?? store.avatar?.storage_path, 'detail'),
       type: 'profile',
-      jsonLd: [showroomJsonLd, ...(breadcrumbs ? [breadcrumbs] : [])],
+      noindex: isEmptyOrInactive,
+      follow: true,
+      jsonLd: isEmptyOrInactive ? [] : [showroomJsonLd, ...(breadcrumbs ? [breadcrumbs] : [])],
     });
   },
   pendingComponent: ShowroomSkeleton,
@@ -121,9 +135,30 @@ function ShowroomSkeleton() {
 
 function Showroom() {
   const { slug } = Route.useParams();
+  const { data } = useSuspenseQuery(showroomQuery(slug));
+  if ('lifecycleStatus' in data && data.lifecycleStatus === 'gone') {
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-16 text-center">
+        <h1 className="font-display text-2xl font-extrabold">Showroom Closed</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          This storefront has been closed and is no longer accepting enquiries on Zitro Market.
+        </p>
+        <div className="mt-6 flex justify-center gap-3">
+          <Button asChild variant="default"><Link to="/">Explore Marketplace</Link></Button>
+          <Button asChild variant="outline"><Link to="/map">Browse Active Showrooms</Link></Button>
+        </div>
+      </main>
+    );
+  }
+  if (!('store' in data)) return null;
+  return <ActiveShowroomView data={data} slug={slug} />;
+}
+
+type ActiveShowroomData = Extract<Awaited<ReturnType<typeof getShowroomFn>>, { store: any }>;
+
+function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: string }) {
   const navigate = useNavigate();
   const [slugNotice, setSlugNotice] = useState<string | null>(null);
-  const { data } = useSuspenseQuery(showroomQuery(slug));
   const { user, loading: authLoading } = useAuth();
   const { data: mySeller, isLoading: sellerLoading } = useMySeller(user?.id);
   const isOwner = !!mySeller && mySeller.id === data.seller.id;

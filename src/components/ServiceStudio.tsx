@@ -200,8 +200,9 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
       ) : (
         <div className="mt-6 divide-y rounded-xl border bg-card">
           {services.map((s) => {
+            const isQuotaPaused = s.status === 'published' && Boolean((s as any).quota_paused_at);
             const sched = scheduleByItemId.get(s.id);
-            const refreshText = s.status === 'published' ? formatNextRefreshLabel(sched) : '';
+            const refreshText = s.status === 'published' && !isQuotaPaused ? formatNextRefreshLabel(sched) : '';
             return (
               <div key={s.id} className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
@@ -209,13 +210,18 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
                     <h3 className="font-display text-base font-bold">{s.title}</h3>
                     <span
                       className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                        s.status === 'published'
+                        s.status === 'published' && !isQuotaPaused
                           ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                          : 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
+                          : 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
                       }`}
                     >
-                      {s.status}
+                      {isQuotaPaused ? 'Paused (Plan Quota)' : s.status}
                     </span>
+                    {isQuotaPaused && (
+                      <Link to="/subscription" className="text-[11px] font-semibold text-primary hover:underline">
+                        Renew / upgrade to restore
+                      </Link>
+                    )}
                     {refreshText && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
                         <RefreshCw className="size-3" />

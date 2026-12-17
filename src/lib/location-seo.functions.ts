@@ -108,6 +108,7 @@ export function buildLocationLandingCopy(data: LocationLandingData): {
   intro: string;
   priceRangeText: string | null;
 } {
+  const locSlug = data.location?.slug?.toLowerCase() ?? "";
   const subjectName = data.subcategory?.name ?? data.category.name;
   const placeName = data.location ? data.location.name : data.country.name;
   const fullPlace = data.location
@@ -128,21 +129,41 @@ export function buildLocationLandingCopy(data: LocationLandingData): {
     }
   }
 
-  const h1 = `${subjectName} in ${placeName}`;
+  const h1 =
+    locSlug === "dei-dei"
+      ? `${subjectName} in Dei-Dei Building Materials Market, Abuja`
+      : `${subjectName} in ${placeName}`;
+
   const seoTitle =
     eligible_count > 0 && priceRangeText
-      ? `${subjectName} in ${placeName} – Prices from ${formatMoney(min_amount, currency_code)} | ${SITE_NAME}`
-      : `${subjectName} in ${placeName} | ${SITE_NAME}`;
+      ? locSlug === "dei-dei"
+        ? `${subjectName} at Dei-Dei Market, Abuja – From ${formatMoney(min_amount, currency_code)} | ${SITE_NAME}`
+        : `${subjectName} in ${placeName} – Prices from ${formatMoney(min_amount, currency_code)} | ${SITE_NAME}`
+      : `${h1} | ${SITE_NAME}`;
 
   const introParts: string[] = [];
   if (eligible_count > 0) {
-    introParts.push(
-      `Browse ${eligible_count} published ${subjectName.toLowerCase()} listing${eligible_count === 1 ? "" : "s"} in ${fullPlace} from ${distinct_sellers} active seller${distinct_sellers === 1 ? "" : "s"} on ${SITE_NAME}.`,
-    );
+    if (locSlug === "dei-dei") {
+      introParts.push(
+        `Source ${subjectName.toLowerCase()} directly from ${distinct_sellers} active showroom${distinct_sellers === 1 ? "" : "s"} in the Dei-Dei International Building Materials Market hub (${eligible_count} live listing${eligible_count === 1 ? "" : "s"}).`,
+      );
+    } else if (locSlug === "abuja") {
+      introParts.push(
+        `Compare ${eligible_count} verified ${subjectName.toLowerCase()} listing${eligible_count === 1 ? "" : "s"} from ${distinct_sellers} active showroom${distinct_sellers === 1 ? "" : "s"} delivering across Abuja FCT — including Wuse, Garki, Lugbe, Kubwa, and Dei-Dei.`,
+      );
+    } else {
+      introParts.push(
+        `Browse ${eligible_count} published ${subjectName.toLowerCase()} listing${eligible_count === 1 ? "" : "s"} in ${fullPlace} from ${distinct_sellers} active seller${distinct_sellers === 1 ? "" : "s"} on ${SITE_NAME}.`,
+      );
+    }
     if (priceRangeText) {
       introParts.push(`Listed prices currently range from ${priceRangeText}.`);
     }
-    if (data.location?.metro_city_name && data.location.metro_city_name.toLowerCase() !== data.location.name.toLowerCase()) {
+    if (
+      locSlug !== "dei-dei" &&
+      data.location?.metro_city_name &&
+      data.location.metro_city_name.toLowerCase() !== data.location.name.toLowerCase()
+    ) {
       introParts.push(`Part of the wider ${data.location.metro_city_name} metropolitan area.`);
     }
   } else {
@@ -154,7 +175,9 @@ export function buildLocationLandingCopy(data: LocationLandingData): {
   const intro = introParts.join(" ");
   const description =
     eligible_count > 0
-      ? `${intro} Compare specifications, showroom profiles and enquire directly.`
+      ? locSlug === "dei-dei"
+        ? `${intro} Compare bulk supply terms, wholesale rates, and Dei-Dei showroom contacts.`
+        : `${intro} Compare specifications, showroom profiles and enquire directly.`
       : intro;
 
   return { h1, seoTitle, description, intro, priceRangeText };

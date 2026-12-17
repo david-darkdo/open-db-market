@@ -1,4 +1,4 @@
-import { createFileRoute, Link, notFound, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, notFound, redirect, useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { trackPageView, trackWhatsAppInquiry } from '@/lib/telemetry';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
@@ -20,6 +20,9 @@ const serviceQuery = (slug: string) =>
     queryFn: async () => {
       const res = await getServiceFn({ data: { slug } });
       if (!res) throw notFound();
+      if (res.lifecycleStatus === 'redirect') {
+        throw redirect({ href: res.targetPath, statusCode: res.redirectStatus === 302 ? 302 : 301 });
+      }
       return res;
     },
     staleTime: 60_000,
@@ -29,6 +32,26 @@ export const Route = createFileRoute('/service/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(serviceQuery(params.slug)),
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Service unavailable');
+    if (loaderData.lifecycleStatus === 'temporarily_unavailable') {
+      return buildSeoHead({
+        title: loaderData.entity?.title ? `${loaderData.entity.title} — Currently Unavailable` : 'Service Temporarily Unavailable',
+        description: 'This service offering is temporarily paused while the provider updates their plan on Zitro Market.',
+        path: `/service/${params.slug}`,
+        noindex: true,
+        follow: true,
+      });
+    }
+    if (loaderData.lifecycleStatus === 'gone') {
+      return buildSeoHead({
+        title: loaderData.entity?.title ? `${loaderData.entity.title} — Removed` : 'Service Permanently Removed',
+        description: 'This service listing has been permanently removed from Zitro Market.',
+        noindex: true,
+        follow: true,
+      });
+    }
+    if (loaderData.lifecycleStatus !== 'active') {
+      return unavailableHead('Service unavailable');
+    }
     const s = loaderData.service;
     const store = loaderData.store;
     const cat = s.category as { name: string; slug: string } | null;
@@ -92,8 +115,48 @@ export const Route = createFileRoute('/service/$slug')({
 
 function ServiceDetailPage() {
   const { slug } = Route.useParams();
-  const navigate = useNavigate();
   const { data } = useSuspenseQuery(serviceQuery(slug));
+
+  if (data.lifecycleStatus === 'temporarily_unavailable' || data.lifecycleStatus === 'gone') {
+    const isGone = data.lifecycleStatus === 'gone';
+    const ent = data.entity as any;
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-16">
+        <div className="rounded-2xl border bg-card p-8 text-center shadow-sm">
+          <h1 className="font-display text-2xl font-extrabold">
+            {ent?.title || (isGone ? 'Service Permanently Removed' : 'Service Temporarily Unavailable')}
+          </h1>
+          <p className="mx-auto mt-3 max-w-lg text-sm text-muted-foreground">
+            {isGone
+              ? 'This service listing has been permanently removed from Zitro Market.'
+              : 'This service is temporarily paused while the provider updates their subscription or availability.'}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            {ent?.category_slug && (
+              <Button asChild variant="default">
+                <Link to="/c/$category" params={{ category: ent.category_slug }}>
+                  Browse {ent.category_name || 'Category'}
+                </Link>
+              </Button>
+            )}
+            <Button asChild variant="outline">
+              <Link to="/services">Explore All Services</Link>
+            </Button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (data.lifecycleStatus !== 'active') return null;
+
+  return <ActiveServiceView data={data} slug={slug} />;
+}
+
+type ActiveServiceData = Extract<Awaited<ReturnType<typeof getServiceFn>>, { lifecycleStatus: 'active' }>;
+
+function ActiveServiceView({ data, slug }: { data: ActiveServiceData; slug: string }) {
+  const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
   const { data: mySeller, isLoading: sellerLoading } = useMySeller(user?.id);
 

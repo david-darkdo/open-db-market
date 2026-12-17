@@ -156,14 +156,26 @@ export function ProductStudio({
 
       <div className="divide-y rounded-xl border bg-card">
         {listings.map(l => {
+          const isQuotaPaused = l.status === 'published' && Boolean((l as any).quota_paused_at);
           const sched = scheduleByItemId.get(l.id);
-          const refreshText = l.status === 'published' ? formatNextRefreshLabel(sched) : '';
+          const refreshText = l.status === 'published' && !isQuotaPaused ? formatNextRefreshLabel(sched) : '';
           return (
             <div key={l.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
               <div className="space-y-1">
                 <h2 className="text-sm font-bold">{l.title}</h2>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span className="capitalize font-medium">{l.status}</span>
+                  {isQuotaPaused ? (
+                    <>
+                      <span className="inline-flex items-center rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 border border-amber-500/20">
+                        Paused (Plan Quota)
+                      </span>
+                      <Link to="/subscription" className="text-[11px] font-semibold text-primary hover:underline">
+                        Renew / upgrade to restore
+                      </Link>
+                    </>
+                  ) : (
+                    <span className="capitalize font-medium">{l.status}</span>
+                  )}
                   {refreshText && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
                       <RefreshCw className="size-3" />

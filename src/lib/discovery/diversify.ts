@@ -94,47 +94,55 @@ export function diversifyMarketplaceStream<T>(
     return pool.map((p) => p.raw);
   }
 
-  // Rolling history initialized with prior page tail for seamless pagination continuity
+  // O(1)-lookup rolling history initialized with prior page tail for pagination continuity
   const sellerHistory: string[] = [...(config.priorSellerKeys ?? []).map((s) => s.toLowerCase().trim())];
   const categoryHistory: string[] = [...(config.priorCategoryKeys ?? []).map((c) => c.toLowerCase().trim())];
+
+  const bucketKeyOf = (meta: DiversifiableItem) =>
+    mode === 'category' ? meta.subcategoryKey || meta.categoryKey : meta.categoryKey;
+
+  const sellerTotalCounts = new Map<string, number>();
+  for (const s of sellerHistory) {
+    sellerTotalCounts.set(s, (sellerTotalCounts.get(s) ?? 0) + 1);
+  }
+  const categoryTotalCounts = new Map<string, number>();
+  for (const c of categoryHistory) {
+    categoryTotalCounts.set(c, (categoryTotalCounts.get(c) ?? 0) + 1);
+  }
+
+  const remainingSellerCounts = new Map<string, number>();
+  const remainingCategoryCounts = new Map<string, number>();
+  for (const item of pool) {
+    const sk = item.meta.sellerKey;
+    const ck = bucketKeyOf(item.meta);
+    remainingSellerCounts.set(sk, (remainingSellerCounts.get(sk) ?? 0) + 1);
+    remainingCategoryCounts.set(ck, (remainingCategoryCounts.get(ck) ?? 0) + 1);
+  }
 
   const remaining = [...pool];
   const result: T[] = [];
 
-  function getDistinctInterveningSellers(sellerKey: string): number {
+  function getDistinctInterveningSellers(sellerKey: string, capGap: number): number {
     const lastIdx = sellerHistory.lastIndexOf(sellerKey);
     if (lastIdx === -1) return Infinity;
+    const tailLen = sellerHistory.length - 1 - lastIdx;
+    if (tailLen <= 0) return 0;
     const distinct = new Set<string>();
     for (let i = lastIdx + 1; i < sellerHistory.length; i++) {
       distinct.add(sellerHistory[i]);
+      if (distinct.size >= capGap) break;
     }
     return distinct.size;
   }
 
   while (remaining.length > 0) {
-    // Count distinct remaining sellers and categories/subcategories right now
-    const activeSellers = new Set<string>();
-    const activeCategories = new Set<string>();
-
-    for (const item of remaining) {
-      activeSellers.add(item.meta.sellerKey);
-      const bucketKey =
-        mode === 'category'
-          ? item.meta.subcategoryKey || item.meta.categoryKey
-          : item.meta.categoryKey;
-      activeCategories.add(bucketKey);
-    }
-
-    const distinctSellersCount = activeSellers.size;
-    const distinctCategoriesCount = activeCategories.size;
+    const distinctSellersCount = remainingSellerCounts.size;
+    const distinctCategoriesCount = remainingCategoryCounts.size;
 
     const lastSeller = sellerHistory.length > 0 ? sellerHistory[sellerHistory.length - 1] : null;
     const lastCategory = categoryHistory.length > 0 ? categoryHistory[categoryHistory.length - 1] : null;
 
-    const targetSellerGap = Math.min(
-      sellerCooldownTarget,
-      Math.max(0, distinctSellersCount - 1)
-    );
+    const targetSellerGap = Math.min(sellerCooldownTarget, Math.max(0, distinctSellersCount - 1));
     const maxSellerAllowedIn8 = Math.max(
       maxPerSellerInShortWindow,
       Math.ceil(8 / Math.max(1, distinctSellersCount))
@@ -144,57 +152,65 @@ export function diversifyMarketplaceStream<T>(
       Math.ceil(8 / Math.max(1, distinctCategoriesCount))
     );
 
-    const window8Sellers = sellerHistory.slice(-8);
-    const window8Categories = categoryHistory.slice(-8);
+    const window8SellersCount = new Map<string, number>();
+    for (let i = Math.max(0, sellerHistory.length - 8); i < sellerHistory.length; i++) {
+      const s = sellerHistory[i];
+      window8SellersCount.set(s, (window8SellersCount.get(s) ?? 0) + 1);
+    }
+    const window8CategoriesCount = new Map<string, number>();
+    for (let i = Math.max(0, categoryHistory.length - 8); i < categoryHistory.length; i++) {
+      const c = categoryHistory[i];
+      window8CategoriesCount.set(c, (window8CategoriesCount.get(c) ?? 0) + 1);
+    }
 
-    // Build hierarchical filter predicates from strictest to relaxed
+    const sellerGapCache = new Map<string, number>();
+    const sellerGapFor = (sKey: string) => {
+      let g = sellerGapCache.get(sKey);
+      if (g === undefined) {
+        g = getDistinctInterveningSellers(sKey, targetSellerGap);
+        sellerGapCache.set(sKey, g);
+      }
+      return g;
+    };
+
     type Predicate = (cand: { meta: DiversifiableItem }) => boolean;
     const candidatePredicates: Predicate[] = [];
 
-    // Pass 1: Strictest - seller gap >= target, seller window ok, cat gap ok, cat window ok
     candidatePredicates.push((cand) => {
       const sKey = cand.meta.sellerKey;
-      const cKey =
-        mode === 'category'
-          ? cand.meta.subcategoryKey || cand.meta.categoryKey
-          : cand.meta.categoryKey;
+      const cKey = bucketKeyOf(cand.meta);
 
       if (distinctSellersCount > 1 && sKey === lastSeller) return false;
-      if (getDistinctInterveningSellers(sKey) < targetSellerGap) return false;
-      if (window8Sellers.filter((s) => s === sKey).length >= maxSellerAllowedIn8) return false;
+      if (sellerGapFor(sKey) < targetSellerGap) return false;
+      if ((window8SellersCount.get(sKey) ?? 0) >= maxSellerAllowedIn8) return false;
 
       if (distinctCategoriesCount > 1 && cKey === lastCategory) return false;
-      if (window8Categories.filter((c) => c === cKey).length >= maxCatAllowedIn8) return false;
+      if ((window8CategoriesCount.get(cKey) ?? 0) >= maxCatAllowedIn8) return false;
       return true;
     });
 
-    // Pass 2: Keep full seller cooldown, relax category constraints
     candidatePredicates.push((cand) => {
       const sKey = cand.meta.sellerKey;
       if (distinctSellersCount > 1 && sKey === lastSeller) return false;
-      if (getDistinctInterveningSellers(sKey) < targetSellerGap) return false;
-      if (window8Sellers.filter((s) => s === sKey).length >= maxSellerAllowedIn8) return false;
+      if (sellerGapFor(sKey) < targetSellerGap) return false;
+      if ((window8SellersCount.get(sKey) ?? 0) >= maxSellerAllowedIn8) return false;
       return true;
     });
 
-    // Pass 3: Progressively relax seller cooldown, but NEVER pick last seller if distinctSellersCount > 1
     for (let gap = targetSellerGap - 1; gap >= 1; gap--) {
       const g = gap;
       candidatePredicates.push((cand) => {
         const sKey = cand.meta.sellerKey;
         if (distinctSellersCount > 1 && sKey === lastSeller) return false;
-        if (getDistinctInterveningSellers(sKey) < g) return false;
-        if (window8Sellers.filter((s) => s === sKey).length >= maxSellerAllowedIn8) return false;
+        if (sellerGapFor(sKey) < g) return false;
+        if ((window8SellersCount.get(sKey) ?? 0) >= maxSellerAllowedIn8) return false;
         return true;
       });
     }
 
-    // Pass 4: Any item from a different seller
     if (distinctSellersCount > 1) {
       candidatePredicates.push((cand) => cand.meta.sellerKey !== lastSeller);
     }
-
-    // Pass 5: Fallback if only 1 seller or all else failed
     candidatePredicates.push(() => true);
 
     let chosenIdx = -1;
@@ -208,14 +224,10 @@ export function diversifyMarketplaceStream<T>(
         if (!predicate(cand)) continue;
 
         const sKey = cand.meta.sellerKey;
-        const cKey =
-          mode === 'category'
-            ? cand.meta.subcategoryKey || cand.meta.categoryKey
-            : cand.meta.categoryKey;
+        const cKey = bucketKeyOf(cand.meta);
 
-        // Calculate dynamic novelty bonus to reward unseen/under-represented sellers and categories
-        const totalSellerAppearances = sellerHistory.filter((s) => s === sKey).length;
-        const totalCategoryAppearances = categoryHistory.filter((c) => c === cKey).length;
+        const totalSellerAppearances = sellerTotalCounts.get(sKey) ?? 0;
+        const totalCategoryAppearances = categoryTotalCounts.get(cKey) ?? 0;
 
         const sellerNoveltyBonus =
           totalSellerAppearances === 0 ? 6.0 : Math.max(0, 3.0 - totalSellerAppearances * 0.75);
@@ -245,13 +257,23 @@ export function diversifyMarketplaceStream<T>(
     }
 
     const [selected] = remaining.splice(chosenIdx, 1);
+    const chosenSeller = selected.meta.sellerKey;
+    const chosenCat = bucketKeyOf(selected.meta);
+
     result.push(selected.raw);
-    sellerHistory.push(selected.meta.sellerKey);
-    categoryHistory.push(
-      mode === 'category'
-        ? selected.meta.subcategoryKey || selected.meta.categoryKey
-        : selected.meta.categoryKey
-    );
+    sellerHistory.push(chosenSeller);
+    categoryHistory.push(chosenCat);
+
+    sellerTotalCounts.set(chosenSeller, (sellerTotalCounts.get(chosenSeller) ?? 0) + 1);
+    categoryTotalCounts.set(chosenCat, (categoryTotalCounts.get(chosenCat) ?? 0) + 1);
+
+    const remSel = (remainingSellerCounts.get(chosenSeller) ?? 1) - 1;
+    if (remSel <= 0) remainingSellerCounts.delete(chosenSeller);
+    else remainingSellerCounts.set(chosenSeller, remSel);
+
+    const remCat = (remainingCategoryCounts.get(chosenCat) ?? 1) - 1;
+    if (remCat <= 0) remainingCategoryCounts.delete(chosenCat);
+    else remainingCategoryCounts.set(chosenCat, remCat);
   }
 
   return result;

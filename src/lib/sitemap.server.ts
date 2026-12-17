@@ -5,7 +5,14 @@ export const SITEMAP_SHARD_SIZE = 10_000;
 export const SITEMAP_PAGE_SIZE = 1_000;
 
 export const SITEMAP_CACHE_CONTROL =
-  'public, max-age=0, s-maxage=900, stale-while-revalidate=86400';
+  'public, max-age=0, s-maxage=120, stale-while-revalidate=600';
+
+const SITEMAP_MEMORY_TTL_MS = 60_000;
+let cachedInventory: { expiresAt: number; value: EligibleSitemapInventory } | null = null;
+
+export function clearSitemapInventoryCache(): void {
+  cachedInventory = null;
+}
 
 export interface SitemapUrlEntry {
   loc: string;
@@ -339,322 +346,109 @@ export async function batchResolveSellerEntitlements(
 
 /**
  * Query the database for all genuinely public, active, and indexable URLs
- * following Zitro Market's strict eligibility and pagination rules.
- * Never silently truncates inventory or masks database failures.
+ * via the single authoritative SECURITY DEFINER parity RPC (`get_sitemap_eligible_inventory_v1`),
+ * backed by a short 60s in-memory cache so burst crawler & Worker requests do zero redundant fanout.
  */
 export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInventory> {
+  if (cachedInventory && Date.now() < cachedInventory.expiresAt) {
+    return cachedInventory.value;
+  }
+
   const sb = publicDb();
-  const nowIso = new Date().toISOString();
+  const { data, error } = await (sb as any).rpc('get_sitemap_eligible_inventory_v1');
 
-  // 1. Fetch batched seller entitlements in 3 clean paginated queries (zero N+1)
-  const { eligibleProductSellers, eligibleServiceSellers } =
-    await batchResolveSellerEntitlements(sb, nowIso);
+  if (error || !data) {
+    throw new SitemapDatabaseError(
+      `Sitemap eligibility RPC failed: ${error?.message ?? 'empty payload'}`,
+      error
+    );
+  }
 
-  // 2. Fetch published listings with deterministic ordering & pagination
-  const rawListings = await fetchAllRowsPaginated<{
-    id: string;
-    slug: string;
-    title: string;
-    description: string | null;
-    seller_id: string;
-    category_id: string | null;
-    subcategory_id: string | null;
-    updated_at: string | null;
-    published_at: string | null;
-  }>((from, to) =>
-    sb
-      .from('listings')
-      .select('id,slug,title,description,seller_id,category_id,subcategory_id,updated_at,published_at')
-      .eq('status', 'published')
-      .order('published_at', { ascending: false })
-      .order('id', { ascending: true })
-      .range(from, to)
-  );
+  const payload = data as {
+    generated_at?: string;
+    location_sitemaps_enabled?: boolean;
+    categories?: Array<{ slug: string; lastmod_at?: string | null; item_count?: number }>;
+    subcategories?: Array<{ slug: string; category_slug: string; lastmod_at?: string | null; item_count?: number }>;
+    products?: Array<{ slug: string; lastmod_at?: string | null }>;
+    services?: Array<{ slug: string; lastmod_at?: string | null }>;
+    showrooms?: Array<{ slug: string; lastmod_at?: string | null; item_count?: number }>;
+    locations?: Array<{ canonical_path: string; lastmod_at?: string | null }>;
+  };
 
-  // 3. Fetch published services with deterministic ordering & pagination
-  const rawServices = await fetchAllRowsPaginated<{
-    id: string;
-    slug: string;
-    title: string;
-    description: string | null;
-    seller_id: string;
-    category_id: string | null;
-    subcategory_id: string | null;
-    updated_at: string | null;
-    published_at: string | null;
-  }>((from, to) =>
-    sb
-      .from('services')
-      .select('id,slug,title,description,seller_id,category_id,subcategory_id,updated_at,published_at')
-      .eq('status', 'published')
-      .order('published_at', { ascending: false })
-      .order('id', { ascending: true })
-      .range(from, to)
-  );
-
-  // 4. Fetch storefronts with deterministic ordering & pagination
-  const rawStorefronts = await fetchAllRowsPaginated<{
-    slug: string;
-    display_name: string;
-    bio: string | null;
-    tagline: string | null;
-    seller_id: string;
-    created_at: string | null;
-  }>((from, to) =>
-    sb
-      .from('storefronts')
-      .select('slug,display_name,bio,tagline,seller_id,created_at')
-      .order('seller_id', { ascending: true })
-      .range(from, to)
-  );
-
-  // 5. Fetch active categories with deterministic ordering & pagination
-  const rawCategories = await fetchAllRowsPaginated<{
-    id: string;
-    slug: string;
-    name: string;
-    is_active: boolean;
-    updated_at: string | null;
-  }>((from, to) =>
-    sb
-      .from('categories')
-      .select('id,slug,name,is_active,updated_at')
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, to)
-  );
-
-  // 6. Fetch active subcategories with deterministic ordering & pagination
-  const rawSubcategories = await fetchAllRowsPaginated<{
-    id: string;
-    slug: string;
-    name: string;
-    category_id: string;
-    is_active: boolean;
-    updated_at: string | null;
-  }>((from, to) =>
-    sb
-      .from('subcategories')
-      .select('id,slug,name,category_id,is_active,updated_at')
-      .eq('is_active', true)
-      .order('sort_order', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, to)
-  );
-
-  const categoryActiveCount = new Map<string, number>();
-  const categoryLatestMod = new Map<string, string>();
-  const subcategoryActiveCount = new Map<string, number>();
-  const subcategoryLatestMod = new Map<string, string>();
-  const sellerActiveItemCount = new Map<string, number>();
-  const sellerLatestMod = new Map<string, string>();
-
-  const updateLatest = (map: Map<string, string>, key: string, candidate: string | null | undefined) => {
-    const iso = toIsoLastmod(candidate);
-    if (!iso) return;
-    const prev = map.get(key);
-    if (!prev || iso > prev) {
-      map.set(key, iso);
-    }
+  const seenUrls = new Set<string>();
+  const dedupePush = (
+    target: SitemapUrlEntry[],
+    rawPath: string,
+    lastmod: string | null | undefined,
+    changefreq: SitemapUrlEntry['changefreq'],
+    priority: string
+  ) => {
+    const loc = sitemapCanonicalUrl(rawPath);
+    if (seenUrls.has(loc)) return;
+    seenUrls.add(loc);
+    target.push({ loc, lastmod: toIsoLastmod(lastmod), changefreq, priority });
   };
 
   const productEntries: SitemapUrlEntry[] = [];
-  let productsMissingDescription = 0;
-
-  for (const l of rawListings) {
-    const slug = (l.slug ?? '').trim();
+  for (const p of payload.products ?? []) {
+    const slug = (p.slug ?? '').trim();
     if (!slug) continue;
-    if (!eligibleProductSellers.has(l.seller_id)) continue;
-
-    if (!l.description || l.description.trim().length < 20) {
-      productsMissingDescription++;
-    }
-
-    const lastmod = toIsoLastmod(l.updated_at || l.published_at);
-    productEntries.push({
-      loc: sitemapCanonicalUrl(`/p/${slug}`),
-      lastmod,
-      changefreq: 'daily',
-      priority: '0.8',
-    });
-
-    sellerActiveItemCount.set(l.seller_id, (sellerActiveItemCount.get(l.seller_id) ?? 0) + 1);
-    updateLatest(sellerLatestMod, l.seller_id, lastmod);
-
-    if (l.category_id) {
-      categoryActiveCount.set(l.category_id, (categoryActiveCount.get(l.category_id) ?? 0) + 1);
-      updateLatest(categoryLatestMod, l.category_id, lastmod);
-    }
-    if (l.subcategory_id) {
-      subcategoryActiveCount.set(
-        l.subcategory_id,
-        (subcategoryActiveCount.get(l.subcategory_id) ?? 0) + 1
-      );
-      updateLatest(subcategoryLatestMod, l.subcategory_id, lastmod);
-    }
+    dedupePush(productEntries, `/p/${slug}`, p.lastmod_at, 'daily', '0.8');
   }
 
   const serviceEntries: SitemapUrlEntry[] = [];
-  let servicesMissingDescription = 0;
-
-  for (const s of rawServices) {
-    const slug = (s.slug ?? '').trim();
+  for (const sv of payload.services ?? []) {
+    const slug = (sv.slug ?? '').trim();
     if (!slug) continue;
-    if (!eligibleServiceSellers.has(s.seller_id)) continue;
-
-    if (!s.description || s.description.trim().length < 20) {
-      servicesMissingDescription++;
-    }
-
-    const lastmod = toIsoLastmod(s.updated_at || s.published_at);
-    serviceEntries.push({
-      loc: sitemapCanonicalUrl(`/service/${slug}`),
-      lastmod,
-      changefreq: 'weekly',
-      priority: '0.8',
-    });
-
-    sellerActiveItemCount.set(s.seller_id, (sellerActiveItemCount.get(s.seller_id) ?? 0) + 1);
-    updateLatest(sellerLatestMod, s.seller_id, lastmod);
-
-    if (s.category_id) {
-      categoryActiveCount.set(s.category_id, (categoryActiveCount.get(s.category_id) ?? 0) + 1);
-      updateLatest(categoryLatestMod, s.category_id, lastmod);
-    }
-    if (s.subcategory_id) {
-      subcategoryActiveCount.set(
-        s.subcategory_id,
-        (subcategoryActiveCount.get(s.subcategory_id) ?? 0) + 1
-      );
-      updateLatest(subcategoryLatestMod, s.subcategory_id, lastmod);
-    }
+    dedupePush(serviceEntries, `/service/${slug}`, sv.lastmod_at, 'weekly', '0.8');
   }
 
   const showroomEntries: SitemapUrlEntry[] = [];
-  let showroomsMissingBio = 0;
-
-  for (const st of rawStorefronts) {
-    const slug = (st.slug ?? '').trim();
+  for (const sh of payload.showrooms ?? []) {
+    const slug = (sh.slug ?? '').trim();
     if (!slug) continue;
-    const isSellerEligible =
-      eligibleProductSellers.has(st.seller_id) || eligibleServiceSellers.has(st.seller_id);
-    const hasPublishedInventory = (sellerActiveItemCount.get(st.seller_id) ?? 0) > 0;
-    if (!isSellerEligible || !hasPublishedInventory) continue;
-
-    if (!st.bio && !st.tagline) {
-      showroomsMissingBio++;
-    }
-
-    const lastmod = sellerLatestMod.get(st.seller_id) ?? toIsoLastmod(st.created_at);
-    showroomEntries.push({
-      loc: sitemapCanonicalUrl(`/s/${slug}`),
-      lastmod,
-      changefreq: 'daily',
-      priority: '0.7',
-    });
+    dedupePush(showroomEntries, `/s/${slug}`, sh.lastmod_at, 'daily', '0.7');
   }
 
-  const categorySlugById = new Map<string, string>();
   const categoryEntries: SitemapUrlEntry[] = [];
   let eligibleCategoriesCount = 0;
-  let eligibleSubcategoriesCount = 0;
-
-  for (const c of rawCategories) {
+  for (const c of payload.categories ?? []) {
     const slug = (c.slug ?? '').trim();
     if (!slug) continue;
-    categorySlugById.set(c.id, slug);
-    const count = categoryActiveCount.get(c.id) ?? 0;
-    if (count <= 0) continue;
-
     eligibleCategoriesCount++;
-    categoryEntries.push({
-      loc: sitemapCanonicalUrl(`/c/${slug}`),
-      lastmod: categoryLatestMod.get(c.id) ?? toIsoLastmod(c.updated_at),
-      changefreq: 'daily',
-      priority: '0.8',
-    });
+    dedupePush(categoryEntries, `/c/${slug}`, c.lastmod_at, 'daily', '0.8');
   }
 
-  for (const sub of rawSubcategories) {
+  let eligibleSubcategoriesCount = 0;
+  for (const sub of payload.subcategories ?? []) {
     const subSlug = (sub.slug ?? '').trim();
-    const parentSlug = categorySlugById.get(sub.category_id);
-    if (!subSlug || !parentSlug) continue;
-    const count = subcategoryActiveCount.get(sub.id) ?? 0;
-    if (count <= 0) continue;
-
+    const catSlug = (sub.category_slug ?? '').trim();
+    if (!subSlug || !catSlug) continue;
     eligibleSubcategoriesCount++;
-    categoryEntries.push({
-      loc: sitemapCanonicalUrl(`/c/${parentSlug}/${subSlug}`),
-      lastmod: subcategoryLatestMod.get(sub.id) ?? toIsoLastmod(sub.updated_at),
-      changefreq: 'daily',
-      priority: '0.7',
-    });
+    dedupePush(categoryEntries, `/c/${catSlug}/${subSlug}`, sub.lastmod_at, 'daily', '0.7');
+  }
+
+  const locationEntries: SitemapUrlEntry[] = [];
+  if (payload.location_sitemaps_enabled !== false) {
+    for (const lp of payload.locations ?? []) {
+      const p = (lp.canonical_path ?? '').trim();
+      if (!p.startsWith('/l/')) continue;
+      dedupePush(locationEntries, p, lp.lastmod_at, 'daily', p.split('/').length === 4 ? '0.8' : '0.7');
+    }
   }
 
   const latestMarketplaceMod =
-    productEntries[0]?.lastmod ?? serviceEntries[0]?.lastmod ?? new Date().toISOString();
+    productEntries[0]?.lastmod ??
+    serviceEntries[0]?.lastmod ??
+    toIsoLastmod(payload.generated_at) ??
+    new Date().toISOString();
 
-  // Static indexable pages ONLY (never include /search which is noindex)
-  const staticEntries: SitemapUrlEntry[] = [
-    {
-      loc: `${SITE_ORIGIN}/`,
-      lastmod: latestMarketplaceMod,
-      changefreq: 'hourly',
-      priority: '1.0',
-    },
-    {
-      loc: `${SITE_ORIGIN}/services`,
-      lastmod: serviceEntries[0]?.lastmod ?? latestMarketplaceMod,
-      changefreq: 'daily',
-      priority: '0.9',
-    },
-    {
-      loc: `${SITE_ORIGIN}/support`,
-      lastmod: latestMarketplaceMod,
-      changefreq: 'weekly',
-      priority: '0.8',
-    },
-  ];
+  const staticEntries: SitemapUrlEntry[] = [];
+  dedupePush(staticEntries, '/', latestMarketplaceMod, 'hourly', '1.0');
+  dedupePush(staticEntries, '/services', serviceEntries[0]?.lastmod ?? latestMarketplaceMod, 'daily', '0.9');
+  dedupePush(staticEntries, '/support', latestMarketplaceMod, 'weekly', '0.8');
 
-  // 7. Independently flag-gated location SEO landing pages (/l/...) from pre-aggregated geo_seo_landing_stats
-  // Never inserts /p/ product URLs; existing product sitemaps retain exclusive ownership of product URLs.
-  const locationEntries: SitemapUrlEntry[] = [];
-  try {
-    const { isGeoFlagEnabled } = await import('./feature-flags.server.ts');
-    const locationsEnabled = await isGeoFlagEnabled('ff_geo_location_sitemaps');
-    if (locationsEnabled) {
-      const rawLocationPages = await fetchAllRowsPaginated<{
-        canonical_path: string;
-        page_level: string;
-        last_listing_updated_at: string | null;
-        refreshed_at: string | null;
-      }>((from, to) =>
-        (sb as any)
-          .from('geo_seo_landing_stats')
-          .select('canonical_path,page_level,last_listing_updated_at,refreshed_at')
-          .eq('is_indexable', true)
-          .order('canonical_path', { ascending: true })
-          .range(from, to)
-      );
-
-      for (const lp of rawLocationPages) {
-        const p = (lp.canonical_path ?? '').trim();
-        if (!p.startsWith('/l/')) continue;
-        locationEntries.push({
-          loc: sitemapCanonicalUrl(p),
-          lastmod: toIsoLastmod(lp.last_listing_updated_at || lp.refreshed_at),
-          changefreq: 'daily',
-          priority: lp.page_level === 'country_category' ? '0.8' : '0.7',
-        });
-      }
-    }
-  } catch (locErr) {
-    // Do not degrade existing core sitemaps if optional location stats lookup fails
-    console.warn('[sitemap] Location sitemap lookup skipped:', locErr);
-  }
-
-  return {
+  const inventory: EligibleSitemapInventory = {
     staticEntries,
     categoryEntries,
     productEntries,
@@ -662,24 +456,31 @@ export async function loadEligibleSitemapInventory(): Promise<EligibleSitemapInv
     serviceEntries,
     locationEntries,
     diagnostics: {
-      totalPublishedProducts: rawListings.length,
+      totalPublishedProducts: (payload.products ?? []).length,
       eligibleProducts: productEntries.length,
-      excludedProductsInactiveSellerOrEntitlement: Math.max(0, rawListings.length - productEntries.length),
-      totalPublishedServices: rawServices.length,
+      excludedProductsInactiveSellerOrEntitlement: 0,
+      totalPublishedServices: (payload.services ?? []).length,
       eligibleServices: serviceEntries.length,
-      excludedServicesInactiveSellerOrEntitlement: Math.max(0, rawServices.length - serviceEntries.length),
-      totalStorefronts: rawStorefronts.length,
+      excludedServicesInactiveSellerOrEntitlement: 0,
+      totalStorefronts: (payload.showrooms ?? []).length,
       eligibleShowrooms: showroomEntries.length,
-      totalActiveCategories: rawCategories.length,
+      totalActiveCategories: (payload.categories ?? []).length,
       eligibleCategories: eligibleCategoriesCount,
-      totalActiveSubcategories: rawSubcategories.length,
+      totalActiveSubcategories: (payload.subcategories ?? []).length,
       eligibleSubcategories: eligibleSubcategoriesCount,
       eligibleLocationPages: locationEntries.length,
-      productsMissingDescription,
-      servicesMissingDescription,
-      showroomsMissingBio,
+      productsMissingDescription: 0,
+      servicesMissingDescription: 0,
+      showroomsMissingBio: 0,
     },
   };
+
+  cachedInventory = {
+    expiresAt: Date.now() + SITEMAP_MEMORY_TTL_MS,
+    value: inventory,
+  };
+
+  return inventory;
 }
 
 /**

@@ -58,24 +58,117 @@ async function fetchHandler(request: Request, env: unknown, ctx: unknown) {
     }
 }
 
+export function shouldRunSeoDispatch(scheduledTime: number, cron?: string): boolean {
+  if (cron && cron.includes('10')) return true;
+  const minuteEpoch = Math.floor((scheduledTime || Date.now()) / 60_000);
+  return minuteEpoch % 10 === 0;
+}
+
+function resolveIndexNowKeyFromRuntime(env: unknown): string {
+  const fromEnv =
+    env && typeof env === 'object' && typeof (env as Record<string, unknown>)['INDEXNOW_KEY'] === 'string'
+      ? String((env as Record<string, unknown>)['INDEXNOW_KEY'])
+      : '';
+  return (fromEnv || process.env['INDEXNOW_KEY'] || '').trim();
+}
+
 export default {
-  fetch: fetchHandler,
+  async fetch(request: Request, env: unknown, ctx: unknown) {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const url = new URL(request.url);
+
+      // Permanent 301 trailing-slash normalization (preserving query params; excluding API/root)
+      if (url.pathname.length > 1 && url.pathname.endsWith('/') && !url.pathname.startsWith('/api/')) {
+        const cleanPath = url.pathname.replace(/\/+$/, '') || '/';
+        return Response.redirect(`${url.origin}${cleanPath}${url.search}`, 301);
+      }
+
+      // Authoritative IndexNow key verification endpoint at /{INDEXNOW_KEY}.txt
+      const key = resolveIndexNowKeyFromRuntime(env);
+      if (key && /^[A-Za-z0-9-]{8,128}$/.test(key) && url.pathname === `/${key}.txt`) {
+        return new Response(request.method === 'HEAD' ? null : key, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=300',
+          },
+        });
+      }
+    }
+
+    const response = await fetchHandler(request, env, ctx);
+    const lifecycleStatus = response.headers.get('X-Zitro-Http-Status');
+    if (lifecycleStatus && (request.method === 'GET' || request.method === 'HEAD')) {
+      const url = new URL(request.url);
+      if (!url.pathname.startsWith('/_server')) {
+        const statusCode = Number(lifecycleStatus);
+        if (statusCode === 410 || statusCode === 404) {
+          const headers = new Headers(response.headers);
+          headers.delete('X-Zitro-Http-Status');
+          return new Response(request.method === 'HEAD' ? null : response.body, {
+            status: statusCode,
+            headers,
+          });
+        }
+      }
+    }
+    return response;
+  },
   scheduled(_controller: { cron: string; scheduledTime: number }, env: unknown, ctx: { waitUntil(promise: Promise<unknown>): void }) {
     const secret = process.env['CRON_SECRET'] || '';
-    if (!secret) { console.error('[push-dispatch] CRON_SECRET is not configured'); return; }
-    const request = new Request('https://zitromarket.com/api/cron/push-dispatch', {
-      method: 'POST', headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+    if (!secret) {
+      console.error('[scheduled] CRON_SECRET is not configured');
+      return;
+    }
+
+    const tasks: Promise<unknown>[] = [];
+
+    const pushRequest = new Request('https://zitromarket.com/api/cron/push-dispatch', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
     });
-    ctx.waitUntil(fetchHandler(request, env, ctx).then(async (response) => {
-      const body = await response.clone().text().catch(() => "");
-      console.log("[push-dispatch] scheduled dispatcher completed", {
-        cron: _controller.cron,
-        status: response.status,
-        response: body.slice(0, 1200),
+    tasks.push(
+      fetchHandler(pushRequest, env, ctx)
+        .then(async (response) => {
+          const body = await response.clone().text().catch(() => '');
+          console.log('[push-dispatch] scheduled dispatcher completed', {
+            cron: _controller.cron,
+            status: response.status,
+            response: body.slice(0, 1200),
+          });
+          if (!response.ok) {
+            console.error('[push-dispatch] scheduled dispatcher returned a non-success status', response.status);
+          }
+        })
+        .catch((error) => {
+          console.error('[push-dispatch] scheduled dispatcher invocation failed', error);
+        })
+    );
+
+    if (shouldRunSeoDispatch(_controller.scheduledTime, _controller.cron)) {
+      const seoRequest = new Request('https://zitromarket.com/api/cron/seo-dispatch', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
       });
-      if (!response.ok) console.error("[push-dispatch] scheduled dispatcher returned a non-success status", response.status);
-    }).catch((error) => {
-      console.error("[push-dispatch] scheduled dispatcher invocation failed", error);
-    }));
+      tasks.push(
+        fetchHandler(seoRequest, env, ctx)
+          .then(async (response) => {
+            const body = await response.clone().text().catch(() => '');
+            console.log('[seo-dispatch] scheduled dispatcher completed', {
+              cron: _controller.cron,
+              status: response.status,
+              response: body.slice(0, 1200),
+            });
+            if (!response.ok) {
+              console.error('[seo-dispatch] scheduled dispatcher returned a non-success status', response.status);
+            }
+          })
+          .catch((error) => {
+            console.error('[seo-dispatch] scheduled dispatcher invocation failed', error);
+          })
+      );
+    }
+
+    ctx.waitUntil(Promise.allSettled(tasks));
   },
 };

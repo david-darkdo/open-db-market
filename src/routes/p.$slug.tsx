@@ -1,4 +1,4 @@
-import { createFileRoute, Link, notFound, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, notFound, redirect, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, Calendar, Heart, MapPin, ShoppingCart } from 'lucide-react';
 import { useState, useEffect } from 'react';
@@ -24,13 +24,42 @@ import { useAuth } from '@/lib/auth';
 
 const productQuery = (slug: string) => queryOptions({
   queryKey: ['public-product', slug],
-  queryFn: async () => { const r = await getListingFn({ data: { slug } }); if (!r) throw notFound(); return r; },
+  queryFn: async () => {
+    const r = await getListingFn({ data: { slug } });
+    if (!r) throw notFound();
+    if (r.lifecycleStatus === 'redirect') {
+      throw redirect({ href: r.targetPath, statusCode: r.redirectStatus === 302 ? 302 : 301 });
+    }
+    return r;
+  },
 });
 
 export const Route = createFileRoute('/p/$slug')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(productQuery(params.slug)),
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Product unavailable');
+    if (loaderData.lifecycleStatus === 'temporarily_unavailable') {
+      const title = loaderData.entity?.title ? `${loaderData.entity.title} — Currently Unavailable` : 'Product Currently Unavailable';
+      return buildSeoHead({
+        title,
+        description: 'This listing is temporarily paused while the seller updates their showroom plan on Zitro Market.',
+        path: `/p/${params.slug}`,
+        noindex: true,
+        follow: true,
+      });
+    }
+    if (loaderData.lifecycleStatus === 'gone') {
+      const title = loaderData.entity?.title ? `${loaderData.entity.title} — Removed` : 'Listing Permanently Removed';
+      return buildSeoHead({
+        title,
+        description: 'This product listing has been permanently removed from Zitro Market.',
+        noindex: true,
+        follow: true,
+      });
+    }
+    if (loaderData.lifecycleStatus !== 'active') {
+      return unavailableHead('Product unavailable');
+    }
     const primary = loaderData.media.find((m) => m.role === 'primary');
     const l = loaderData.listing;
     const cat = l.category as { name: string; slug: string } | null;
@@ -124,8 +153,62 @@ export const Route = createFileRoute('/p/$slug')({
 
 function Product() {
   const { slug } = Route.useParams();
-  const navigate = useNavigate();
   const { data } = useSuspenseQuery(productQuery(slug));
+
+  if (data.lifecycleStatus === 'temporarily_unavailable' || data.lifecycleStatus === 'gone') {
+    const isGone = data.lifecycleStatus === 'gone';
+    const ent = data.entity;
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-16">
+        <div className="rounded-2xl border bg-card p-8 text-center shadow-sm">
+          <h1 className="font-display text-2xl font-extrabold">
+            {ent?.title || (isGone ? 'Listing Permanently Removed' : 'Listing Temporarily Unavailable')}
+          </h1>
+          <p className="mx-auto mt-3 max-w-lg text-sm text-muted-foreground">
+            {isGone
+              ? 'This product listing has been permanently archived or removed and is no longer offered on Zitro Market.'
+              : 'This listing is temporarily paused while the seller updates or renews their showroom plan. Explore related categories and active suppliers below.'}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            {ent?.category_slug && (
+              <Button asChild variant="default">
+                <Link to="/c/$category" params={{ category: ent.category_slug }}>
+                  Browse {ent.category_name || 'Category'}
+                </Link>
+              </Button>
+            )}
+            {ent?.category_slug && ent?.subcategory_slug && (
+              <Button asChild variant="outline">
+                <Link to="/c/$category/$sub" params={{ category: ent.category_slug, sub: ent.subcategory_slug }}>
+                  Browse {ent.subcategory_name || 'Subcategory'}
+                </Link>
+              </Button>
+            )}
+            {ent?.seller_slug && (
+              <Button asChild variant="outline">
+                <Link to="/s/$slug" params={{ slug: ent.seller_slug }}>
+                  Visit {ent.seller_name || 'Showroom'}
+                </Link>
+              </Button>
+            )}
+            <Button asChild variant="ghost">
+              <Link to="/">Explore Zitro Market</Link>
+            </Button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (data.lifecycleStatus !== 'active') return null;
+
+  return <ActiveProductView data={data} slug={slug} />;
+}
+
+type ActiveProductData = Extract<Awaited<ReturnType<typeof getListingFn>>, { lifecycleStatus: 'active' }>;
+
+function ActiveProductView({ data, slug }: { data: ActiveProductData; slug: string }) {
+  const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
   const { data: seller, isLoading: sellerLoading } = useMySeller(user?.id);
   const l = data.listing;
