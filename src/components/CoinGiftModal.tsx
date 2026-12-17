@@ -151,8 +151,8 @@ export function CoinGiftModal({
 
   const handleContinue = () => {
     setError('');
-    if (!Number.isInteger(parsedAmount) || parsedAmount < 1 || parsedAmount > 50000) {
-      setError('Enter a gift between 1 and 50,000 Zitro Coins.');
+    if (!Number.isInteger(parsedAmount) || parsedAmount < 1 || parsedAmount > 500) {
+      setError('Enter a gift between 1 and 500 Zitro Coins (purchased coins only, same-country limit).');
       return;
     }
     if (insufficient) {
@@ -297,7 +297,7 @@ export function CoinGiftModal({
 
               <div className="pt-1">
                 <Label htmlFor="custom-gift-coins" className="text-[11px] text-muted-foreground">
-                  Or enter a custom amount (1 – 50,000 Coins)
+                  Or enter a custom amount (1 – 500 purchased Coins · 0 fee)
                 </Label>
                 <div className="relative mt-1">
                   <Coins className="size-4 text-amber-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -305,7 +305,7 @@ export function CoinGiftModal({
                     id="custom-gift-coins"
                     type="number"
                     min={1}
-                    max={50000}
+                    max={500}
                     step={1}
                     value={amountInput}
                     onChange={(e) => updateAmount(e.target.value)}

@@ -3,14 +3,23 @@ import { supabase } from '@/integrations/supabase/client';
 export interface WalletSummary {
   wallet_id?: string;
   user_id: string;
+  wallet_type: 'personal' | 'business';
+  seller_id?: string | null;
+  billing_country_code?: string | null;
+  purchase_hold?: boolean;
+  purchase_hold_reason?: string | null;
   balance: number;
   reserved_balance: number;
   spendable_balance: number;
+  purchased_balance: number;
+  free_balance: number;
+  next_expiring_at?: string | null;
+  next_expiring_coins?: number;
   total_purchased: number;
   total_earned: number;
   total_received: number;
   total_spent: number;
-  status: 'active' | 'frozen' | 'closed';
+  status: 'active' | 'frozen' | 'closed' | 'none';
   created_at?: string;
   updated_at?: string;
 }
@@ -61,7 +70,7 @@ export interface CoinCurrencyRate {
   currency_symbol: string;
   price_per_coin: number;
   min_coins_purchase: number;
-  max_coins_purchase: number;
+  max_coins_purchase: number | null;
   is_active: boolean;
   effective_from: string;
 }
@@ -79,10 +88,26 @@ export interface CoinActivityRule {
   effective_to?: string | null;
 }
 
+export type CoinPurchaseOrderStatus =
+  | 'pending'
+  | 'proof_submitted'
+  | 'under_review'
+  | 'awaiting_second_review'
+  | 'completed'
+  | 'rejected'
+  | 'cancelled'
+  | 'expired'
+  | 'processing'
+  | 'failed';
+
 export interface CoinPurchaseOrder {
   id: string;
   user_id: string;
-  package_id: string;
+  package_id?: string | null;
+  is_custom_amount?: boolean;
+  country_code?: string | null;
+  locked_rate_per_coin?: number | null;
+  rate_locked_until?: string | null;
   coins_purchased: number;
   bonus_coins: number;
   total_coins: number;
@@ -90,36 +115,71 @@ export interface CoinPurchaseOrder {
   price_amount: number;
   payment_channel: string;
   payment_reference: string;
-  status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled';
+  customer_narration?: string | null;
+  status: CoinPurchaseOrderStatus;
   proof_media_id?: string | null;
+  proof_submitted_at?: string | null;
+  claimed_by?: string | null;
+  claimed_at?: string | null;
+  first_reviewed_by?: string | null;
+  first_reviewed_at?: string | null;
+  second_reviewed_by?: string | null;
+  second_reviewed_at?: string | null;
+  requires_second_review?: boolean;
   verified_at?: string | null;
   verified_by?: string | null;
+  verified_amount?: number | null;
+  verified_currency?: string | null;
+  calculated_coins?: number | null;
+  uncredited_fiat_remainder?: number | null;
+  discrepancy_coins?: number | null;
+  discrepancy_review_required?: boolean;
+  discrepancy_status?: string | null;
+  bank_settlement_reference?: string | null;
+  rejection_reason?: string | null;
+  sla_45m_notified_at?: string | null;
+  sla_1h_customer_notified_at?: string | null;
+  sla_2h_owner_escalated_at?: string | null;
   credit_transaction_id?: string | null;
   verification_notes?: string | null;
   created_at: string;
   updated_at: string;
-  package?: CoinPackage;
+  coin_packages?: CoinPackage | null;
+  package?: CoinPackage | null;
   media_assets?: {
     id: string;
-    public_url?: string;
-    storage_path?: string;
-  };
+    public_url?: string | null;
+    storage_path?: string | null;
+    provider?: string | null;
+  } | null;
   profiles?: {
-    display_name?: string;
-    email?: string;
-  };
+    display_name?: string | null;
+    email?: string | null;
+  } | null;
 }
 
 export interface CoinOverviewMetrics {
   total_wallets: number;
+  business_wallets?: number;
+  personal_wallets?: number;
   total_circulating_balance: number;
   total_reserved_balance: number;
+  purchased_coins_outstanding_liability?: number;
+  free_coins_outstanding?: number;
+  cash_received_ngn?: number;
   total_coins_purchased: number;
   total_coins_rewarded: number;
   total_coins_spent: number;
+  total_coins_expired?: number;
   total_transactions_count: number;
   pending_purchase_orders: number;
+  review_queue_orders?: number;
+  second_review_orders?: number;
   failed_purchase_orders: number;
+  flagged_discrepancies?: number;
+  stuck_reservations?: number;
+  pending_outbox_events?: number;
+  dlq_outbox_events?: number;
 }
 
 export interface CoinAuditEntry {
@@ -134,6 +194,157 @@ export interface CoinAuditEntry {
   created_at: string;
 }
 
+export interface CoinAdminAccess {
+  authenticated: boolean;
+  user_id?: string;
+  is_owner: boolean;
+  is_payment_reviewer: boolean;
+  is_support: boolean;
+  roles: string[];
+}
+
+export interface CoinEmergencyFlags {
+  coin_issuance_frozen: boolean;
+  coin_spending_frozen: boolean;
+  coin_purchases_held: boolean;
+  details?: Record<string, { enabled: boolean; reason?: string | null; updated_at?: string | null }>;
+}
+
+export interface CoinStaffRoleEntry {
+  id: string;
+  user_id: string;
+  email?: string | null;
+  display_name?: string | null;
+  role: 'owner' | 'payment_reviewer' | 'support';
+  is_active: boolean;
+  reason: string;
+  created_at: string;
+  revoked_at?: string | null;
+}
+
+// ----------------------------------------------------
+// Pure Spec 1 Financial & Purchase Calculators
+// ----------------------------------------------------
+
+export interface CustomPurchaseCalculation {
+  valid: boolean;
+  coins: number;
+  amount: number;
+  error?: string;
+}
+
+/**
+ * Pure 1:1 whole-coin calculator matching `create_coin_purchase_order`:
+ * - Exact minor-unit arithmetic avoids floating-point drift on decimal rates (e.g. $0.10/coin).
+ * - Rejects non-divisible fiat amounts without silent rounding or flooring.
+ * - Enforces rate min_coins_purchase with no arbitrary maximum cap.
+ */
+export function calculateCustomCoinPurchase(params: {
+  mode: 'by_amount' | 'by_coins';
+  inputValue: number;
+  pricePerCoin: number;
+  minCoins: number;
+  currencySymbol?: string;
+}): CustomPurchaseCalculation {
+  const { mode, inputValue, pricePerCoin, minCoins, currencySymbol = '₦' } = params;
+  if (!Number.isFinite(pricePerCoin) || pricePerCoin <= 0) {
+    return { valid: false, coins: 0, amount: 0, error: 'Active currency rate is unavailable.' };
+  }
+  if (!Number.isFinite(inputValue) || inputValue <= 0) {
+    return { valid: false, coins: 0, amount: 0, error: 'Enter a positive whole-coin purchase value.' };
+  }
+
+  const rateMinor = Math.round(pricePerCoin * 100);
+  if (mode === 'by_coins') {
+    if (!Number.isInteger(inputValue)) {
+      return { valid: false, coins: 0, amount: 0, error: 'Coins must be a whole integer.' };
+    }
+    if (inputValue < minCoins) {
+      return {
+        valid: false,
+        coins: inputValue,
+        amount: Number(((inputValue * rateMinor) / 100).toFixed(2)),
+        error: `Minimum purchase is ${minCoins.toLocaleString()} coins (${currencySymbol}${((minCoins * rateMinor) / 100).toLocaleString()}).`,
+      };
+    }
+    return {
+      valid: true,
+      coins: inputValue,
+      amount: Number(((inputValue * rateMinor) / 100).toFixed(2)),
+    };
+  }
+
+  const amountMinor = Math.round(inputValue * 100);
+  if (Math.abs(amountMinor - inputValue * 100) > 1e-6) {
+    return {
+      valid: false,
+      coins: 0,
+      amount: inputValue,
+      error: `Amount must be a clean multiple of ${currencySymbol}${pricePerCoin.toLocaleString()} per coin.`,
+    };
+  }
+  if (rateMinor <= 0 || amountMinor % rateMinor !== 0) {
+    return {
+      valid: false,
+      coins: 0,
+      amount: inputValue,
+      error: `Amount must be an exact multiple of ${currencySymbol}${pricePerCoin.toLocaleString()} per coin (whole coins only; no silent rounding).`,
+    };
+  }
+  const coins = Math.trunc(amountMinor / rateMinor);
+  if (coins < minCoins) {
+    return {
+      valid: false,
+      coins,
+      amount: inputValue,
+      error: `Minimum purchase is ${minCoins.toLocaleString()} coins (${currencySymbol}${((minCoins * rateMinor) / 100).toLocaleString()}).`,
+    };
+  }
+  return { valid: true, coins, amount: Number((amountMinor / 100).toFixed(2)) };
+}
+
+export interface BankVerificationPreview {
+  calculatedCoins: number;
+  uncreditedFiatRemainder: number;
+  discrepancyCoins: number;
+  discrepancyReviewRequired: boolean;
+  requiresSecondReview: boolean;
+}
+
+/**
+ * Pure mirror of `verify_and_credit_purchase_order`:
+ * - Floors verified fiat received by locked rate into whole coins.
+ * - Preserves any non-divisible fiat remainder explicitly.
+ * - Flags absolute discrepancy > 20 coins for review (non-blocking).
+ * - Requires independent second review when verified or expected NGN >= 100,000.
+ */
+export function calculateBankVerificationDiscrepancy(params: {
+  expectedAmount: number;
+  expectedCoins: number;
+  lockedRatePerCoin: number;
+  verifiedAmount: number;
+  currencyCode?: string;
+}): BankVerificationPreview {
+  const rateMinor = Math.round(params.lockedRatePerCoin * 100);
+  const verifiedMinor = Math.round(params.verifiedAmount * 100);
+  const calculatedCoins = rateMinor > 0 && verifiedMinor > 0 ? Math.floor(verifiedMinor / rateMinor) : 0;
+  const remainderMinor = verifiedMinor - calculatedCoins * rateMinor;
+  const uncreditedFiatRemainder = Number((Math.max(0, remainderMinor) / 100).toFixed(2));
+  const discrepancyCoins = calculatedCoins - Number(params.expectedCoins || 0);
+  const discrepancyReviewRequired = Math.abs(discrepancyCoins) > 20;
+  const currency = (params.currencyCode || 'NGN').toUpperCase();
+  const requiresSecondReview =
+    currency === 'NGN' && (params.verifiedAmount >= 100000 || params.expectedAmount >= 100000);
+
+  return {
+    calculatedCoins,
+    uncreditedFiatRemainder,
+    discrepancyCoins,
+    discrepancyReviewRequired,
+    requiresSecondReview,
+  };
+}
+
 // ----------------------------------------------------
 // User Wallet Methods
 // ----------------------------------------------------
@@ -144,13 +355,17 @@ export async function fetchWalletSummary(userId: string): Promise<WalletSummary>
     console.error('Failed to get wallet summary:', error);
     return {
       user_id: userId,
+      wallet_type: 'personal',
       balance: 0,
       reserved_balance: 0,
       spendable_balance: 0,
+      purchased_balance: 0,
+      free_balance: 0,
       total_purchased: 0,
       total_earned: 0,
       total_received: 0,
       total_spent: 0,
+      purchase_hold: false,
       status: 'active',
     };
   }
@@ -200,6 +415,20 @@ export async function fetchActiveCurrencyRates(): Promise<CoinCurrencyRate[]> {
   return (data || []) as unknown as CoinCurrencyRate[];
 }
 
+export async function fetchConfiguredCurrencyRates(): Promise<CoinCurrencyRate[]> {
+  const { data, error } = await supabase
+    .from('coin_currency_rates' as any)
+    .select('*')
+    .order('is_active', { ascending: false })
+    .order('country_code', { ascending: true });
+
+  if (error) {
+    console.error('Failed to fetch configured currency rates:', error);
+    return [];
+  }
+  return (data || []) as unknown as CoinCurrencyRate[];
+}
+
 export async function fetchActiveActivityRules(): Promise<CoinActivityRule[]> {
   const { data, error } = await supabase
     .from('coin_activity_rules' as any)
@@ -213,29 +442,94 @@ export async function fetchActiveActivityRules(): Promise<CoinActivityRule[]> {
   return (data || []) as unknown as CoinActivityRule[];
 }
 
+export async function fetchCoinEmergencyFlags(): Promise<CoinEmergencyFlags> {
+  const { data, error } = await supabase.rpc('get_coin_emergency_flags' as any);
+  if (error) {
+    return {
+      coin_issuance_frozen: false,
+      coin_spending_frozen: false,
+      coin_purchases_held: false,
+    };
+  }
+  return data as CoinEmergencyFlags;
+}
+
 // ----------------------------------------------------
-// Coin Purchases & Verification (Phase 2.1 Real Orders)
+// Coin Purchases & Verification (Spec 1 Lifecycle)
 // ----------------------------------------------------
 
 export async function createCoinPurchaseOrder(
   _userId: string,
-  pkg: CoinPackage,
-  channel: string = 'bank_transfer'
-): Promise<{ orderId: string; reference: string; totalCoins: number; amount: number; currency: string }> {
-  const { data, error } = await supabase.rpc('create_coin_purchase_order' as any, {
-    p_package_id: pkg.id,
-    p_payment_channel: channel,
-  });
+  options:
+    | CoinPackage
+    | {
+        packageId?: string;
+        customAmount?: number;
+        customCoins?: number;
+        countryCode?: string;
+        channel?: string;
+        idempotencyKey?: string;
+      },
+  channelArg: string = 'bank_transfer'
+): Promise<{
+  orderId: string;
+  reference: string;
+  packageTitle: string;
+  totalCoins: number;
+  amount: number;
+  currency: string;
+  countryCode: string;
+  lockedRatePerCoin: number;
+  rateLockedUntil: string;
+  receivingAccounts: Array<{
+    id: string;
+    bank_name: string;
+    account_name: string;
+    account_number: string;
+    currency_code: string;
+    instructions?: string | null;
+  }>;
+}> {
+  const isLegacyPkg = 'coin_amount' in options;
+  const payload = isLegacyPkg
+    ? {
+        p_package_id: options.id,
+        p_payment_channel: channelArg,
+      }
+    : {
+        p_package_id: options.packageId ?? null,
+        p_custom_amount: options.customAmount ?? null,
+        p_custom_coins: options.customCoins ?? null,
+        p_country_code: options.countryCode ?? null,
+        p_payment_channel: options.channel ?? channelArg,
+        p_idempotency_key: options.idempotencyKey ?? null,
+      };
+
+  const { data, error } = await supabase.rpc('create_coin_purchase_order' as any, payload);
 
   if (error) throw error;
   const res = data as any;
   return {
     orderId: res.order_id,
     reference: res.reference,
+    packageTitle: res.package_title || 'Coin Purchase',
     totalCoins: Number(res.total_coins),
     amount: Number(res.price_amount),
     currency: res.currency_code,
+    countryCode: res.country_code,
+    lockedRatePerCoin: Number(res.locked_rate_per_coin),
+    rateLockedUntil: res.rate_locked_until,
+    receivingAccounts: Array.isArray(res.receiving_accounts) ? res.receiving_accounts : [],
   };
+}
+
+export async function cancelCoinPurchaseOrder(orderId: string, reason?: string): Promise<{ success: boolean }> {
+  const { error } = await supabase.rpc('cancel_coin_purchase_order' as any, {
+    p_order_id: orderId,
+    p_reason: reason || 'Cancelled by user before payment',
+  });
+  if (error) throw error;
+  return { success: true };
 }
 
 export async function submitCoinPurchasePaymentProof(
@@ -339,7 +633,7 @@ export async function releaseCoinReservation(
 }
 
 // ----------------------------------------------------
-// Server-Enforced Activity Spending Adapter (Phase 2.1)
+// Server-Enforced Activity Spending Adapter
 // ----------------------------------------------------
 
 export async function spendCoinsOnPromotion(
@@ -369,8 +663,22 @@ export async function spendCoinsOnPromotion(
 }
 
 // ----------------------------------------------------
-// Admin Command Center Methods (Phase 2.1)
+// Admin & Staff RBAC Command Center Methods (Spec 1)
 // ----------------------------------------------------
+
+export async function fetchCoinAdminAccess(): Promise<CoinAdminAccess> {
+  const { data, error } = await supabase.rpc('get_my_coin_admin_access' as any);
+  if (error) {
+    return {
+      authenticated: false,
+      is_owner: false,
+      is_payment_reviewer: false,
+      is_support: false,
+      roles: [],
+    };
+  }
+  return data as CoinAdminAccess;
+}
 
 export async function adminFetchCoinOverview(): Promise<CoinOverviewMetrics> {
   const { data, error } = await supabase.rpc('admin_get_coin_overview' as any);
@@ -382,13 +690,17 @@ export async function adminAdjustWallet(
   userId: string,
   amount: number,
   direction: 'credit' | 'debit',
-  reason: string
+  reason: string,
+  reference: string,
+  ownerOverride: boolean = false
 ): Promise<{ success: boolean; newBalance: number }> {
   const { data, error } = await supabase.rpc('admin_adjust_wallet' as any, {
     p_user_id: userId,
     p_amount: amount,
     p_direction: direction,
     p_reason: reason,
+    p_reference: reference,
+    p_owner_override: ownerOverride,
   });
 
   if (error) throw error;
@@ -408,21 +720,177 @@ export async function adminFetchCoinOrders(): Promise<CoinPurchaseOrder[]> {
   return (data || []) as unknown as CoinPurchaseOrder[];
 }
 
+export async function adminClaimCoinPurchaseOrder(orderId: string): Promise<any> {
+  const { data, error } = await supabase.rpc('claim_coin_purchase_order' as any, {
+    p_order_id: orderId,
+  });
+  if (error) throw error;
+  return data;
+}
+
 export async function adminVerifyCoinPurchaseOrder(
   orderId: string,
   verifiedAmount: number,
   verifiedCurrency: string,
+  bankSettlementReference: string,
   notes?: string
-): Promise<{ success: boolean; orderId: string; totalCoins: number; transactionId: string }> {
+): Promise<{
+  success: boolean;
+  status: string;
+  order_id: string;
+  total_coins?: number;
+  calculated_coins?: number;
+  uncredited_fiat_remainder?: number;
+  discrepancy_coins?: number;
+  discrepancy_review_required?: boolean;
+  requires_second_review?: boolean;
+  transaction_id?: string;
+  message?: string;
+}> {
   const { data, error } = await supabase.rpc('verify_and_credit_purchase_order' as any, {
     p_order_id: orderId,
     p_verified_amount: verifiedAmount,
     p_verified_currency: verifiedCurrency,
+    p_bank_settlement_reference: bankSettlementReference,
     p_verification_notes: notes || null,
   });
 
   if (error) throw error;
   return data as any;
+}
+
+export async function adminConfirmSecondReviewPurchaseOrder(orderId: string, notes: string): Promise<any> {
+  const { data, error } = await supabase.rpc('confirm_second_review_purchase_order' as any, {
+    p_order_id: orderId,
+    p_notes: notes,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminResolveOrderDiscrepancy(orderId: string, notes: string): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_resolve_order_discrepancy' as any, {
+    p_order_id: orderId,
+    p_notes: notes,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminRejectCoinPurchaseOrder(orderId: string, reason: string): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_reject_coin_purchase_order' as any, {
+    p_order_id: orderId,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminClearPurchaseHold(userId: string, reason: string): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_clear_purchase_hold' as any, {
+    p_user_id: userId,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminUpsertCoinRate(params: {
+  countryCode: string;
+  currencyCode: string;
+  currencySymbol: string;
+  pricePerCoin: number;
+  minCoinsPurchase: number;
+  isActive: boolean;
+  reason: string;
+}): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_upsert_coin_rate' as any, {
+    p_country_code: params.countryCode,
+    p_currency_code: params.currencyCode,
+    p_currency_symbol: params.currencySymbol,
+    p_price_per_coin: params.pricePerCoin,
+    p_min_coins_purchase: params.minCoinsPurchase,
+    p_is_active: params.isActive,
+    p_reason: params.reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminUpdateCoinPackage(params: {
+  packageId: string;
+  priceAmount: number;
+  isPopular: boolean;
+  isActive: boolean;
+  reason: string;
+}): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_update_coin_package' as any, {
+    p_package_id: params.packageId,
+    p_price_amount: params.priceAmount,
+    p_is_popular: params.isPopular,
+    p_is_active: params.isActive,
+    p_reason: params.reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminUpdateCoinActivityRule(params: {
+  ruleId: string;
+  coinAmount: number;
+  isActive: boolean;
+  reason: string;
+}): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_update_coin_activity_rule' as any, {
+    p_rule_id: params.ruleId,
+    p_coin_amount: params.coinAmount,
+    p_is_active: params.isActive,
+    p_reason: params.reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminSetCoinEmergencyFlag(key: string, enabled: boolean, reason: string): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_set_coin_emergency_flag' as any, {
+    p_key: key,
+    p_enabled: enabled,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminSetWalletStatus(userId: string, status: 'active' | 'frozen' | 'closed', reason: string): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_set_wallet_status' as any, {
+    p_user_id: userId,
+    p_status: status,
+    p_reason: reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminManageStaffRole(params: {
+  targetUserId: string;
+  role: 'payment_reviewer' | 'support' | 'owner';
+  active: boolean;
+  reason: string;
+}): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_manage_staff_role' as any, {
+    p_target_user_id: params.targetUserId,
+    p_role: params.role,
+    p_active: params.active,
+    p_reason: params.reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminListCoinStaffRoles(): Promise<CoinStaffRoleEntry[]> {
+  const { data, error } = await supabase.rpc('admin_list_coin_staff_roles' as any);
+  if (error) throw error;
+  return (Array.isArray(data) ? data : []) as CoinStaffRoleEntry[];
 }
 
 export async function adminReconcileWallets(): Promise<{
@@ -460,15 +928,18 @@ const TX_TYPE_LABELS: Record<string, string> = {
   transfer_sent: 'Coin Transfer Sent',
   transfer_received: 'Coin Transfer Received',
   spend: 'Wallet Spend',
+  activity_spend: 'Platform Activity',
   subscription_reward: 'Subscription Bonus Coins',
   subscription_payment: 'Subscription Coin Payment',
   subscription_partial_payment: 'Subscription Coin Discount',
   promotion_spend: 'Listing Promotion',
   subscription_discount: 'Subscription Discount',
   listing_promotion: 'Listing Promotion',
+  coin_expiry: 'Promotional Coin Expiry',
+  legacy_cleanup: 'Legacy Balance Cleanup',
   refund: 'Coin Refund',
   reversal: 'Transaction Reversal',
-  admin_adjustment: 'Admin Adjustment',
+  admin_adjustment: 'Owner Adjustment',
 };
 
 const ALWAYS_CREDIT_TYPES = new Set([
@@ -509,7 +980,7 @@ export function describeCoinTransaction(
   }
 
   let isCredit = ALWAYS_CREDIT_TYPES.has(tx.transaction_type);
-  if (tx.transaction_type === 'reversal') {
+  if (tx.transaction_type === 'reversal' || tx.transaction_type === 'legacy_cleanup') {
     isCredit =
       meta.direction === 'credit' ||
       (Boolean(currentUserId) && tx.beneficiary_user_id === currentUserId && tx.user_id !== currentUserId);

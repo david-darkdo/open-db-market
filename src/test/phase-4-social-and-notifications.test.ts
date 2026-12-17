@@ -89,7 +89,7 @@ describe('Phase 3 Remediation & Phase 4 Social / Notification Engine', () => {
         'Replies are grouped one level beneath each comment.',
       );
       expect(mapSocialRpcError({ message: 'INVALID_GIFT_AMOUNT: Too high' }, 'Fallback')).toBe(
-        'Please choose between 1 and 50,000 Zitro Coins.',
+        'Please choose between 1 and 500 Zitro Coins.',
       );
       expect(mapSocialRpcError(null, 'Fallback')).toBe('Fallback');
     });

@@ -1,5 +1,6 @@
-import { createFileRoute, Link, Outlet } from '@tanstack/react-router';
+import { createFileRoute, Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   BellRing,
@@ -27,6 +28,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { pageHead } from '@/lib/seo';
 import { ADMIN_NAV_SECTIONS, useIsAdmin } from '@/lib/admin';
+import { fetchCoinAdminAccess } from '@/lib/coins';
 
 export const Route = createFileRoute('/admin')({
   head: () => pageHead('Command Center', 'Zitro Market administration.', { noindex: true }),
@@ -60,9 +62,15 @@ const NAV_ICONS: Record<string, any> = {
 function AdminLayout() {
   const { user, loading } = useAuth();
   const { data: isAdmin, isLoading } = useIsAdmin(user?.id);
+  const { data: coinAccess, isLoading: coinAccessLoading } = useQuery({
+    queryKey: ['coin-admin-access', user?.id],
+    enabled: !!user?.id,
+    queryFn: () => fetchCoinAdminAccess(),
+  });
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  if (loading || (user && isLoading)) {
+  if (loading || (user && (isLoading || coinAccessLoading))) {
     return <main className="p-10 text-sm text-muted-foreground">Loading Command Center…</main>;
   }
   if (!user) {
@@ -78,17 +86,26 @@ function AdminLayout() {
       </main>
     );
   }
-  if (!isAdmin) {
+  const hasFullAdmin = Boolean(isAdmin || coinAccess?.is_owner);
+  const hasScopedCoinRole = Boolean(coinAccess?.is_payment_reviewer || coinAccess?.is_support);
+
+  if (!hasFullAdmin && !hasScopedCoinRole) {
     return (
       <main className="mx-auto max-w-md px-5 py-20 text-center">
         <ShieldCheck className="mx-auto size-12 text-muted-foreground" />
         <h1 className="mt-4 text-2xl font-bold">Access denied</h1>
         <p className="mt-3 text-sm text-muted-foreground">
-          This account does not have administrator privileges.
+          This account does not have administrator or coin operations privileges.
         </p>
       </main>
     );
   }
+
+  const navSections = hasFullAdmin
+    ? ADMIN_NAV_SECTIONS
+    : [{ section: 'Coin Operations', items: [{ label: 'Coins & Payment Review', to: '/admin/coins' }] }];
+
+  const scopedCoinRouteAllowed = hasFullAdmin || pathname.startsWith('/admin/coins');
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-24 pt-4 md:flex md:gap-6">
@@ -115,7 +132,7 @@ function AdminLayout() {
             aria-label="Command Center Mobile"
             className="mt-2 space-y-3 rounded-xl border bg-card p-3 shadow-xs"
           >
-            {ADMIN_NAV_SECTIONS.map((group) => (
+            {navSections.map((group) => (
               <div key={group.section} className="space-y-1">
                 <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                   {group.section}
@@ -160,7 +177,7 @@ function AdminLayout() {
           </div>
         </div>
 
-        {ADMIN_NAV_SECTIONS.map((group) => (
+        {navSections.map((group) => (
           <div key={group.section} className="flex flex-col gap-0.5">
             <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
               {group.section}
@@ -184,7 +201,20 @@ function AdminLayout() {
       </nav>
 
       <div className="min-w-0 flex-1">
-        <Outlet />
+        {scopedCoinRouteAllowed ? (
+          <Outlet />
+        ) : (
+          <main className="mx-auto max-w-md px-5 py-16 text-center space-y-3 rounded-xl border bg-card">
+            <Coins className="mx-auto size-10 text-amber-500" />
+            <h1 className="text-lg font-bold">Scoped Coin Operations Access</h1>
+            <p className="text-xs text-muted-foreground">
+              Your account role only permits access to the Coin Purchase &amp; Payment Review desk.
+            </p>
+            <Button asChild size="sm">
+              <Link to="/admin/coins">Open Payment Review Queue</Link>
+            </Button>
+          </main>
+        )}
       </div>
     </div>
   );

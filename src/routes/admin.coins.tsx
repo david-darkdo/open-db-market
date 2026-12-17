@@ -1,17 +1,15 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Coins,
   DollarSign,
   TrendingUp,
   Package,
-  Layers,
   History,
-  FileText,
   Search,
   CheckCircle2,
-  AlertCircle,
+  AlertTriangle,
   ArrowUpRight,
   ArrowDownLeft,
   Shield,
@@ -23,20 +21,43 @@ import {
   RefreshCw,
   ShoppingBag,
   ShieldCheck,
+  Lock,
+  Unlock,
+  UserCheck,
+  Clock,
+  Ban,
+  ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AdminHeader } from '@/components/AdminUI';
 import { pageHead } from '@/lib/seo';
+import { formatMoney } from '@/lib/format';
 import { supabase } from '@/integrations/supabase/client';
+import { getReceiptPreviewUrlFn } from '@/lib/coins.functions';
 import {
+  fetchCoinAdminAccess,
+  fetchCoinEmergencyFlags,
   adminFetchCoinOverview,
   adminAdjustWallet,
   adminFetchAuditLogs,
   adminFetchCoinOrders,
+  adminClaimCoinPurchaseOrder,
   adminVerifyCoinPurchaseOrder,
+  adminConfirmSecondReviewPurchaseOrder,
+  adminResolveOrderDiscrepancy,
+  adminRejectCoinPurchaseOrder,
+  adminClearPurchaseHold,
+  adminUpsertCoinRate,
+  adminUpdateCoinPackage,
+  adminUpdateCoinActivityRule,
+  adminSetCoinEmergencyFlag,
+  adminSetWalletStatus,
+  adminManageStaffRole,
+  adminListCoinStaffRoles,
   adminReconcileWallets,
+  calculateBankVerificationDiscrepancy,
   CoinPurchaseOrder,
   CoinPackage,
   CoinCurrencyRate,
@@ -45,21 +66,80 @@ import {
 } from '@/lib/coins';
 
 export const Route = createFileRoute('/admin/coins')({
-  head: () => pageHead('Coin Economy & Wallets', 'Configure coin economics, rates, and transaction ledger.', { noindex: true }),
+  head: () => pageHead('Coin Economy & Wallets', 'Configure coin economics, review bank payments, and audit the ledger.', { noindex: true }),
   component: AdminCoinsPage,
 });
 
-function AdminCoinsPage() {
-  const qc = useQueryClient();
-  const [activeTab, setActiveTab] = useState<'overview' | 'rates' | 'packages' | 'rules' | 'orders' | 'transactions' | 'reconciliation' | 'audit'>('overview');
+type AdminCoinsTab =
+  | 'overview'
+  | 'orders'
+  | 'rates'
+  | 'packages'
+  | 'rules'
+  | 'transactions'
+  | 'reconciliation'
+  | 'controls'
+  | 'audit';
 
-  // Overview Query
-  const { data: overview, isLoading: isOverviewLoading, refetch: refetchOverview } = useQuery({
+function formatStatusLabel(status: string): string {
+  return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function getSlaBadge(ord: CoinPurchaseOrder): { label: string; className: string } | null {
+  if (!ord.proof_submitted_at || ['completed', 'rejected', 'cancelled', 'expired'].includes(ord.status)) {
+    return null;
+  }
+  const mins = Math.max(0, Math.floor((Date.now() - new Date(ord.proof_submitted_at).getTime()) / 60000));
+  if (mins >= 120 || ord.sla_2h_owner_escalated_at) {
+    return { label: `${mins}m (Owner Escalated)`, className: 'bg-destructive/15 text-destructive border-destructive/30' };
+  }
+  if (mins >= 60 || ord.sla_1h_customer_notified_at) {
+    return { label: `${mins}m (SLA > 1h)`, className: 'bg-amber-500/15 text-amber-700 border-amber-500/30' };
+  }
+  if (mins >= 45 || ord.sla_45m_notified_at) {
+    return { label: `${mins}m (45m Reminder)`, className: 'bg-yellow-500/15 text-yellow-700 border-yellow-500/30' };
+  }
+  return { label: `${mins}m wait`, className: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20' };
+}
+
+function AdminCoinsPage() {
+  const [activeTab, setActiveTab] = useState<AdminCoinsTab>('overview');
+  const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const { data: access } = useQuery({
+    queryKey: ['coin-admin-access'],
+    queryFn: () => fetchCoinAdminAccess(),
+  });
+
+  const isOwner = Boolean(access?.is_owner);
+  const isReviewer = Boolean(access?.is_payment_reviewer);
+  const currentUserId = access?.user_id || '';
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam && ['overview', 'orders', 'rates', 'packages', 'rules', 'transactions', 'reconciliation', 'controls', 'audit'].includes(tabParam)) {
+        setActiveTab(tabParam as AdminCoinsTab);
+        return;
+      }
+    }
+    if (access && !access.is_owner && access.is_payment_reviewer && activeTab === 'overview') {
+      setActiveTab('orders');
+    }
+  }, [access]);
+
+  const { data: overview, refetch: refetchOverview } = useQuery({
     queryKey: ['admin-coin-overview'],
+    enabled: isOwner || Boolean(access?.is_support),
     queryFn: () => adminFetchCoinOverview(),
   });
 
-  // Rates Query
+  const { data: emergencyFlags, refetch: refetchFlags } = useQuery({
+    queryKey: ['admin-coin-emergency-flags'],
+    enabled: isOwner || Boolean(access?.is_support),
+    queryFn: () => fetchCoinEmergencyFlags(),
+  });
+
   const { data: rates = [], refetch: refetchRates } = useQuery({
     queryKey: ['admin-coin-rates'],
     queryFn: async () => {
@@ -69,7 +149,6 @@ function AdminCoinsPage() {
     },
   });
 
-  // Packages Query
   const { data: packages = [], refetch: refetchPackages } = useQuery({
     queryKey: ['admin-coin-packages'],
     queryFn: async () => {
@@ -79,7 +158,6 @@ function AdminCoinsPage() {
     },
   });
 
-  // Activity Rules Query
   const { data: rules = [], refetch: refetchRules } = useQuery({
     queryKey: ['admin-coin-rules'],
     queryFn: async () => {
@@ -89,11 +167,11 @@ function AdminCoinsPage() {
     },
   });
 
-  // Transactions Explorer Query
   const [txSearch, setTxSearch] = useState('');
   const [txTypeFilter, setTxTypeFilter] = useState('all');
   const { data: transactions = [], refetch: refetchTxs } = useQuery({
     queryKey: ['admin-coin-transactions', txSearch, txTypeFilter],
+    enabled: isOwner || Boolean(access?.is_support),
     queryFn: async () => {
       let q = supabase.from('coin_transactions' as any).select('*').order('created_at', { ascending: false }).limit(50);
       if (txTypeFilter !== 'all') {
@@ -108,80 +186,61 @@ function AdminCoinsPage() {
     },
   });
 
-  // Audit Logs Query
   const { data: auditLogs = [], refetch: refetchAudit } = useQuery({
     queryKey: ['admin-coin-audit-logs'],
+    enabled: isOwner || Boolean(access?.is_support),
     queryFn: () => adminFetchAuditLogs(50),
   });
 
-  // Coin Purchase Orders Query
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
-  const { data: coinOrders = [], isLoading: isOrdersLoading, refetch: refetchOrders } = useQuery({
+  const { data: coinOrders = [], refetch: refetchOrders } = useQuery({
     queryKey: ['admin-coin-orders'],
+    enabled: isOwner || isReviewer || Boolean(access?.is_support),
     queryFn: () => adminFetchCoinOrders(),
   });
 
-  // Order Verification Modal State
+  const { data: staffRoles = [], refetch: refetchStaffRoles } = useQuery({
+    queryKey: ['admin-coin-staff-roles'],
+    enabled: isOwner || Boolean(access?.is_support),
+    queryFn: () => adminListCoinStaffRoles(),
+  });
+
+  // Order Verification / Rejection / Discrepancy Modals
   const [verifyingOrder, setVerifyingOrder] = useState<CoinPurchaseOrder | null>(null);
   const [verifiedAmount, setVerifiedAmount] = useState('');
+  const [bankSettlementRef, setBankSettlementRef] = useState('');
   const [verificationNotes, setVerificationNotes] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
+
+  const [rejectingOrder, setRejectingOrder] = useState<CoinPurchaseOrder | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [isRejecting, setIsRejecting] = useState(false);
+
+  const [openingReceiptId, setOpeningReceiptId] = useState<string | null>(null);
 
   // Reconciliation State
   const [reconcileReport, setReconcileReport] = useState<any | null>(null);
   const [isReconciling, setIsReconciling] = useState(false);
 
-  const handleRunReconciliation = async () => {
-    setIsReconciling(true);
-    try {
-      const report = await adminReconcileWallets();
-      setReconcileReport(report);
-    } catch (err: any) {
-      alert(err.message || 'Failed to run ledger reconciliation');
-    } finally {
-      setIsReconciling(false);
-    }
-  };
-
-  const handleVerifyOrder = async () => {
-    if (!verifyingOrder) return;
-    setIsVerifying(true);
-    try {
-      const amt = parseFloat(verifiedAmount || String(verifyingOrder.price_amount));
-      await adminVerifyCoinPurchaseOrder(
-        verifyingOrder.id,
-        amt,
-        verifyingOrder.currency_code,
-        verificationNotes.trim() || 'Verified bank transfer payment'
-      );
-      setVerifyingOrder(null);
-      setVerificationNotes('');
-      await Promise.all([refetchOrders(), refetchOverview(), refetchTxs(), refetchAudit()]);
-    } catch (err: any) {
-      alert(err.message || 'Failed to verify and credit order');
-    } finally {
-      setIsVerifying(false);
-    }
-  };
-
-  // Edit Rate Modal State
+  // Rate / Package / Rule Edit State
   const [editingRate, setEditingRate] = useState<CoinCurrencyRate | null>(null);
   const [ratePriceInput, setRatePriceInput] = useState('');
   const [rateMinInput, setRateMinInput] = useState('');
+  const [rateActiveInput, setRateActiveInput] = useState(true);
   const [rateReason, setRateReason] = useState('');
   const [isSavingRate, setIsSavingRate] = useState(false);
 
-  // Edit Package State
   const [editingPackage, setEditingPackage] = useState<CoinPackage | null>(null);
   const [pkgPriceInput, setPkgPriceInput] = useState('');
-  const [pkgBonusInput, setPkgBonusInput] = useState('');
   const [pkgPopular, setPkgPopular] = useState(false);
+  const [pkgActive, setPkgActive] = useState(true);
+  const [pkgReason, setPkgReason] = useState('');
   const [isSavingPkg, setIsSavingPkg] = useState(false);
 
-  // Edit Activity Rule State
   const [editingRule, setEditingRule] = useState<CoinActivityRule | null>(null);
   const [ruleAmountInput, setRuleAmountInput] = useState('');
   const [ruleActiveInput, setRuleActiveInput] = useState(true);
+  const [ruleReason, setRuleReason] = useState('');
   const [isSavingRule, setIsSavingRule] = useState(false);
 
   // Manual Adjustment Modal State
@@ -190,97 +249,200 @@ function AdminCoinsPage() {
   const [adjAmount, setAdjAmount] = useState('');
   const [adjDirection, setAdjDirection] = useState<'credit' | 'debit'>('credit');
   const [adjReason, setAdjReason] = useState('');
+  const [adjReference, setAdjReference] = useState('');
+  const [adjOwnerOverride, setAdjOwnerOverride] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
   const [adjustMessage, setAdjustMessage] = useState('');
   const [adjustError, setAdjustError] = useState('');
 
-  // Handlers
+  // Controls & Staff RBAC State
+  const [flagReason, setFlagReason] = useState('');
+  const [holdUserId, setHoldUserId] = useState('');
+  const [holdReason, setHoldReason] = useState('');
+  const [staffUserId, setStaffUserId] = useState('');
+  const [staffRoleType, setStaffRoleType] = useState<'payment_reviewer' | 'support' | 'owner'>('payment_reviewer');
+  const [staffReason, setStaffReason] = useState('');
+
+  const handleOpenReceipt = async (ord: CoinPurchaseOrder) => {
+    if (!ord.proof_media_id) return;
+    setOpeningReceiptId(ord.id);
+    try {
+      const res = await getReceiptPreviewUrlFn({ data: { mediaId: ord.proof_media_id, orderId: ord.id } });
+      window.open(res.url, '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Could not generate signed receipt URL.' });
+    } finally {
+      setOpeningReceiptId(null);
+    }
+  };
+
+  const handleClaimOrder = async (orderId: string) => {
+    try {
+      await adminClaimCoinPurchaseOrder(orderId);
+      setActionBanner({ type: 'success', text: 'Order claimed and locked under your review queue.' });
+      await refetchOrders();
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Could not claim order.' });
+    }
+  };
+
+  const handleVerifyOrder = async () => {
+    if (!verifyingOrder) return;
+    const amt = parseFloat(verifiedAmount || String(verifyingOrder.price_amount));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setActionBanner({ type: 'error', text: 'Enter a valid verified bank settlement amount.' });
+      return;
+    }
+    if (bankSettlementRef.trim().length < 3) {
+      setActionBanner({ type: 'error', text: 'A unique bank settlement reference is required.' });
+      return;
+    }
+    setIsVerifying(true);
+    try {
+      const res = await adminVerifyCoinPurchaseOrder(
+        verifyingOrder.id,
+        amt,
+        verifyingOrder.currency_code,
+        bankSettlementRef.trim(),
+        verificationNotes.trim() || 'Bank transfer verified'
+      );
+      setVerifyingOrder(null);
+      setBankSettlementRef('');
+      setVerificationNotes('');
+      setActionBanner({
+        type: 'success',
+        text:
+          res.status === 'awaiting_second_review'
+            ? `First review recorded (${res.calculated_coins} coins). Order awaits an independent second reviewer before crediting.`
+            : `Order verified & ${res.total_coins} purchased coins credited.${res.discrepancy_review_required ? ' Discrepancy (>20 coins) flagged for Owner review.' : ''}`,
+      });
+      await Promise.all([refetchOrders(), refetchOverview(), refetchTxs(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to verify order.' });
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const handleSecondReview = async (ord: CoinPurchaseOrder) => {
+    const notes = prompt(`Confirm independent second review for ${ord.payment_reference} (${ord.calculated_coins} coins)? Enter review confirmation notes:`);
+    if (!notes || notes.trim().length < 3) return;
+    try {
+      await adminConfirmSecondReviewPurchaseOrder(ord.id, notes.trim());
+      setActionBanner({ type: 'success', text: `Independent second review confirmed. Coins credited for ${ord.payment_reference}.` });
+      await Promise.all([refetchOrders(), refetchOverview(), refetchTxs(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Second review confirmation failed.' });
+    }
+  };
+
+  const handleResolveDiscrepancy = async (ord: CoinPurchaseOrder) => {
+    const notes = prompt(`Resolve discrepancy (${ord.discrepancy_coins} coins) for ${ord.payment_reference}. Enter Owner resolution notes:`);
+    if (!notes || notes.trim().length < 3) return;
+    try {
+      await adminResolveOrderDiscrepancy(ord.id, notes.trim());
+      setActionBanner({ type: 'success', text: `Discrepancy resolved for ${ord.payment_reference}.` });
+      await Promise.all([refetchOrders(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to resolve discrepancy.' });
+    }
+  };
+
+  const handleRejectOrder = async () => {
+    if (!rejectingOrder || rejectReason.trim().length < 5) return;
+    setIsRejecting(true);
+    try {
+      const res = await adminRejectCoinPurchaseOrder(rejectingOrder.id, rejectReason.trim());
+      setRejectingOrder(null);
+      setRejectReason('');
+      setActionBanner({
+        type: 'success',
+        text: res.purchase_hold_applied
+          ? 'Order rejected. Account placed on automatic purchase hold after 3 rejections within 7 days.'
+          : 'Order rejected and customer notified.',
+      });
+      await Promise.all([refetchOrders(), refetchOverview(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to reject order.' });
+    } finally {
+      setIsRejecting(false);
+    }
+  };
+
+  const handleRunReconciliation = async () => {
+    setIsReconciling(true);
+    try {
+      const report = await adminReconcileWallets();
+      setReconcileReport(report);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to run ledger reconciliation.' });
+    } finally {
+      setIsReconciling(false);
+    }
+  };
+
   const handleSaveRate = async () => {
-    if (!editingRate || !rateReason.trim()) return;
+    if (!editingRate || rateReason.trim().length < 5) return;
     setIsSavingRate(true);
     try {
-      const price = parseFloat(ratePriceInput);
-      const min = parseInt(rateMinInput);
-      const { error } = await supabase
-        .from('coin_currency_rates' as any)
-        .update({
-          price_per_coin: price,
-          min_coins_purchase: min,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', editingRate.id);
-
-      if (error) throw error;
-
-      // Log in audit table
-      await supabase.from('coin_audit_logs' as any).insert({
-        admin_id: (await supabase.auth.getUser()).data.user?.id,
-        action: 'update_currency_rate',
-        target_type: 'coin_currency_rate',
-        target_id: editingRate.id,
-        previous_data: { price_per_coin: editingRate.price_per_coin, min_coins: editingRate.min_coins_purchase },
-        new_data: { price_per_coin: price, min_coins: min },
-        reason: rateReason,
+      await adminUpsertCoinRate({
+        countryCode: editingRate.country_code,
+        currencyCode: editingRate.currency_code,
+        currencySymbol: editingRate.currency_symbol,
+        pricePerCoin: parseFloat(ratePriceInput),
+        minCoinsPurchase: parseInt(rateMinInput, 10),
+        isActive: rateActiveInput,
+        reason: rateReason.trim(),
       });
-
       setEditingRate(null);
       setRateReason('');
-      await refetchRates();
-      await refetchAudit();
+      setActionBanner({ type: 'success', text: `Effective-dated ${editingRate.country_code} rate saved and audited.` });
+      await Promise.all([refetchRates(), refetchAudit()]);
     } catch (err: any) {
-      alert(`Error updating rate: ${err.message}`);
+      setActionBanner({ type: 'error', text: err.message || 'Error updating rate.' });
     } finally {
       setIsSavingRate(false);
     }
   };
 
   const handleSavePackage = async () => {
-    if (!editingPackage) return;
+    if (!editingPackage || pkgReason.trim().length < 5) return;
     setIsSavingPkg(true);
     try {
-      const price = parseFloat(pkgPriceInput);
-      const bonus = parseInt(pkgBonusInput);
-      const { error } = await supabase
-        .from('coin_packages' as any)
-        .update({
-          price_amount: price,
-          bonus_coins: bonus,
-          is_popular: pkgPopular,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', editingPackage.id);
-
-      if (error) throw error;
-
+      await adminUpdateCoinPackage({
+        packageId: editingPackage.id,
+        priceAmount: parseFloat(pkgPriceInput),
+        isPopular: pkgPopular,
+        isActive: pkgActive,
+        reason: pkgReason.trim(),
+      });
       setEditingPackage(null);
-      await refetchPackages();
+      setPkgReason('');
+      setActionBanner({ type: 'success', text: 'Quick package updated and audited.' });
+      await Promise.all([refetchPackages(), refetchAudit()]);
     } catch (err: any) {
-      alert(`Error updating package: ${err.message}`);
+      setActionBanner({ type: 'error', text: err.message || 'Error updating package.' });
     } finally {
       setIsSavingPkg(false);
     }
   };
 
   const handleSaveRule = async () => {
-    if (!editingRule) return;
+    if (!editingRule || ruleReason.trim().length < 5) return;
     setIsSavingRule(true);
     try {
-      const amount = parseInt(ruleAmountInput);
-      const { error } = await supabase
-        .from('coin_activity_rules' as any)
-        .update({
-          coin_amount: amount,
-          is_active: ruleActiveInput,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', editingRule.id);
-
-      if (error) throw error;
-
+      await adminUpdateCoinActivityRule({
+        ruleId: editingRule.id,
+        coinAmount: parseInt(ruleAmountInput, 10),
+        isActive: ruleActiveInput,
+        reason: ruleReason.trim(),
+      });
       setEditingRule(null);
-      await refetchRules();
+      setRuleReason('');
+      setActionBanner({ type: 'success', text: 'Activity rule updated and audited.' });
+      await Promise.all([refetchRules(), refetchAudit()]);
     } catch (err: any) {
-      alert(`Error updating activity rule: ${err.message}`);
+      setActionBanner({ type: 'error', text: err.message || 'Error updating activity rule.' });
     } finally {
       setIsSavingRule(false);
     }
@@ -290,29 +452,40 @@ function AdminCoinsPage() {
     e.preventDefault();
     setAdjustError('');
     setAdjustMessage('');
-    if (!adjUserId.trim() || !adjAmount.trim() || !adjReason.trim()) {
-      setAdjustError('Please fill out all required fields.');
+    if (!adjUserId.trim() || !adjAmount.trim() || !adjReason.trim() || !adjReference.trim()) {
+      setAdjustError('Please fill out user ID, amount, reference, and audit reason.');
       return;
     }
-    const amt = parseInt(adjAmount);
+    const amt = parseInt(adjAmount, 10);
     if (isNaN(amt) || amt <= 0) {
-      setAdjustError('Enter a valid positive coin amount.');
+      setAdjustError('Enter a valid positive integer coin amount.');
       return;
     }
     if (adjReason.trim().length < 5) {
       setAdjustError('Reason must be at least 5 characters long.');
       return;
     }
+    if (adjReference.trim().length < 3) {
+      setAdjustError('Reference code must be at least 3 characters long.');
+      return;
+    }
 
     setIsAdjusting(true);
     try {
-      const res = await adminAdjustWallet(adjUserId.trim(), amt, adjDirection, adjReason.trim());
-      setAdjustMessage(`Successfully applied ${adjDirection} of ${amt} coins! User new balance: ${res.newBalance} coins.`);
+      const res = await adminAdjustWallet(
+        adjUserId.trim(),
+        amt,
+        adjDirection,
+        adjReason.trim(),
+        adjReference.trim(),
+        adjOwnerOverride
+      );
+      setAdjustMessage(`Applied ${adjDirection} of ${amt} coins (${adjReference.trim()}). New balance: ${res.newBalance} coins.`);
       setAdjAmount('');
       setAdjReason('');
-      await refetchOverview();
-      await refetchTxs();
-      await refetchAudit();
+      setAdjReference('');
+      setAdjOwnerOverride(false);
+      await Promise.all([refetchOverview(), refetchTxs(), refetchAudit()]);
     } catch (err: any) {
       setAdjustError(err.message || 'Failed to adjust wallet');
     } finally {
@@ -320,151 +493,504 @@ function AdminCoinsPage() {
     }
   };
 
+  const handleToggleEmergencyFlag = async (key: string, nextValue: boolean) => {
+    if (flagReason.trim().length < 5) {
+      setActionBanner({ type: 'error', text: 'Enter a clear reason (>=5 chars) before toggling emergency controls.' });
+      return;
+    }
+    try {
+      await adminSetCoinEmergencyFlag(key, nextValue, flagReason.trim());
+      setActionBanner({ type: 'success', text: `Emergency control ${key} set to ${nextValue ? 'ENABLED' : 'DISABLED'}.` });
+      await Promise.all([refetchFlags(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to toggle emergency flag.' });
+    }
+  };
+
+  const handleWalletStatusOrHold = async (action: 'freeze' | 'unfreeze' | 'clear_hold') => {
+    if (!holdUserId.trim() || holdReason.trim().length < 5) {
+      setActionBanner({ type: 'error', text: 'Enter both a valid User UUID and a reason (>=5 chars).' });
+      return;
+    }
+    try {
+      if (action === 'clear_hold') {
+        await adminClearPurchaseHold(holdUserId.trim(), holdReason.trim());
+        setActionBanner({ type: 'success', text: 'Purchase hold cleared and audited.' });
+      } else {
+        await adminSetWalletStatus(holdUserId.trim(), action === 'freeze' ? 'frozen' : 'active', holdReason.trim());
+        setActionBanner({ type: 'success', text: `Wallet ${action === 'freeze' ? 'frozen' : 'unfrozen'} and audited.` });
+      }
+      await refetchAudit();
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed wallet control action.' });
+    }
+  };
+
+  const handleStaffRoleChange = async (active: boolean, targetIdOverride?: string, roleOverride?: 'payment_reviewer' | 'support' | 'owner') => {
+    const uid = targetIdOverride || staffUserId.trim();
+    const role = roleOverride || staffRoleType;
+    if (!uid || staffReason.trim().length < 5) {
+      setActionBanner({ type: 'error', text: 'Enter target user UUID and reason (>=5 chars).' });
+      return;
+    }
+    try {
+      await adminManageStaffRole({ targetUserId: uid, role, active, reason: staffReason.trim() });
+      setActionBanner({ type: 'success', text: `${active ? 'Granted' : 'Revoked'} ${role} role.` });
+      setStaffUserId('');
+      await Promise.all([refetchStaffRoles(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Staff role update failed.' });
+    }
+  };
+
+  const verifyPreview = verifyingOrder
+    ? calculateBankVerificationDiscrepancy({
+        expectedAmount: Number(verifyingOrder.price_amount),
+        expectedCoins: Number(verifyingOrder.total_coins),
+        lockedRatePerCoin: Number(verifyingOrder.locked_rate_per_coin || 50),
+        verifiedAmount: Number(verifiedAmount || 0),
+        currencyCode: verifyingOrder.currency_code,
+      })
+    : null;
+
+  const ordersQueueBadge = (overview?.review_queue_orders ?? 0) + (overview?.second_review_orders ?? 0);
+
   return (
     <div className="container mx-auto space-y-6 px-4 py-8">
       <AdminHeader
-        title="Digital Coin Economy & Wallet Architecture"
-        description="Manage platform utility coins, currency pricing schedules, activity costs, and immutable ledger transactions."
+        title="Digital Coin Economy & Payment Verification"
+        description={
+          isOwner
+            ? 'Spec 1 financial controls: 1:1 coin ledger, origin lots, bank verification, dual review, and RBAC.'
+            : 'Scoped Payment Verification Queue: inspect bank settlement receipts and confirm verified deposits.'
+        }
       />
+
+      {actionBanner && (
+        <div
+          className={`flex items-center justify-between rounded-xl border p-3 text-xs ${
+            actionBanner.type === 'success'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              : 'border-destructive/30 bg-destructive/10 text-destructive'
+          }`}
+        >
+          <span>{actionBanner.text}</span>
+          <button onClick={() => setActionBanner(null)} className="ml-2 font-bold">✕</button>
+        </div>
+      )}
 
       {/* Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-2">
         <div className="flex flex-wrap gap-2">
+          {(isOwner || access?.is_support) && (
+            <Button
+              variant={activeTab === 'overview' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setActiveTab('overview')}
+              className="gap-1.5 text-xs"
+            >
+              <TrendingUp className="h-4 w-4" /> Overview
+            </Button>
+          )}
           <Button
-            variant={activeTab === 'overview' ? 'default' : 'outline'}
+            variant={activeTab === 'orders' ? 'default' : 'outline'}
             size="sm"
-            onClick={() => setActiveTab('overview')}
+            onClick={() => setActiveTab('orders')}
             className="gap-1.5 text-xs"
           >
-            <TrendingUp className="h-4 w-4" /> Overview
+            <ShoppingBag className="h-4 w-4" /> Orders &amp; Bank Review
+            {ordersQueueBadge > 0 && (
+              <span className="ml-1 rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                {ordersQueueBadge}
+              </span>
+            )}
           </Button>
-          <Button
-            variant={activeTab === 'rates' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('rates')}
-            className="gap-1.5 text-xs"
-          >
-            <DollarSign className="h-4 w-4" /> Currency Pricing
-          </Button>
-          <Button
-            variant={activeTab === 'packages' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('packages')}
-            className="gap-1.5 text-xs"
-          >
-            <Package className="h-4 w-4" /> Coin Packages
-          </Button>
-          <Button
-            variant={activeTab === 'rules' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('rules')}
-            className="gap-1.5 text-xs"
-          >
-            <Sliders className="h-4 w-4" /> Activity Economics
-          </Button>
-          <Button
-            variant={activeTab === 'transactions' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('transactions')}
-            className="gap-1.5 text-xs"
-          >
-            <History className="h-4 w-4" /> Transaction Explorer
-          </Button>
-          <Button
-            variant={activeTab === 'audit' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('audit')}
-            className="gap-1.5 text-xs"
-          >
-            <Shield className="h-4 w-4" /> Audit History
-          </Button>
+          {isOwner && (
+            <>
+              <Button
+                variant={activeTab === 'rates' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setActiveTab('rates')}
+                className="gap-1.5 text-xs"
+              >
+                <DollarSign className="h-4 w-4" /> Country Rates
+              </Button>
+              <Button
+                variant={activeTab === 'packages' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setActiveTab('packages')}
+                className="gap-1.5 text-xs"
+              >
+                <Package className="h-4 w-4" /> Quick Packs
+              </Button>
+              <Button
+                variant={activeTab === 'rules' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setActiveTab('rules')}
+                className="gap-1.5 text-xs"
+              >
+                <Sliders className="h-4 w-4" /> Activity Rules
+              </Button>
+            </>
+          )}
+          {(isOwner || access?.is_support) && (
+            <>
+              <Button
+                variant={activeTab === 'transactions' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setActiveTab('transactions')}
+                className="gap-1.5 text-xs"
+              >
+                <History className="h-4 w-4" /> Ledger Transactions
+              </Button>
+              <Button
+                variant={activeTab === 'reconciliation' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setActiveTab('reconciliation')}
+                className="gap-1.5 text-xs"
+              >
+                <ShieldCheck className="h-4 w-4" /> Reconciliation
+              </Button>
+              <Button
+                variant={activeTab === 'audit' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setActiveTab('audit')}
+                className="gap-1.5 text-xs"
+              >
+                <Shield className="h-4 w-4" /> Audit History
+              </Button>
+            </>
+          )}
+          {isOwner && (
+            <Button
+              variant={activeTab === 'controls' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setActiveTab('controls')}
+              className="gap-1.5 text-xs"
+            >
+              <UserCheck className="h-4 w-4" /> Controls &amp; Staff
+            </Button>
+          )}
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setShowAdjustModal(true)}
-          className="border-amber-500/40 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 gap-1.5 text-xs font-semibold"
-        >
-          <PlusCircle className="h-4 w-4" /> Manual Adjustment
-        </Button>
+        {isOwner && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowAdjustModal(true)}
+            className="border-amber-500/40 bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 gap-1.5 text-xs font-semibold"
+          >
+            <PlusCircle className="h-4 w-4" /> Manual Issuance / Adjust
+          </Button>
+        )}
       </div>
 
-      {/* TAB 1: OVERVIEW */}
-      {activeTab === 'overview' && (
+      {/* TAB: OVERVIEW */}
+      {activeTab === 'overview' && (isOwner || access?.is_support) && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border bg-card p-5 shadow-sm">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-medium uppercase tracking-wider">Circulating Balance</span>
+                <span className="text-xs font-medium uppercase tracking-wider">Circulating Coins</span>
                 <Coins className="h-5 w-5 text-amber-500" />
               </div>
               <p className="mt-2 font-display text-2xl font-bold text-foreground">
                 {overview?.total_circulating_balance?.toLocaleString() ?? 0}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">Spendable coins held across users</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Purchased: {overview?.purchased_coins_outstanding_liability?.toLocaleString() ?? 0} · Promo/Free:{' '}
+                {overview?.free_coins_outstanding?.toLocaleString() ?? 0}
+              </p>
             </div>
 
             <div className="rounded-xl border bg-card p-5 shadow-sm">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-medium uppercase tracking-wider">Purchased Volume</span>
+                <span className="text-xs font-medium uppercase tracking-wider">Verified Cash Received</span>
                 <ArrowDownLeft className="h-5 w-5 text-emerald-500" />
               </div>
               <p className="mt-2 font-display text-2xl font-bold text-foreground">
-                {overview?.total_coins_purchased?.toLocaleString() ?? 0}
+                {formatMoney(Number(overview?.cash_received_ngn || 0), 'NGN')}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">Real-money coin acquisitions</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {overview?.total_coins_purchased?.toLocaleString() ?? 0} purchased coins issued
+              </p>
             </div>
 
             <div className="rounded-xl border bg-card p-5 shadow-sm">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-medium uppercase tracking-wider">Rewarded Volume</span>
-                <TrendingUp className="h-5 w-5 text-blue-500" />
+                <span className="text-xs font-medium uppercase tracking-wider">Review Queues</span>
+                <Clock className="h-5 w-5 text-blue-500" />
               </div>
               <p className="mt-2 font-display text-2xl font-bold text-foreground">
-                {overview?.total_coins_rewarded?.toLocaleString() ?? 0}
+                {(overview?.review_queue_orders ?? 0) + (overview?.second_review_orders ?? 0)}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">Onboarding, subscription & platform bonuses</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                1st Review: {overview?.review_queue_orders ?? 0} · 2nd Review: {overview?.second_review_orders ?? 0} · Discrepancies: {overview?.flagged_discrepancies ?? 0}
+              </p>
             </div>
 
             <div className="rounded-xl border bg-card p-5 shadow-sm">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-medium uppercase tracking-wider">Spent on Platform</span>
+                <span className="text-xs font-medium uppercase tracking-wider">Spent &amp; Expired</span>
                 <ArrowUpRight className="h-5 w-5 text-purple-500" />
               </div>
               <p className="mt-2 font-display text-2xl font-bold text-foreground">
                 {overview?.total_coins_spent?.toLocaleString() ?? 0}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">Subscription payments & promotions</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Rewarded: {overview?.total_coins_rewarded?.toLocaleString() ?? 0} · Expired free lots: {overview?.total_coins_expired ?? 0}
+              </p>
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-4">
             <div className="rounded-xl border bg-card p-4">
-              <span className="text-xs text-muted-foreground">Active User Wallets</span>
+              <span className="text-xs text-muted-foreground">Account Wallets</span>
               <p className="font-display text-xl font-bold">{overview?.total_wallets ?? 0}</p>
+              <p className="text-[11px] text-muted-foreground">
+                Business: {overview?.business_wallets ?? 0} · Personal: {overview?.personal_wallets ?? 0}
+              </p>
             </div>
             <div className="rounded-xl border bg-card p-4">
-              <span className="text-xs text-muted-foreground">Total Ledger Transactions</span>
-              <p className="font-display text-xl font-bold">{overview?.total_transactions_count ?? 0}</p>
-            </div>
-            <div className="rounded-xl border bg-card p-4">
-              <span className="text-xs text-muted-foreground">Reserved in Checkout</span>
+              <span className="text-xs text-muted-foreground">Reserved / Stuck</span>
               <p className="font-display text-xl font-bold text-amber-600">
                 {overview?.total_reserved_balance?.toLocaleString() ?? 0}
               </p>
+              <p className="text-[11px] text-muted-foreground">Stuck expired reservations: {overview?.stuck_reservations ?? 0}</p>
+            </div>
+            <div className="rounded-xl border bg-card p-4">
+              <span className="text-xs text-muted-foreground">Pending Orders</span>
+              <p className="font-display text-xl font-bold">{overview?.pending_purchase_orders ?? 0}</p>
+              <p className="text-[11px] text-muted-foreground">Rejected/Failed: {overview?.failed_purchase_orders ?? 0}</p>
+            </div>
+            <div className="rounded-xl border bg-card p-4">
+              <span className="text-xs text-muted-foreground">Outbox Health</span>
+              <p className="font-display text-xl font-bold">{overview?.pending_outbox_events ?? 0} pending</p>
+              <p className="text-[11px] text-muted-foreground">DLQ failures: {overview?.dlq_outbox_events ?? 0}</p>
             </div>
           </div>
         </div>
       )}
 
-      {/* TAB 2: CURRENCY PRICING */}
-      {activeTab === 'rates' && (
+      {/* TAB: COIN PURCHASE ORDERS & BANK REVIEW */}
+      {activeTab === 'orders' && (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-bold text-lg">Coin Purchase Orders &amp; Bank Verification Queue</h2>
+              <p className="text-xs text-muted-foreground">
+                Credit strictly from verified bank settlement using each order&apos;s locked rate. Orders ≥₦100,000 require an independent second reviewer.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={orderStatusFilter}
+                onChange={(e) => setOrderStatusFilter(e.target.value)}
+                className="rounded-md border bg-card px-3 py-1.5 text-xs"
+              >
+                <option value="all">All Orders</option>
+                <option value="proof_submitted">Proof Submitted</option>
+                <option value="under_review">Under Review</option>
+                <option value="awaiting_second_review">Awaiting 2nd Review (≥₦100k)</option>
+                <option value="pending">Pending Proof</option>
+                <option value="completed">Completed</option>
+                <option value="rejected">Rejected</option>
+                <option value="expired">Expired</option>
+              </select>
+              <Button variant="outline" size="sm" onClick={() => refetchOrders()} className="text-xs gap-1">
+                <RefreshCw className="h-3.5 w-3.5" /> Refresh
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border bg-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-muted/40 text-muted-foreground">
+                  <tr>
+                    <th className="p-3">Reference &amp; SLA</th>
+                    <th className="p-3">Account</th>
+                    <th className="p-3">Coins (Ordered → Verified)</th>
+                    <th className="p-3">Fiat Amount</th>
+                    <th className="p-3">Receipt Proof</th>
+                    <th className="p-3">Status &amp; Flags</th>
+                    <th className="p-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {coinOrders
+                    .filter((ord) => orderStatusFilter === 'all' || ord.status === orderStatusFilter)
+                    .map((ord) => {
+                      const sla = getSlaBadge(ord);
+                      const canReviewFirst = (isOwner || isReviewer) && ['proof_submitted', 'under_review', 'processing'].includes(ord.status);
+                      const canClaim = (isOwner || isReviewer) && ord.status === 'proof_submitted' && !ord.claimed_by;
+                      const isAwaitingSecond = ord.status === 'awaiting_second_review';
+                      const canConfirmSecond = (isOwner || isReviewer) && isAwaitingSecond && ord.first_reviewed_by !== currentUserId;
+                      return (
+                        <tr key={ord.id} className="hover:bg-muted/10">
+                          <td className="p-3 font-mono font-bold text-foreground">
+                            {ord.payment_reference}
+                            <span className="block text-[10px] text-muted-foreground font-sans font-normal">
+                              {new Date(ord.created_at).toLocaleString()}
+                            </span>
+                            {sla && (
+                              <span className={`mt-1 inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-sans font-semibold ${sla.className}`}>
+                                {sla.label}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3">
+                            <span className="font-semibold block">{ord.profiles?.display_name || 'User'}</span>
+                            <span className="text-[10px] text-muted-foreground">{ord.profiles?.email || ord.user_id.slice(0, 8)}</span>
+                            <span className="block text-[10px] text-muted-foreground">{ord.country_code || 'NG'} · Rate {ord.locked_rate_per_coin ?? 50}</span>
+                          </td>
+                          <td className="p-3 font-bold text-amber-600">
+                            {Number(ord.total_coins).toLocaleString()}
+                            {ord.calculated_coins != null && (
+                              <span className="block text-[10px] text-emerald-600 font-normal">
+                                → {Number(ord.calculated_coins).toLocaleString()} verified
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3 font-semibold">
+                            {formatMoney(Number(ord.price_amount), ord.currency_code)}
+                            {ord.verified_amount != null && (
+                              <span className="block text-[10px] text-muted-foreground font-normal">
+                                Bank: {formatMoney(Number(ord.verified_amount), ord.verified_currency || ord.currency_code)}
+                              </span>
+                            )}
+                            {Number(ord.uncredited_fiat_remainder || 0) > 0 && (
+                              <span className="block text-[10px] text-amber-600 font-normal">
+                                Rem: {formatMoney(Number(ord.uncredited_fiat_remainder), ord.currency_code)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3">
+                            {ord.proof_media_id ? (
+                              <button
+                                onClick={() => handleOpenReceipt(ord)}
+                                disabled={openingReceiptId === ord.id}
+                                className="text-primary underline font-medium hover:text-primary/80 inline-flex items-center gap-1"
+                              >
+                                {openingReceiptId === ord.id ? 'Signing...' : 'View Receipt'} <ExternalLink className="h-3 w-3" />
+                              </button>
+                            ) : (
+                              <span className="text-muted-foreground text-[11px]">No receipt yet</span>
+                            )}
+                            {ord.bank_settlement_reference && (
+                              <span className="block font-mono text-[10px] text-muted-foreground mt-0.5">
+                                Bank Ref: {ord.bank_settlement_reference}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3 space-y-1">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                ord.status === 'completed'
+                                  ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                                  : ord.status === 'rejected'
+                                    ? 'bg-destructive/10 text-destructive border-destructive/20'
+                                    : ord.status === 'awaiting_second_review'
+                                      ? 'bg-purple-500/10 text-purple-600 border-purple-500/20'
+                                      : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                              }`}
+                            >
+                              {formatStatusLabel(ord.status)}
+                            </span>
+                            {ord.requires_second_review && (
+                              <span className="block text-[10px] font-semibold text-purple-600">Dual Review (≥₦100k)</span>
+                            )}
+                            {ord.discrepancy_review_required && (
+                              <span className="block text-[10px] font-semibold text-amber-600">
+                                Discrepancy: {ord.discrepancy_coins} coins ({ord.discrepancy_status})
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3 text-right space-x-1 whitespace-nowrap">
+                            {canClaim && (
+                              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleClaimOrder(ord.id)}>
+                                Claim
+                              </Button>
+                            )}
+                            {canReviewFirst && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white font-bold"
+                                  onClick={() => {
+                                    setVerifyingOrder(ord);
+                                    setVerifiedAmount(String(ord.price_amount));
+                                    setBankSettlementRef('');
+                                    setVerificationNotes('');
+                                  }}
+                                >
+                                  Verify Bank Deposit
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="destructive"
+                                  className="h-7 text-xs"
+                                  onClick={() => {
+                                    setRejectingOrder(ord);
+                                    setRejectReason('');
+                                  }}
+                                >
+                                  Reject
+                                </Button>
+                              </>
+                            )}
+                            {isAwaitingSecond && (
+                              <Button
+                                size="sm"
+                                disabled={!canConfirmSecond}
+                                title={
+                                  canConfirmSecond
+                                    ? 'Confirm independent 2nd review & credit coins'
+                                    : 'Requires a different staff reviewer (cannot self-approve 2nd review)'
+                                }
+                                onClick={() => handleSecondReview(ord)}
+                                className="h-7 text-xs bg-purple-600 hover:bg-purple-700 text-white font-bold"
+                              >
+                                {canConfirmSecond ? 'Confirm 2nd Review' : 'Awaiting Other Reviewer'}
+                              </Button>
+                            )}
+                            {isOwner && ord.discrepancy_review_required && ord.discrepancy_status === 'flagged' && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs border-amber-500/40 text-amber-700"
+                                onClick={() => handleResolveDiscrepancy(ord)}
+                              >
+                                Resolve Discrepancy
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  {coinOrders.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="p-6 text-center text-muted-foreground">
+                        No coin purchase orders created yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: COUNTRY RATES */}
+      {activeTab === 'rates' && isOwner && (
         <div className="space-y-4">
           <div className="rounded-xl border bg-card overflow-hidden">
             <div className="border-b px-4 py-3 bg-muted/20">
-              <h3 className="font-semibold text-sm">Country & Currency Coin Pricing Schedules</h3>
-              <p className="text-xs text-muted-foreground">Configure the commercial exchange rate per coin without redeploying code.</p>
+              <h3 className="font-semibold text-sm">Effective-Dated Country Coin Pricing</h3>
+              <p className="text-xs text-muted-foreground">
+                Nigeria (₦50/coin) is active with min 20 coins and no maximum cap. United States ($0.10/coin) stays inactive until payment readiness.
+              </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -472,9 +998,9 @@ function AdminCoinsPage() {
                   <tr>
                     <th className="p-3">Country</th>
                     <th className="p-3">Currency</th>
-                    <th className="p-3">Rate (Price per Coin)</th>
-                    <th className="p-3">Min Purchase</th>
-                    <th className="p-3">Max Purchase</th>
+                    <th className="p-3">Rate per Coin</th>
+                    <th className="p-3">Min Coins</th>
+                    <th className="p-3">Max Limit</th>
                     <th className="p-3">Status</th>
                     <th className="p-3 text-right">Action</th>
                   </tr>
@@ -484,11 +1010,9 @@ function AdminCoinsPage() {
                     <tr key={r.id} className="hover:bg-muted/10">
                       <td className="p-3 font-semibold">{r.country_code}</td>
                       <td className="p-3">{r.currency_code} ({r.currency_symbol})</td>
-                      <td className="p-3 font-mono font-medium">
-                        {r.currency_symbol}{Number(r.price_per_coin).toFixed(2)}
-                      </td>
+                      <td className="p-3 font-mono font-medium">{formatMoney(Number(r.price_per_coin), r.currency_code)}</td>
                       <td className="p-3">{r.min_coins_purchase} coins</td>
-                      <td className="p-3">{r.max_coins_purchase.toLocaleString()} coins</td>
+                      <td className="p-3">{r.max_coins_purchase == null ? 'No limit' : `${r.max_coins_purchase.toLocaleString()} coins`}</td>
                       <td className="p-3">
                         <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${r.is_active ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
                           {r.is_active ? 'Active' : 'Inactive'}
@@ -500,8 +1024,10 @@ function AdminCoinsPage() {
                           size="sm"
                           onClick={() => {
                             setEditingRate(r);
-                            setRatePriceInput(r.price_per_coin.toString());
-                            setRateMinInput(r.min_coins_purchase.toString());
+                            setRatePriceInput(String(r.price_per_coin));
+                            setRateMinInput(String(r.min_coins_purchase));
+                            setRateActiveInput(r.is_active);
+                            setRateReason('');
                           }}
                           className="h-7 text-xs"
                         >
@@ -515,7 +1041,6 @@ function AdminCoinsPage() {
             </div>
           </div>
 
-          {/* Edit Rate Dialog */}
           {editingRate && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
               <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
@@ -527,38 +1052,26 @@ function AdminCoinsPage() {
                 </div>
                 <div className="space-y-3">
                   <div>
-                    <Label className="text-xs">Price Per Coin ({editingRate.currency_symbol})</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      value={ratePriceInput}
-                      onChange={(e) => setRatePriceInput(e.target.value)}
-                      className="mt-1"
-                    />
+                    <Label className="text-xs">Price per Coin ({editingRate.currency_code})</Label>
+                    <Input type="number" step="0.01" value={ratePriceInput} onChange={(e) => setRatePriceInput(e.target.value)} className="mt-1" />
                   </div>
                   <div>
                     <Label className="text-xs">Minimum Coins Purchase</Label>
-                    <Input
-                      type="number"
-                      value={rateMinInput}
-                      onChange={(e) => setRateMinInput(e.target.value)}
-                      className="mt-1"
-                    />
+                    <Input type="number" value={rateMinInput} onChange={(e) => setRateMinInput(e.target.value)} className="mt-1" />
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <input type="checkbox" id="rate-active" checked={rateActiveInput} onChange={(e) => setRateActiveInput(e.target.checked)} />
+                    <Label htmlFor="rate-active" className="text-xs cursor-pointer">Country Market Active</Label>
                   </div>
                   <div>
-                    <Label className="text-xs">Mandatory Audit Reason</Label>
-                    <Input
-                      placeholder="Why is this exchange rate changing?"
-                      value={rateReason}
-                      onChange={(e) => setRateReason(e.target.value)}
-                      className="mt-1"
-                    />
+                    <Label className="text-xs">Mandatory Audit Reason (≥5 chars)</Label>
+                    <Input placeholder="Reason for effective-dated rate update..." value={rateReason} onChange={(e) => setRateReason(e.target.value)} className="mt-1" />
                   </div>
                 </div>
                 <div className="flex justify-end gap-2 pt-2 border-t">
                   <Button variant="outline" size="sm" onClick={() => setEditingRate(null)}>Cancel</Button>
-                  <Button size="sm" onClick={handleSaveRate} disabled={isSavingRate || !rateReason.trim()}>
-                    <Save className="h-4 w-4 mr-1" /> Save & Audit
+                  <Button size="sm" onClick={handleSaveRate} disabled={isSavingRate || rateReason.trim().length < 5}>
+                    <Save className="h-4 w-4 mr-1" /> Save Effective Rate
                   </Button>
                 </div>
               </div>
@@ -567,12 +1080,12 @@ function AdminCoinsPage() {
         </div>
       )}
 
-      {/* TAB 3: COIN PACKAGES */}
-      {activeTab === 'packages' && (
+      {/* TAB: QUICK PACKAGES */}
+      {activeTab === 'packages' && isOwner && (
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {packages.map((pkg) => (
-              <div key={pkg.id} className="relative rounded-xl border bg-card p-5 shadow-sm space-y-3">
+              <div key={pkg.id} className={`relative rounded-xl border bg-card p-5 shadow-sm space-y-3 ${pkg.is_active ? '' : 'opacity-60'}`}>
                 {pkg.badge_text && (
                   <span className="absolute top-3 right-3 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
                     {pkg.badge_text}
@@ -580,22 +1093,20 @@ function AdminCoinsPage() {
                 )}
                 <div>
                   <h4 className="font-bold text-base">{pkg.title}</h4>
-                  <p className="text-xs text-muted-foreground">{pkg.coin_amount.toLocaleString()} Coins</p>
+                  <p className="text-xs text-muted-foreground">{pkg.coin_amount.toLocaleString()} Coins · {pkg.is_active ? 'Active' : 'Inactive'}</p>
                 </div>
-                {pkg.bonus_coins > 0 && (
-                  <p className="text-xs font-semibold text-emerald-600">+{pkg.bonus_coins} Bonus Coins Free</p>
-                )}
                 <div className="pt-2 border-t">
-                  <p className="font-display text-xl font-bold">₦{Number(pkg.price_amount).toLocaleString()}</p>
+                  <p className="font-display text-xl font-bold">{formatMoney(Number(pkg.price_amount), pkg.currency_code)}</p>
                 </div>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => {
                     setEditingPackage(pkg);
-                    setPkgPriceInput(pkg.price_amount.toString());
-                    setPkgBonusInput(pkg.bonus_coins.toString());
+                    setPkgPriceInput(String(pkg.price_amount));
                     setPkgPopular(pkg.is_popular);
+                    setPkgActive(pkg.is_active);
+                    setPkgReason('');
                   }}
                   className="w-full text-xs"
                 >
@@ -605,50 +1116,37 @@ function AdminCoinsPage() {
             ))}
           </div>
 
-          {/* Edit Package Modal */}
           {editingPackage && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
               <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
                 <div className="flex items-center justify-between border-b pb-3">
-                  <h3 className="font-bold text-sm">Edit Package: {editingPackage.title}</h3>
+                  <h3 className="font-bold text-sm">Edit Quick Pack: {editingPackage.title}</h3>
                   <button onClick={() => setEditingPackage(null)} className="text-muted-foreground hover:text-foreground">
                     <X className="h-5 w-5" />
                   </button>
                 </div>
                 <div className="space-y-3">
                   <div>
-                    <Label className="text-xs">Price Amount (NGN)</Label>
-                    <Input
-                      type="number"
-                      value={pkgPriceInput}
-                      onChange={(e) => setPkgPriceInput(e.target.value)}
-                      className="mt-1"
-                    />
+                    <Label className="text-xs">Price Amount ({editingPackage.currency_code})</Label>
+                    <Input type="number" value={pkgPriceInput} onChange={(e) => setPkgPriceInput(e.target.value)} className="mt-1" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input type="checkbox" id="pkg-pop" checked={pkgPopular} onChange={(e) => setPkgPopular(e.target.checked)} />
+                    <Label htmlFor="pkg-pop" className="text-xs cursor-pointer">Mark as &apos;Most Popular&apos;</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input type="checkbox" id="pkg-active" checked={pkgActive} onChange={(e) => setPkgActive(e.target.checked)} />
+                    <Label htmlFor="pkg-active" className="text-xs cursor-pointer">Package Active (Zero bonus enforced)</Label>
                   </div>
                   <div>
-                    <Label className="text-xs">Bonus Coins</Label>
-                    <Input
-                      type="number"
-                      value={pkgBonusInput}
-                      onChange={(e) => setPkgBonusInput(e.target.value)}
-                      className="mt-1"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2 pt-1">
-                    <input
-                      type="checkbox"
-                      id="pkg-pop"
-                      checked={pkgPopular}
-                      onChange={(e) => setPkgPopular(e.target.checked)}
-                      className="rounded border"
-                    />
-                    <Label htmlFor="pkg-pop" className="text-xs cursor-pointer">Mark as 'Most Popular'</Label>
+                    <Label className="text-xs">Mandatory Audit Reason (≥5 chars)</Label>
+                    <Input placeholder="Reason for package update..." value={pkgReason} onChange={(e) => setPkgReason(e.target.value)} className="mt-1" />
                   </div>
                 </div>
                 <div className="flex justify-end gap-2 pt-2 border-t">
                   <Button variant="outline" size="sm" onClick={() => setEditingPackage(null)}>Cancel</Button>
-                  <Button size="sm" onClick={handleSavePackage} disabled={isSavingPkg}>
-                    <Save className="h-4 w-4 mr-1" /> Save Package
+                  <Button size="sm" onClick={handleSavePackage} disabled={isSavingPkg || pkgReason.trim().length < 5}>
+                    <Save className="h-4 w-4 mr-1" /> Save &amp; Audit
                   </Button>
                 </div>
               </div>
@@ -657,12 +1155,12 @@ function AdminCoinsPage() {
         </div>
       )}
 
-      {/* TAB 4: ACTIVITY ECONOMICS */}
-      {activeTab === 'rules' && (
+      {/* TAB: ACTIVITY RULES */}
+      {activeTab === 'rules' && isOwner && (
         <div className="rounded-xl border bg-card overflow-hidden">
           <div className="border-b px-4 py-3 bg-muted/20">
-            <h3 className="font-semibold text-sm">Platform Activity Costs & Reward Rules</h3>
-            <p className="text-xs text-muted-foreground">Every platform action has an editable coin cost or reward amount.</p>
+            <h3 className="font-semibold text-sm">Platform Activity &amp; Reward Rules</h3>
+            <p className="text-xs text-muted-foreground">Legacy promotion and referral rules remain deactivated until subsequent stages.</p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -689,9 +1187,7 @@ function AdminCoinsPage() {
                         {rule.rule_kind}
                       </span>
                     </td>
-                    <td className="p-3 font-display font-bold text-sm">
-                      {rule.coin_amount} Coins
-                    </td>
+                    <td className="p-3 font-display font-bold text-sm">{rule.coin_amount} Coins</td>
                     <td className="p-3">
                       <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${rule.is_active ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
                         {rule.is_active ? 'Active' : 'Inactive'}
@@ -703,8 +1199,9 @@ function AdminCoinsPage() {
                         size="sm"
                         onClick={() => {
                           setEditingRule(rule);
-                          setRuleAmountInput(rule.coin_amount.toString());
+                          setRuleAmountInput(String(rule.coin_amount));
                           setRuleActiveInput(rule.is_active);
+                          setRuleReason('');
                         }}
                         className="h-7 text-xs"
                       >
@@ -717,7 +1214,6 @@ function AdminCoinsPage() {
             </table>
           </div>
 
-          {/* Edit Rule Modal */}
           {editingRule && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
               <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
@@ -730,28 +1226,21 @@ function AdminCoinsPage() {
                 <div className="space-y-3">
                   <div>
                     <Label className="text-xs">Coin Amount ({editingRule.rule_kind === 'cost' ? 'Cost' : 'Reward'})</Label>
-                    <Input
-                      type="number"
-                      value={ruleAmountInput}
-                      onChange={(e) => setRuleAmountInput(e.target.value)}
-                      className="mt-1"
-                    />
+                    <Input type="number" value={ruleAmountInput} onChange={(e) => setRuleAmountInput(e.target.value)} className="mt-1" />
                   </div>
                   <div className="flex items-center gap-2 pt-1">
-                    <input
-                      type="checkbox"
-                      id="rule-active"
-                      checked={ruleActiveInput}
-                      onChange={(e) => setRuleActiveInput(e.target.checked)}
-                      className="rounded border"
-                    />
+                    <input type="checkbox" id="rule-active" checked={ruleActiveInput} onChange={(e) => setRuleActiveInput(e.target.checked)} />
                     <Label htmlFor="rule-active" className="text-xs cursor-pointer">Rule is Active</Label>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Mandatory Audit Reason (≥5 chars)</Label>
+                    <Input placeholder="Why is this rule changing?" value={ruleReason} onChange={(e) => setRuleReason(e.target.value)} className="mt-1" />
                   </div>
                 </div>
                 <div className="flex justify-end gap-2 pt-2 border-t">
                   <Button variant="outline" size="sm" onClick={() => setEditingRule(null)}>Cancel</Button>
-                  <Button size="sm" onClick={handleSaveRule} disabled={isSavingRule}>
-                    <Save className="h-4 w-4 mr-1" /> Save Rule
+                  <Button size="sm" onClick={handleSaveRule} disabled={isSavingRule || ruleReason.trim().length < 5}>
+                    <Save className="h-4 w-4 mr-1" /> Save &amp; Audit
                   </Button>
                 </div>
               </div>
@@ -760,14 +1249,14 @@ function AdminCoinsPage() {
         </div>
       )}
 
-      {/* TAB 5: TRANSACTION EXPLORER */}
-      {activeTab === 'transactions' && (
+      {/* TAB: TRANSACTIONS EXPLORER */}
+      {activeTab === 'transactions' && (isOwner || access?.is_support) && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-1 max-w-md">
               <Search className="h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search by User ID or Reference..."
+                placeholder="Search by User UUID or Reference..."
                 value={txSearch}
                 onChange={(e) => setTxSearch(e.target.value)}
                 className="h-8 text-xs"
@@ -779,12 +1268,14 @@ function AdminCoinsPage() {
               className="h-8 rounded-md border bg-card px-2 text-xs"
             >
               <option value="all">All Transaction Types</option>
-              <option value="coin_purchase">Coin Purchases</option>
+              <option value="purchase">Purchases</option>
               <option value="subscription_payment">Subscription Payments</option>
-              <option value="subscription_partial_payment">Partial Coin Subscriptions</option>
-              <option value="promotion_spend">Promotion Spends</option>
-              <option value="onboarding_reward">Onboarding Rewards</option>
-              <option value="admin_adjustment">Admin Adjustments</option>
+              <option value="gift_sent">Gifts Sent</option>
+              <option value="gift_received">Gifts Received</option>
+              <option value="legacy_cleanup">Legacy Balance Cleanup</option>
+              <option value="coin_expiry">Free Coin Expiry</option>
+              <option value="admin_adjustment">Owner Adjustments</option>
+              <option value="reversal">Reversals</option>
             </select>
           </div>
 
@@ -795,8 +1286,8 @@ function AdminCoinsPage() {
                   <tr>
                     <th className="p-3">Date</th>
                     <th className="p-3">Type</th>
-                    <th className="p-3">Amount</th>
-                    <th className="p-3">User ID</th>
+                    <th className="p-3">Coins</th>
+                    <th className="p-3">User UUID</th>
                     <th className="p-3">Reference</th>
                     <th className="p-3">Status</th>
                   </tr>
@@ -804,16 +1295,10 @@ function AdminCoinsPage() {
                 <tbody className="divide-y">
                   {transactions.map((tx) => (
                     <tr key={tx.id} className="hover:bg-muted/10">
-                      <td className="p-3 text-muted-foreground">
-                        {new Date(tx.created_at).toLocaleString()}
-                      </td>
+                      <td className="p-3 text-muted-foreground">{new Date(tx.created_at).toLocaleString()}</td>
                       <td className="p-3 font-semibold">{tx.transaction_type}</td>
-                      <td className="p-3 font-display font-bold">
-                        {tx.amount} Coins
-                      </td>
-                      <td className="p-3 font-mono text-[11px] text-muted-foreground">
-                        {tx.user_id.slice(0, 8)}...
-                      </td>
+                      <td className="p-3 font-display font-bold">{tx.amount.toLocaleString()} Coins</td>
+                      <td className="p-3 font-mono text-[11px] text-muted-foreground">{tx.user_id.slice(0, 8)}...</td>
                       <td className="p-3 text-muted-foreground">{tx.reference || '—'}</td>
                       <td className="p-3">
                         <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
@@ -836,192 +1321,17 @@ function AdminCoinsPage() {
         </div>
       )}
 
-      {/* TAB 6: AUDIT HISTORY */}
-      {activeTab === 'audit' && (
-        <div className="rounded-xl border bg-card overflow-hidden">
-          <div className="border-b px-4 py-3 bg-muted/20">
-            <h3 className="font-semibold text-sm">Permanent Administrative Audit Trail</h3>
-            <p className="text-xs text-muted-foreground">Immutable history of wallet adjustments and rate modifications.</p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b bg-muted/30 text-muted-foreground">
-                <tr>
-                  <th className="p-3">Timestamp</th>
-                  <th className="p-3">Action</th>
-                  <th className="p-3">Target</th>
-                  <th className="p-3">Mandatory Reason</th>
-                  <th className="p-3">Admin</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {auditLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-muted/10">
-                    <td className="p-3 text-muted-foreground">
-                      {new Date(log.created_at).toLocaleString()}
-                    </td>
-                    <td className="p-3 font-semibold">{log.action}</td>
-                    <td className="p-3 font-mono text-[11px] text-muted-foreground">
-                      {log.target_type}: {log.target_id.slice(0, 8)}...
-                    </td>
-                    <td className="p-3 font-medium text-foreground">{log.reason}</td>
-                    <td className="p-3 font-mono text-[11px] text-muted-foreground">
-                      {log.admin_id?.slice(0, 8)}...
-                    </td>
-                  </tr>
-                ))}
-                {auditLogs.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="p-6 text-center text-muted-foreground">
-                      No administrative audit records logged yet.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* COIN PURCHASE ORDERS TAB */}
-      {activeTab === 'orders' && (
-        <div className="space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="font-bold text-lg">Coin Purchase Orders & Payment Verification</h2>
-              <p className="text-xs text-muted-foreground">Inspect bank transfer receipts, confirm payments, and atomically credit user wallets.</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={orderStatusFilter}
-                onChange={(e) => setOrderStatusFilter(e.target.value)}
-                className="rounded-md border bg-card px-3 py-1.5 text-xs"
-              >
-                <option value="all">All Orders</option>
-                <option value="pending">Pending</option>
-                <option value="processing">Processing (Receipt Attached)</option>
-                <option value="completed">Completed</option>
-              </select>
-              <Button variant="outline" size="sm" onClick={() => refetchOrders()} className="text-xs gap-1">
-                <RefreshCw className="h-3.5 w-3.5" /> Refresh
-              </Button>
-            </div>
-          </div>
-
-          <div className="rounded-xl border bg-card overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b bg-muted/40 text-muted-foreground">
-                  <tr>
-                    <th className="p-3">Reference</th>
-                    <th className="p-3">User</th>
-                    <th className="p-3">Coins</th>
-                    <th className="p-3">Amount</th>
-                    <th className="p-3">Channel</th>
-                    <th className="p-3">Receipt</th>
-                    <th className="p-3">Status</th>
-                    <th className="p-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {coinOrders
-                    .filter((ord: any) => orderStatusFilter === 'all' || ord.status === orderStatusFilter)
-                    .map((ord: any) => {
-                      const isPendingOrProcessing = ord.status === 'pending' || ord.status === 'processing';
-                      const proofUrl = ord.media_assets?.public_url || ord.media_assets?.storage_path;
-                      return (
-                        <tr key={ord.id} className="hover:bg-muted/10">
-                          <td className="p-3 font-mono font-bold text-foreground">
-                            {ord.payment_reference}
-                            <span className="block text-[10px] text-muted-foreground font-normal">
-                              {new Date(ord.created_at).toLocaleString()}
-                            </span>
-                          </td>
-                          <td className="p-3">
-                            <span className="font-semibold block">{ord.profiles?.display_name || 'User'}</span>
-                            <span className="text-[10px] text-muted-foreground">{ord.profiles?.email || ord.user_id.slice(0, 8)}</span>
-                          </td>
-                          <td className="p-3 font-bold text-amber-600">
-                            {Number(ord.total_coins).toLocaleString()} Coins
-                          </td>
-                          <td className="p-3 font-semibold">
-                            ₦{Number(ord.price_amount).toLocaleString()}
-                          </td>
-                          <td className="p-3 capitalize text-muted-foreground">{ord.payment_channel}</td>
-                          <td className="p-3">
-                            {proofUrl ? (
-                              <a
-                                href={proofUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-primary underline font-medium hover:text-primary/80 inline-flex items-center gap-1"
-                              >
-                                View Receipt ↗
-                              </a>
-                            ) : (
-                              <span className="text-muted-foreground text-[11px]">No receipt yet</span>
-                            )}
-                          </td>
-                          <td className="p-3">
-                            <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${
-                              ord.status === 'completed'
-                                ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
-                                : ord.status === 'processing'
-                                ? 'bg-blue-500/10 text-blue-600 border-blue-500/20'
-                                : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
-                            }`}>
-                              {ord.status}
-                            </span>
-                          </td>
-                          <td className="p-3 text-right">
-                            {isPendingOrProcessing ? (
-                              <Button
-                                size="sm"
-                                className="h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white font-bold"
-                                onClick={() => {
-                                  setVerifyingOrder(ord);
-                                  setVerifiedAmount(String(ord.price_amount));
-                                  setVerificationNotes('');
-                                }}
-                              >
-                                Verify & Credit
-                              </Button>
-                            ) : (
-                              <span className="text-[11px] text-muted-foreground font-mono">
-                                Credited ✓
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  {coinOrders.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="p-6 text-center text-muted-foreground">
-                        No coin purchase orders created yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* LEDGER RECONCILIATION TAB */}
-      {activeTab === 'reconciliation' && (
+      {/* TAB: RECONCILIATION */}
+      {activeTab === 'reconciliation' && (isOwner || access?.is_support) && (
         <div className="space-y-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="font-bold text-lg">Double-Entry Ledger Integrity & Reconciliation</h2>
-              <p className="text-xs text-muted-foreground">Perform automated mathematical auditing between user wallet balances and immutable ledger entries.</p>
+              <h2 className="font-bold text-lg">Double-Entry Ledger Integrity &amp; Reconciliation</h2>
+              <p className="text-xs text-muted-foreground">
+                Verify wallet balances match double-entry ledger entries AND active coin origin lots.
+              </p>
             </div>
-            <Button
-              onClick={handleRunReconciliation}
-              disabled={isReconciling}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs gap-1.5 shadow-sm"
-            >
+            <Button onClick={handleRunReconciliation} disabled={isReconciling} className="font-bold text-xs gap-1.5">
               <ShieldCheck className="h-4 w-4" />
               {isReconciling ? 'Auditing Ledger...' : 'Run Global Ledger Audit'}
             </Button>
@@ -1031,22 +1341,16 @@ function AdminCoinsPage() {
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-xl border bg-card p-4">
-                  <span className="text-xs text-muted-foreground">Total Wallets Audited</span>
-                  <p className="font-display text-2xl font-bold mt-1 text-foreground">
-                    {reconcileReport.total_wallets_audited}
-                  </p>
+                  <span className="text-xs text-muted-foreground">Wallets Audited</span>
+                  <p className="font-display text-2xl font-bold mt-1">{reconcileReport.total_wallets_audited}</p>
                 </div>
                 <div className="rounded-xl border bg-card p-4">
                   <span className="text-xs text-muted-foreground">Balanced Wallets</span>
-                  <p className="font-display text-2xl font-bold mt-1 text-emerald-600">
-                    {reconcileReport.balanced_wallets_count}
-                  </p>
+                  <p className="font-display text-2xl font-bold mt-1 text-emerald-600">{reconcileReport.balanced_wallets_count}</p>
                 </div>
                 <div className="rounded-xl border bg-card p-4">
                   <span className="text-xs text-muted-foreground">Mismatched Wallets</span>
-                  <p className="font-display text-2xl font-bold mt-1 text-red-600">
-                    {reconcileReport.mismatched_wallets_count}
-                  </p>
+                  <p className="font-display text-2xl font-bold mt-1 text-red-600">{reconcileReport.mismatched_wallets_count}</p>
                 </div>
                 <div className="rounded-xl border bg-card p-4">
                   <span className="text-xs text-muted-foreground">Integrity Status</span>
@@ -1063,39 +1367,192 @@ function AdminCoinsPage() {
                   </div>
                 </div>
               </div>
-
-              {!reconcileReport.has_discrepancies && (
-                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-                  <span>
-                    <strong>Ledger Audit Passed:</strong> Every single wallet in Zitro Market has been proven to match its double-entry ledger credit and debit entries with 0 discrepancies.
-                  </span>
-                </div>
+              {reconcileReport.has_discrepancies && Array.isArray(reconcileReport.mismatches) && (
+                <pre className="rounded-xl border bg-muted p-4 text-[11px] overflow-x-auto">
+                  {JSON.stringify(reconcileReport.mismatches, null, 2)}
+                </pre>
               )}
             </div>
           ) : (
             <div className="rounded-xl border bg-card p-8 text-center space-y-3">
-              <ShieldCheck className="mx-auto h-12 w-12 text-primary/40 animate-pulse" />
-              <h3 className="font-bold text-base">Ready to Reconcile All Platform Wallets</h3>
+              <ShieldCheck className="mx-auto h-12 w-12 text-primary/40" />
               <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                Clicking the button above executes the server-side audit procedure <code className="bg-muted px-1 py-0.5 rounded text-[11px]">admin_reconcile_all_wallets()</code> to mathematically recalculate balances from immutable ledger entries.
+                Click &quot;Run Global Ledger Audit&quot; to recalculate every wallet from immutable double-entry ledger rows and coin lots.
               </p>
-              <Button onClick={handleRunReconciliation} disabled={isReconciling} className="mt-2 text-xs">
-                {isReconciling ? 'Auditing Ledger...' : 'Run Global Ledger Audit Now'}
-              </Button>
             </div>
           )}
         </div>
       )}
 
-      {/* VERIFY ORDER MODAL */}
-      {verifyingOrder && (
+      {/* TAB: OWNER CONTROLS & STAFF RBAC */}
+      {activeTab === 'controls' && isOwner && (
+        <div className="space-y-6">
+          <div className="rounded-xl border bg-card p-5 space-y-4">
+            <h3 className="font-bold text-sm flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-500" /> Emergency Coin Economy Circuit Breakers
+            </h3>
+            <div className="space-y-2">
+              <Label className="text-xs">Audit Reason for Toggle (≥5 chars)</Label>
+              <Input
+                placeholder="Reason for enabling or clearing emergency control..."
+                value={flagReason}
+                onChange={(e) => setFlagReason(e.target.value)}
+                className="max-w-lg text-xs"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                { key: 'coin_issuance_frozen', label: 'Freeze All Coin Issuance', active: emergencyFlags?.coin_issuance_frozen },
+                { key: 'coin_spending_frozen', label: 'Freeze All Coin Spending', active: emergencyFlags?.coin_spending_frozen },
+                { key: 'coin_purchases_held', label: 'Pause New Purchase Orders', active: emergencyFlags?.coin_purchases_held },
+              ].map((ctrl) => (
+                <div key={ctrl.key} className="rounded-lg border p-3 space-y-2">
+                  <p className="text-xs font-bold">{ctrl.label}</p>
+                  <p className="text-[11px] text-muted-foreground">Status: {ctrl.active ? 'ACTIVE (FROZEN)' : 'Normal'}</p>
+                  <Button
+                    size="sm"
+                    variant={ctrl.active ? 'outline' : 'destructive'}
+                    className="w-full text-xs"
+                    onClick={() => handleToggleEmergencyFlag(ctrl.key, !ctrl.active)}
+                  >
+                    {ctrl.active ? 'Lift Freeze' : 'Activate Freeze'}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border bg-card p-5 space-y-4">
+            <h3 className="font-bold text-sm">Wallet Freeze &amp; Purchase Hold Controls</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input placeholder="Target User UUID..." value={holdUserId} onChange={(e) => setHoldUserId(e.target.value)} className="font-mono text-xs" />
+              <Input placeholder="Mandatory audit reason..." value={holdReason} onChange={(e) => setHoldReason(e.target.value)} className="text-xs" />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="destructive" className="text-xs gap-1" onClick={() => handleWalletStatusOrHold('freeze')}>
+                <Lock className="h-3.5 w-3.5" /> Freeze Wallet
+              </Button>
+              <Button size="sm" variant="outline" className="text-xs gap-1" onClick={() => handleWalletStatusOrHold('unfreeze')}>
+                <Unlock className="h-3.5 w-3.5" /> Unfreeze Wallet
+              </Button>
+              <Button size="sm" variant="outline" className="text-xs gap-1" onClick={() => handleWalletStatusOrHold('clear_hold')}>
+                <CheckCircle2 className="h-3.5 w-3.5" /> Clear Purchase Hold
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border bg-card p-5 space-y-4">
+            <h3 className="font-bold text-sm">Coin Staff RBAC Roles (Owner / Payment Reviewer / Support)</h3>
+            <p className="text-xs text-muted-foreground">
+              Payment reviewers may verify &amp; reject bank orders and view receiving bank details, but cannot manually issue coins, change rates, or freeze wallets.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Input placeholder="User UUID..." value={staffUserId} onChange={(e) => setStaffUserId(e.target.value)} className="font-mono text-xs" />
+              <select
+                value={staffRoleType}
+                onChange={(e) => setStaffRoleType(e.target.value as any)}
+                className="rounded-md border bg-card px-3 py-2 text-xs"
+              >
+                <option value="payment_reviewer">Payment Reviewer</option>
+                <option value="support">Support (Read Only)</option>
+                <option value="owner">Owner</option>
+              </select>
+              <Input placeholder="Grant/revoke audit reason..." value={staffReason} onChange={(e) => setStaffReason(e.target.value)} className="text-xs" />
+            </div>
+            <Button size="sm" onClick={() => handleStaffRoleChange(true)} className="text-xs">
+              Grant Scoped Coin Role
+            </Button>
+
+            <div className="overflow-x-auto border rounded-lg">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-muted/30 text-muted-foreground">
+                  <tr>
+                    <th className="p-2.5">Account</th>
+                    <th className="p-2.5">Role</th>
+                    <th className="p-2.5">Status</th>
+                    <th className="p-2.5">Reason</th>
+                    <th className="p-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {staffRoles.map((sr) => (
+                    <tr key={sr.id}>
+                      <td className="p-2.5">
+                        <span className="font-semibold block">{sr.display_name || 'User'}</span>
+                        <span className="text-[10px] font-mono text-muted-foreground">{sr.email || sr.user_id}</span>
+                      </td>
+                      <td className="p-2.5 font-mono font-bold">{sr.role}</td>
+                      <td className="p-2.5">{sr.is_active ? 'Active' : 'Revoked'}</td>
+                      <td className="p-2.5 text-muted-foreground">{sr.reason}</td>
+                      <td className="p-2.5 text-right">
+                        {sr.is_active && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 text-[11px]"
+                            onClick={() => handleStaffRoleChange(false, sr.user_id, sr.role)}
+                          >
+                            Revoke
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {staffRoles.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="p-4 text-center text-muted-foreground">
+                        No delegated reviewer/support grants recorded yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: AUDIT HISTORY */}
+      {activeTab === 'audit' && (isOwner || access?.is_support) && (
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="border-b px-4 py-3 bg-muted/20">
+            <h3 className="font-semibold text-sm">Permanent Administrative Audit Trail</h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b bg-muted/30 text-muted-foreground">
+                <tr>
+                  <th className="p-3">Timestamp</th>
+                  <th className="p-3">Action</th>
+                  <th className="p-3">Target</th>
+                  <th className="p-3">Reason</th>
+                  <th className="p-3">Actor</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {auditLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-muted/10">
+                    <td className="p-3 text-muted-foreground">{new Date(log.created_at).toLocaleString()}</td>
+                    <td className="p-3 font-semibold">{log.action}</td>
+                    <td className="p-3 font-mono text-[11px] text-muted-foreground">{log.target_type}: {log.target_id.slice(0, 8)}...</td>
+                    <td className="p-3 font-medium text-foreground">{log.reason}</td>
+                    <td className="p-3 font-mono text-[11px] text-muted-foreground">{log.admin_id?.slice(0, 8)}...</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* VERIFY BANK SETTLEMENT MODAL */}
+      {verifyingOrder && verifyPreview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <Coins className="h-5 w-5 text-amber-500" />
-                <h3 className="font-bold text-sm">Verify Coin Order Payment</h3>
+                <h3 className="font-bold text-sm">Verify Bank Settlement</h3>
               </div>
               <button onClick={() => setVerifyingOrder(null)} className="text-muted-foreground hover:text-foreground">
                 <X className="h-5 w-5" />
@@ -1104,39 +1561,79 @@ function AdminCoinsPage() {
 
             <div className="rounded-lg border bg-secondary/30 p-3 space-y-1.5 text-xs">
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Reference:</span>
+                <span className="text-muted-foreground">Order Reference:</span>
                 <span className="font-mono font-bold">{verifyingOrder.payment_reference}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Coins to Credit:</span>
-                <span className="font-bold text-amber-600">{Number(verifyingOrder.total_coins).toLocaleString()} Coins</span>
+                <span className="text-muted-foreground">Expected Amount / Coins:</span>
+                <span className="font-bold">
+                  {formatMoney(Number(verifyingOrder.price_amount), verifyingOrder.currency_code)} ({Number(verifyingOrder.total_coins)} coins)
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Order Amount:</span>
-                <span className="font-bold">₦{Number(verifyingOrder.price_amount).toLocaleString()}</span>
+                <span className="text-muted-foreground">Locked Order Rate:</span>
+                <span className="font-bold">
+                  {formatMoney(Number(verifyingOrder.locked_rate_per_coin || 50), verifyingOrder.currency_code)} / coin
+                </span>
               </div>
-              {verifyingOrder.verification_notes && (
+              {verifyingOrder.customer_narration && (
                 <div className="flex justify-between border-t pt-1">
                   <span className="text-muted-foreground">Customer Narration:</span>
-                  <span className="font-medium text-foreground">{verifyingOrder.verification_notes}</span>
+                  <span className="font-medium text-foreground">{verifyingOrder.customer_narration}</span>
                 </div>
               )}
             </div>
 
             <div className="space-y-3">
               <div>
-                <Label className="text-xs">Verified Amount ({verifyingOrder.currency_code})</Label>
+                <Label className="text-xs">Verified Bank Settlement Reference (Unique)</Label>
+                <Input
+                  placeholder="Bank NIP / Session / TXN reference..."
+                  value={bankSettlementRef}
+                  onChange={(e) => setBankSettlementRef(e.target.value)}
+                  className="mt-1 font-mono text-xs"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Actual Verified Amount Received ({verifyingOrder.currency_code})</Label>
                 <Input
                   type="number"
+                  step="0.01"
                   value={verifiedAmount}
                   onChange={(e) => setVerifiedAmount(e.target.value)}
                   className="mt-1 font-mono text-xs"
                 />
               </div>
+              <div className="rounded-lg border p-3 text-xs space-y-1 bg-muted/20">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Coins to Credit (floored whole coins):</span>
+                  <span className="font-bold text-amber-600">{verifyPreview.calculatedCoins.toLocaleString()} Coins</span>
+                </div>
+                {verifyPreview.uncreditedFiatRemainder > 0 && (
+                  <div className="flex justify-between text-amber-600">
+                    <span>Uncredited Fiat Remainder (recorded):</span>
+                    <span className="font-bold">{formatMoney(verifyPreview.uncreditedFiatRemainder, verifyingOrder.currency_code)}</span>
+                  </div>
+                )}
+                {verifyPreview.discrepancyCoins !== 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Discrepancy vs Order:</span>
+                    <span className={verifyPreview.discrepancyReviewRequired ? 'font-bold text-destructive' : 'font-semibold'}>
+                      {verifyPreview.discrepancyCoins > 0 ? `+${verifyPreview.discrepancyCoins}` : verifyPreview.discrepancyCoins} coins
+                      {verifyPreview.discrepancyReviewRequired && ' (>20 coins — Triggers Review Flag)'}
+                    </span>
+                  </div>
+                )}
+                {verifyPreview.requiresSecondReview && (
+                  <p className="text-[11px] font-semibold text-purple-600 pt-1">
+                    Order ≥₦100,000: this confirms 1st review only and routes to an independent 2nd reviewer.
+                  </p>
+                )}
+              </div>
               <div>
-                <Label className="text-xs">Admin Verification Notes</Label>
+                <Label className="text-xs">Reviewer Verification Notes</Label>
                 <Input
-                  placeholder="e.g. Bank transfer verified on Zenith Bank portal"
+                  placeholder="Verified against live bank statement..."
                   value={verificationNotes}
                   onChange={(e) => setVerificationNotes(e.target.value)}
                   className="mt-1 text-xs"
@@ -1151,51 +1648,69 @@ function AdminCoinsPage() {
               <Button
                 type="button"
                 size="sm"
-                disabled={isVerifying}
+                disabled={isVerifying || bankSettlementRef.trim().length < 3}
                 onClick={handleVerifyOrder}
                 className="bg-amber-600 hover:bg-amber-700 text-white font-bold"
               >
-                {isVerifying ? 'Verifying & Crediting...' : 'Confirm & Credit Coins'}
+                {isVerifying
+                  ? 'Processing...'
+                  : verifyPreview.requiresSecondReview
+                    ? 'Record 1st Verification'
+                    : 'Verify & Credit Coins'}
               </Button>
             </div>
           </div>
         </div>
       )}
 
-      {/* MANUAL ADJUSTMENT MODAL */}
-      {showAdjustModal && (
+      {/* REJECT ORDER MODAL */}
+      {rejectingOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="font-bold text-sm text-destructive flex items-center gap-1.5">
+                <Ban className="h-4 w-4" /> Reject Order {rejectingOrder.payment_reference}
+              </h3>
+              <button onClick={() => setRejectingOrder(null)}><X className="h-4 w-4" /></button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Three rejections within 7 days automatically place the account on a purchase hold until cleared by the Owner.
+            </p>
+            <div>
+              <Label className="text-xs">Rejection Reason (≥5 chars)</Label>
+              <Input value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="e.g. Receipt did not match bank inflow..." className="mt-1 text-xs" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setRejectingOrder(null)}>Cancel</Button>
+              <Button variant="destructive" size="sm" disabled={isRejecting || rejectReason.trim().length < 5} onClick={handleRejectOrder}>
+                {isRejecting ? 'Rejecting...' : 'Reject Order'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* OWNER MANUAL ISSUANCE / ADJUSTMENT MODAL */}
+      {showAdjustModal && isOwner && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <Shield className="h-5 w-5 text-amber-500" />
-                <h3 className="font-bold text-sm">Administrative Wallet Adjustment</h3>
+                <h3 className="font-bold text-sm">Owner Wallet Adjustment / Issuance</h3>
               </div>
               <button onClick={() => setShowAdjustModal(false)} className="text-muted-foreground hover:text-foreground">
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {adjustError && (
-              <div className="rounded-lg border border-red-500/20 bg-red-500/10 p-2 text-xs text-red-600">
-                {adjustError}
-              </div>
-            )}
-            {adjustMessage && (
-              <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-2 text-xs text-emerald-600">
-                {adjustMessage}
-              </div>
-            )}
+            {adjustError && <div className="rounded-lg border border-red-500/20 bg-red-500/10 p-2 text-xs text-red-600">{adjustError}</div>}
+            {adjustMessage && <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-2 text-xs text-emerald-600">{adjustMessage}</div>}
 
             <form onSubmit={handleExecuteAdjustment} className="space-y-3">
               <div>
                 <Label className="text-xs">User ID (UUID)</Label>
-                <Input
-                  placeholder="Paste user UUID here"
-                  value={adjUserId}
-                  onChange={(e) => setAdjUserId(e.target.value)}
-                  className="mt-1 font-mono text-xs"
-                />
+                <Input placeholder="Paste user UUID here" value={adjUserId} onChange={(e) => setAdjUserId(e.target.value)} className="mt-1 font-mono text-xs" />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1206,36 +1721,35 @@ function AdminCoinsPage() {
                     onChange={(e) => setAdjDirection(e.target.value as any)}
                     className="mt-1 w-full rounded-md border bg-card px-3 py-2 text-xs"
                   >
-                    <option value="credit">Credit (+) Coins</option>
+                    <option value="credit">Credit (+) Promo (90d expiry)</option>
                     <option value="debit">Debit (-) Coins</option>
                   </select>
                 </div>
                 <div>
                   <Label className="text-xs">Coin Amount</Label>
-                  <Input
-                    type="number"
-                    placeholder="e.g. 50"
-                    value={adjAmount}
-                    onChange={(e) => setAdjAmount(e.target.value)}
-                    className="mt-1"
-                  />
+                  <Input type="number" placeholder="e.g. 50" value={adjAmount} onChange={(e) => setAdjAmount(e.target.value)} className="mt-1" />
                 </div>
               </div>
 
               <div>
-                <Label className="text-xs">Mandatory Reason (Required for Audit)</Label>
-                <Input
-                  placeholder="Why is this balance adjustment required?"
-                  value={adjReason}
-                  onChange={(e) => setAdjReason(e.target.value)}
-                  className="mt-1"
-                />
+                <Label className="text-xs">Unique Reference Code (Required)</Label>
+                <Input placeholder="e.g. GRANT-2026-001" value={adjReference} onChange={(e) => setAdjReference(e.target.value)} className="mt-1 font-mono text-xs" />
+              </div>
+
+              <div>
+                <Label className="text-xs">Mandatory Reason (≥5 chars)</Label>
+                <Input placeholder="Why is this adjustment required?" value={adjReason} onChange={(e) => setAdjReason(e.target.value)} className="mt-1" />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input type="checkbox" id="owner-override" checked={adjOwnerOverride} onChange={(e) => setAdjOwnerOverride(e.target.checked)} />
+                <Label htmlFor="owner-override" className="text-xs cursor-pointer">
+                  Owner override (bypass 100/action &amp; 500/day standard cap)
+                </Label>
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowAdjustModal(false)}>
-                  Close
-                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowAdjustModal(false)}>Close</Button>
                 <Button type="submit" size="sm" disabled={isAdjusting} className="bg-amber-600 hover:bg-amber-700">
                   {isAdjusting ? 'Applying...' : 'Execute Adjustment'}
                 </Button>

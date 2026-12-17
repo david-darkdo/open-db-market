@@ -7,27 +7,34 @@ const SETUP_REQUIRED = { ok: false as const, code: 'setup_required' as const, me
 const target = z.object({ kind: z.enum(['listing', 'service', 'showroom', 'category', 'attribute', 'receipt']), id: z.string().uuid() });
 
 type Ctx = { supabase: any; userId: string };
-async function ownedSeller(ctx: Ctx, targetKind?: string) {
+async function resolveUploadOwner(ctx: Ctx, targetKind?: string): Promise<{ sellerId: string | null; ownerPrefix: string }> {
   const r = await ctx.supabase.from('sellers').select('id').eq('owner_id', ctx.userId).maybeSingle();
-  if (r.data?.id) return r.data.id as string;
+  if (r.data?.id) return { sellerId: r.data.id as string, ownerPrefix: r.data.id as string };
+  if (targetKind === 'receipt') {
+    return { sellerId: null, ownerPrefix: ctx.userId };
+  }
   if (targetKind === 'category' || targetKind === 'attribute') {
     const admin = await ctx.supabase.rpc('is_admin');
     if (admin.data) {
       const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
       const anySeller = await (supabaseAdmin as any).from('sellers').select('id').order('created_at').limit(1).maybeSingle();
-      if (anySeller.data?.id) return anySeller.data.id as string;
+      if (anySeller.data?.id) return { sellerId: anySeller.data.id as string, ownerPrefix: anySeller.data.id as string };
     }
   }
   throw new Error('You need a seller identity to upload media.');
 }
-async function assertTargetOwned(ctx: Ctx, sellerId: string, t: z.infer<typeof target>) {
+async function assertTargetOwned(ctx: Ctx, sellerId: string | null, t: z.infer<typeof target>) {
   if (t.kind === 'category' || t.kind === 'attribute') {
     const admin = await ctx.supabase.rpc('is_admin'); if (!admin.data) throw new Error('Administrator access required.');
     const row = await ctx.supabase.from(t.kind === 'category' ? 'categories' : 'attribute_definitions').select('id').eq('id',t.id).maybeSingle();
     if (!row.data) throw new Error('Catalogue item not found.'); return;
   }
+  if (t.kind === 'receipt') {
+    if (t.id !== ctx.userId && (!sellerId || t.id !== sellerId)) throw new Error('Receipt ownership mismatch.');
+    return;
+  }
+  if (!sellerId) throw new Error('You need a seller identity to upload media.');
   if (t.kind === 'showroom' && t.id !== sellerId) throw new Error('Showroom ownership mismatch.');
-  if (t.kind === 'receipt') { if (t.id !== sellerId) throw new Error('Receipt ownership mismatch.'); return; }
   const table = t.kind === 'listing' ? 'listings' : t.kind === 'service' ? 'services' : 'storefronts';
   const col = t.kind === 'showroom' ? 'seller_id' : 'id';
   const value = t.kind === 'showroom' ? sellerId : t.id;
@@ -47,7 +54,7 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
     const { readCloudinaryConfig, createSignedUpload } = await import('@/lib/cloudinary.server');
     const cfg = readCloudinaryConfig();
     if (!cfg) return SETUP_REQUIRED;
-    const sellerId = await ownedSeller(context, data.target.kind);
+    const { sellerId, ownerPrefix } = await resolveUploadOwner(context, data.target.kind);
     await assertTargetOwned(context, sellerId, data.target);
     const resourceType = resourceTypeForMime(data.mime) as ResourceType;
     let existingListingImageCount: number | undefined;
@@ -131,7 +138,7 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
         : undefined,
     );
     if (invalid) return { ok: false as const, code: 'invalid' as const, message: invalid };
-    const signed = await createSignedUpload(cfg, { publicId: `openmarkets/${sellerId}/${crypto.randomUUID()}`, resourceType });
+    const signed = await createSignedUpload(cfg, { publicId: `openmarkets/${ownerPrefix}/${crypto.randomUUID()}`, resourceType });
     return { ok: true as const, resourceType, ...signed };
   });
 
@@ -147,11 +154,11 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     const { readCloudinaryConfig, verifyUploadSignature } = await import('@/lib/cloudinary.server');
     const cfg = readCloudinaryConfig();
     if (!cfg) return SETUP_REQUIRED;
-    const sellerId = await ownedSeller(context, data.target.kind);
+    const { sellerId, ownerPrefix } = await resolveUploadOwner(context, data.target.kind);
     await assertTargetOwned(context, sellerId, data.target);
     const r = data.result;
     if (!(await verifyUploadSignature(cfg, r))) return { ok: false as const, code: 'invalid' as const, message: 'Upload could not be verified.' };
-    if (!r.public_id.startsWith(`openmarkets/${sellerId}/`) || r.type !== 'authenticated') return { ok: false as const, code: 'invalid' as const, message: 'Upload does not belong to your seller folder.' };
+    if (!r.public_id.startsWith(`openmarkets/${ownerPrefix}/`) || r.type !== 'authenticated') return { ok: false as const, code: 'invalid' as const, message: 'Upload does not belong to your upload folder.' };
     const expected = resourceTypeForMime(data.mime);
     if (data.target.kind === 'listing' && (data.role === 'avatar' || data.role === 'cover')) throw new Error('Invalid product media role.');
     let existingListingImageCount: number | undefined;
@@ -243,9 +250,9 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     const bad = !expected ? 'Unsupported file type.' : validateUploadResult(expected, r as any);
     if (bad || !expected) return { ok: false as const, code: 'invalid' as const, message: bad ?? 'Unsupported file type.' };
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-    const storage_path = cloudinaryStoragePath(sellerId, r.public_id);
+    const storage_path = cloudinaryStoragePath(ownerPrefix, r.public_id);
     const asset = await (supabaseAdmin as any).from('media_assets').insert({
-      seller_id: sellerId, storage_path, kind: expected, mime_type: data.mime, size_bytes: r.bytes, provider: 'cloudinary',
+      seller_id: sellerId, owner_user_id: context.userId, storage_path, kind: expected, mime_type: data.mime, size_bytes: r.bytes, provider: 'cloudinary',
       cloudinary_public_id: r.public_id, cloudinary_asset_id: r.asset_id ?? null, resource_type: expected, delivery_type: 'authenticated',
       width: r.width ?? null, height: r.height ?? null, duration_seconds: r.duration ?? null,
     }).select('id').single();
@@ -287,10 +294,11 @@ export const deleteUnreferencedMedia = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
   .inputValidator(d => z.object({ mediaId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const a = await (context.supabase as any).from('media_assets').select('id,seller_id,provider,cloudinary_public_id,resource_type,delivery_type').eq('id', data.mediaId).maybeSingle();
+    const a = await (context.supabase as any).from('media_assets').select('id,seller_id,owner_user_id,provider,cloudinary_public_id,resource_type,delivery_type').eq('id', data.mediaId).maybeSingle();
     if (a.error || !a.data) return { ok: false as const, message: 'Media not found.' };
     const asset = a.data;
-    await ownedSeller(context).then(id => { if (id !== asset.seller_id) throw new Error('You can only delete your own media.'); });
+    const isOwner = asset.owner_user_id === context.userId || (asset.seller_id && (await resolveUploadOwner(context)).sellerId === asset.seller_id);
+    if (!isOwner) throw new Error('You can only delete your own media.');
     const refs = await (context.supabase as any).rpc('media_reference_count', { _media: data.mediaId });
     if (refs.error || !referenceAwareDeleteAllowed(Number(refs.data))) return { ok: false as const, message: 'This media is still in use and was not deleted.' };
     const del = await (context.supabase as any).from('media_assets').delete().eq('id', data.mediaId);

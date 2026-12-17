@@ -217,12 +217,16 @@ export function mapSocialRpcError(err: unknown, fallback = 'Action could not be 
       return 'Replies are grouped one level beneath each comment.';
     case 'RATE_LIMIT_EXCEEDED':
     case 'GIFT_RATE_LIMIT':
+    case 'FREE_COINS_NOT_GIFTABLE':
+    case 'COUNTRY_REQUIRED_FOR_GIFT':
+    case 'SAME_COUNTRY_GIFT_ONLY':
+    case 'SPENDING_FROZEN':
     case 'DUPLICATE_COMMENT':
       return detail;
     case 'INVALID_COMMENT_LENGTH':
       return 'Please keep comments between 1 and 1,500 characters.';
     case 'INVALID_GIFT_AMOUNT':
-      return 'Please choose between 1 and 50,000 Zitro Coins.';
+      return 'Please choose between 1 and 500 Zitro Coins.';
     case 'RECIPIENT_INSUFFICIENT_SPENDABLE_COINS':
       return detail;
     default:

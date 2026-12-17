@@ -365,12 +365,7 @@ function SubscriptionPage() {
   }
 
   const accountsList = Array.isArray(receivingAccounts) ? receivingAccounts : [];
-  const primaryAccount = accountsList[0] ?? {
-    bank_name: 'Zenith Bank',
-    account_name: 'Zitro Market Global Ltd',
-    account_number: '1012345678',
-    instructions: 'Include your showroom name in narration and upload your transfer receipt.',
-  };
+  const primaryAccount: any = accountsList[0] ?? null;
 
   const handleCopy = (text: string) => {
     void navigator.clipboard.writeText(text);
@@ -415,7 +410,7 @@ function SubscriptionPage() {
       const sub = await createPaymentSubmissionFn({
         data: {
           planId: selectedPlan.id,
-          accountId: primaryAccount.id ?? null,
+          accountId: primaryAccount?.id ?? null,
           proofMediaId: proofMediaId ?? null,
           delayMinutes: 2,
           coinReservationId: activeCoinReservation?.reservationId ?? null,
@@ -902,7 +897,7 @@ function SubscriptionPage() {
                         </div>
                         <div>
                           <p className="font-bold text-sm">Pay with Bank Transfer</p>
-                          <p className="text-xs text-muted-foreground">Direct account deposit with 2-minute activation</p>
+                          <p className="text-xs text-muted-foreground">Direct account deposit (verified after transfer)</p>
                         </div>
                       </div>
                       <span className="rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-600">
@@ -973,23 +968,23 @@ function SubscriptionPage() {
                     </div>
                     <div>
                       <span className="text-xs text-muted-foreground">Bank Name</span>
-                      <p className="font-bold">{primaryAccount.bank_name}</p>
+                      <p className="font-bold">{primaryAccount?.bank_name || 'Bank Transfer'}</p>
                     </div>
                     <div>
                       <span className="text-xs text-muted-foreground">Account Name</span>
-                      <p className="font-bold">{primaryAccount.account_name}</p>
+                      <p className="font-bold">{primaryAccount?.account_name || 'Unavailable'}</p>
                     </div>
                     <div>
                       <span className="text-xs text-muted-foreground">Account Number</span>
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-xl font-black tracking-wider text-primary">
-                          {primaryAccount.account_number}
+                          {primaryAccount?.account_number || 'Contact Support'}
                         </span>
                         <Button
                           type="button"
                           size="sm"
                           variant="secondary"
-                          onClick={() => handleCopy(primaryAccount.account_number)}
+                          onClick={() => handleCopy(primaryAccount?.account_number || '')}
                           className="text-xs"
                         >
                           {copied ? <Check className="mr-1 size-3.5 text-primary" /> : <Copy className="mr-1 size-3.5" />}
@@ -997,7 +992,7 @@ function SubscriptionPage() {
                         </Button>
                       </div>
                     </div>
-                    {primaryAccount.instructions && (
+                    {primaryAccount?.instructions && (
                       <p className="text-xs italic text-muted-foreground border-t pt-2">
                         {primaryAccount.instructions}
                       </p>
@@ -1142,7 +1137,7 @@ function SubscriptionPage() {
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Amount:</span>
                     <span className="font-bold">
-                      {formatMoney(Number(selectedPlan.amount_monthly), selectedPlan.currency_code)}
+                      {formatMoney(Number(activeSubmission.amount ?? amountToTransfer), selectedPlan.currency_code)}
                     </span>
                   </div>
                   <div className="flex justify-between">

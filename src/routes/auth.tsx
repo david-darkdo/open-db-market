@@ -431,8 +431,8 @@ function AuthPage() {
               Official Marketer: <strong className="font-extrabold">{marketerLabel || 'David Darkdo'}</strong> ({marketerCode}) • Partner Referral Active
             </span>
           </div>
-          <span className="text-[11px] font-normal text-emerald-700 dark:text-emerald-300 pl-6">
-            +100 bonus Zitro Coins on completed onboarding
+          <span className="text-[11px] font-normal text-muted-foreground pl-6">
+            List products, build your showroom, and reach local buyers
           </span>
         </div>
       )}
