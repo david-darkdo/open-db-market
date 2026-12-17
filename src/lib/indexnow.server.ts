@@ -162,13 +162,23 @@ export async function submitIndexNowBatch(
   };
 
   try {
-    const res = await fetch(INDEXNOW_ENDPOINT, {
+    let res = await fetch(INDEXNOW_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
       },
       body: JSON.stringify(payload),
     });
+
+    if (res.status === 429) {
+      res = await fetch('https://www.bing.com/indexnow', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: JSON.stringify(payload),
+      });
+    }
 
     const accepted = res.status === 200 || res.status === 202;
     if (accepted) {
