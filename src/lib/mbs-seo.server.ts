@@ -86,6 +86,36 @@ export interface MbsUrlInspectionResult {
   sitemaps: string[];
 }
 
+export interface MbsBingSitemapStatus {
+  path: string;
+  type: string;
+  status: string;
+  urlCount: number;
+  lastCrawled: string | null;
+  submitted: string | null;
+}
+
+export interface MbsBingOverview {
+  connected: boolean;
+  siteUrl: string;
+  summary?: MbsGscSummary;
+  latestCrawlStat?: {
+    date: string;
+    inIndex: number;
+    crawledPages: number;
+    crawlErrors: number;
+    code2xx: number;
+    code4xx: number;
+    code5xx: number;
+  } | null;
+  quota?: {
+    dailyQuota: number;
+    monthlyQuota: number;
+  } | null;
+  sitemaps: MbsBingSitemapStatus[];
+  error?: string;
+}
+
 export interface MbsSeoOverviewResponse {
   configured: boolean;
   connected: boolean;
@@ -99,10 +129,12 @@ export interface MbsSeoOverviewResponse {
   dailyRows?: MbsGscDailyRow[];
   topPages?: Array<{ page: string; clicks: number; impressions: number; ctr: number; position: number }>;
   sitemaps?: MbsSitemapStatus[];
+  gscError?: string;
+  bing?: MbsBingOverview;
   error?: string;
 }
 
-/** Fetch high-level GSC search analytics, properties, and sitemap status via MBS */
+/** Fetch high-level GSC + Bing search analytics, properties, crawl stats, and sitemap status via MBS */
 export async function getMbsSeoOverview(options?: {
   startDate?: string;
   endDate?: string;
@@ -124,24 +156,112 @@ export async function getMbsSeoOverview(options?: {
   };
 
   try {
-    // 1. Fetch properties & project info
-    const [propRes, sitemapRes] = await Promise.all([
-      fetch(`${baseUrl}/v1/properties`, { headers }),
-      fetch(`${baseUrl}/v1/sitemaps?siteUrl=sc-domain:zitromarket.com`, { headers }),
-    ]);
-
-    const propData = await propRes.json();
-    const sitemapData = await sitemapRes.json();
-
-    const assignedProp = propData.assigned_properties?.[0];
-    const propertyIdentifier = assignedProp?.property_identifier || 'sc-domain:zitromarket.com';
-
-    // 2. Fetch search analytics (default last 30 days)
     const end = options?.endDate || new Date().toISOString().split('T')[0];
     const startDateObj = new Date();
     startDateObj.setDate(startDateObj.getDate() - 30);
     const start = options?.startDate || startDateObj.toISOString().split('T')[0];
 
+    // 1. Fetch properties, Google sitemaps, and Bing Webmaster endpoints in parallel
+    const [propRes, sitemapRes, bingSitemapRes, bingCrawlRes, bingAnalyticsRes] = await Promise.all([
+      fetch(`${baseUrl}/v1/properties`, { headers }),
+      fetch(`${baseUrl}/v1/sitemaps?siteUrl=sc-domain:zitromarket.com`, { headers }),
+      fetch(`${baseUrl}/v1/sitemaps?provider=bing&siteUrl=${encodeURIComponent('https://zitromarket.com')}`, { headers }),
+      fetch(`${baseUrl}/v1/crawl-stats?provider=bing&siteUrl=${encodeURIComponent('https://zitromarket.com/')}`, { headers }),
+      fetch(`${baseUrl}/v1/search-analytics`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          provider: 'bing',
+          siteUrl: 'https://zitromarket.com/',
+          startDate: start,
+          endDate: end,
+          dimensions: ['date'],
+        }),
+      }),
+    ]);
+
+    const propData = await propRes.json();
+    const sitemapData = await sitemapRes.json();
+    const bingSitemapData = await bingSitemapRes.json().catch(() => ({ ok: false }));
+    const bingCrawlData = await bingCrawlRes.json().catch(() => ({ ok: false }));
+    const bingAnalyticsData = await bingAnalyticsRes.json().catch(() => ({ ok: false }));
+
+    const assignedProp = propData.assigned_properties?.[0];
+    const propertyIdentifier = assignedProp?.property_identifier || 'sc-domain:zitromarket.com';
+    const googleConnected = Boolean(propData.google_oauth_connected);
+
+    // Build Bing overview independently so Bing telemetry still works even if Google OAuth is revoked
+    const bingSitemaps: MbsBingSitemapStatus[] = Array.isArray(bingSitemapData?.sitemaps)
+      ? bingSitemapData.sitemaps.map((s: any) => ({
+          path: String(s.path || ''),
+          type: String(s.type || 'Sitemap'),
+          status: String(s.status || 'Unknown'),
+          urlCount: Number(s.url_count ?? 0),
+          lastCrawled: s.last_crawled || null,
+          submitted: s.submitted || null,
+        }))
+      : [];
+
+    const crawlStatsArr = Array.isArray(bingCrawlData?.crawl_stats) ? bingCrawlData.crawl_stats : [];
+    const latestCrawlRaw = crawlStatsArr.length > 0 ? crawlStatsArr[crawlStatsArr.length - 1] : null;
+    const bingRawSummary = bingAnalyticsData?.summary;
+
+    const bingOverview: MbsBingOverview = {
+      connected: Boolean(bingSitemapData?.ok || bingCrawlData?.ok || bingAnalyticsData?.ok),
+      siteUrl: bingSitemapData?.property_identifier || 'https://zitromarket.com/',
+      ...(bingRawSummary
+        ? {
+            summary: {
+              rowCount: Number(bingRawSummary.row_count || 0),
+              totalClicks: Number(bingRawSummary.total_clicks || 0),
+              totalImpressions: Number(bingRawSummary.total_impressions || 0),
+              averageCtr: Number(bingRawSummary.average_ctr || 0),
+              averagePosition: Number(bingRawSummary.average_position || -1),
+            },
+          }
+        : {}),
+      latestCrawlStat: latestCrawlRaw
+        ? {
+            date: String(latestCrawlRaw.date || ''),
+            inIndex: Number(latestCrawlRaw.in_index ?? 0),
+            crawledPages: Number(latestCrawlRaw.crawled_pages ?? 0),
+            crawlErrors: Number(latestCrawlRaw.crawl_errors ?? 0),
+            code2xx: Number(latestCrawlRaw.code_2xx ?? 0),
+            code4xx: Number(latestCrawlRaw.code_4xx ?? 0),
+            code5xx: Number(latestCrawlRaw.code_5xx ?? 0),
+          }
+        : null,
+      quota: bingCrawlData?.submission_quota
+        ? {
+            dailyQuota: Number(bingCrawlData.submission_quota.daily_quota ?? 0),
+            monthlyQuota: Number(bingCrawlData.submission_quota.monthly_quota ?? 0),
+          }
+        : null,
+      sitemaps: bingSitemaps,
+      ...(!bingSitemapData?.ok && bingSitemapData?.error?.message
+        ? { error: String(bingSitemapData.error.message) }
+        : {}),
+    };
+
+    if (!googleConnected || !sitemapRes.ok) {
+      const gscErrMsg =
+        sitemapData?.error?.message ||
+        propData?.error?.message ||
+        'Google Search Console OAuth authorization is disconnected/revoked in MBS and requires owner re-authorization.';
+      return {
+        configured: true,
+        connected: false,
+        projectSlug: propData.project_slug || 'zitro-market',
+        propertyIdentifier,
+        googleVerified: assignedProp?.google_verified ?? true,
+        permissionLevel: assignedProp?.permission_level || 'siteOwner',
+        lastSyncedAt: assignedProp?.last_synced_at,
+        gscError: gscErrMsg,
+        bing: bingOverview,
+      };
+    }
+
+    // 2. Fetch Google Search Console analytics when Google OAuth is connected
     const [dailyRes, pagesRes] = await Promise.all([
       fetch(`${baseUrl}/v1/search-analytics`, {
         method: 'POST',
@@ -168,6 +288,20 @@ export async function getMbsSeoOverview(options?: {
 
     const dailyData = await dailyRes.json();
     const pagesData = await pagesRes.json();
+
+    if (!dailyRes.ok || dailyData?.ok === false) {
+      return {
+        configured: true,
+        connected: false,
+        projectSlug: propData.project_slug || 'zitro-market',
+        propertyIdentifier,
+        googleVerified: assignedProp?.google_verified ?? true,
+        permissionLevel: assignedProp?.permission_level || 'siteOwner',
+        lastSyncedAt: assignedProp?.last_synced_at,
+        gscError: dailyData?.error?.message || `HTTP ${dailyRes.status}: Failed to fetch Google search analytics.`,
+        bing: bingOverview,
+      };
+    }
 
     const rawSummary = dailyData.summary || {};
     const summary: MbsGscSummary = {
@@ -211,7 +345,7 @@ export async function getMbsSeoOverview(options?: {
 
     return {
       configured: true,
-      connected: Boolean(propData.google_oauth_connected),
+      connected: true,
       projectSlug: propData.project_slug || 'zitro-market',
       propertyIdentifier,
       googleVerified: assignedProp?.google_verified ?? true,
@@ -221,6 +355,7 @@ export async function getMbsSeoOverview(options?: {
       dailyRows,
       topPages,
       sitemaps,
+      bing: bingOverview,
     };
   } catch (err: any) {
     return {
@@ -289,10 +424,11 @@ export async function inspectMbsUrl(
   }
 }
 
-/** Submit a sitemap URL to Google Search Console via MBS */
+/** Submit a sitemap URL to Google Search Console or Microsoft Bing via MBS */
 export async function submitMbsSitemap(
   sitemapPath = 'https://zitromarket.com/sitemap.xml',
-  siteUrl = 'sc-domain:zitromarket.com'
+  siteUrl?: string,
+  provider: 'google' | 'bing' = 'google'
 ): Promise<{ ok: boolean; message?: string; error?: string }> {
   const { baseUrl, apiKey } = resolveMbsCredentials();
 
@@ -306,13 +442,18 @@ export async function submitMbsSitemap(
     'Content-Type': 'application/json',
   };
 
+  const resolvedSiteUrl =
+    siteUrl || (provider === 'bing' ? 'https://zitromarket.com/' : 'sc-domain:zitromarket.com');
+
   try {
     const res = await fetch(`${baseUrl}/v1/sitemaps/submit`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        site_url: siteUrl,
+        provider,
+        site_url: resolvedSiteUrl,
         feedpath: sitemapPath,
+        sitemap_url: sitemapPath,
       }),
     });
 
@@ -324,7 +465,10 @@ export async function submitMbsSitemap(
       };
     }
 
-    return { ok: true, message: data.message || 'Sitemap successfully submitted to Google Search Console.' };
+    return {
+      ok: true,
+      message: data.message || `Sitemap submitted to ${provider === 'bing' ? 'Bing Webmaster Tools' : 'Google Search Console'}.`,
+    };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Failed to submit sitemap via MBS.' };
   }

@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { SITE_ORIGIN } from "./lib/seo";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -72,15 +73,45 @@ function resolveIndexNowKeyFromRuntime(env: unknown): string {
   return (fromEnv || process.env['INDEXNOW_KEY'] || '').trim();
 }
 
+/**
+ * Redirects alternate hosts (www.zitromarket.com), HTTP plain-text requests on the
+ * production domain, and non-API trailing slashes to the single canonical HTTPS URL
+ * in one permanent 301 hop. Leaves localhost and workers.dev origins untouched.
+ */
+export function canonicalizeRequestRedirect(requestUrl: URL, canonicalOrigin = SITE_ORIGIN): string | null {
+  const canonical = new URL(canonicalOrigin);
+  const hostname = requestUrl.hostname.toLowerCase();
+  const canonicalHost = canonical.hostname.toLowerCase();
+
+  const needsHostOrProtoRedirect =
+    hostname === `www.${canonicalHost}` ||
+    (hostname === canonicalHost && requestUrl.protocol !== canonical.protocol);
+  const needsTrailingSlashRedirect =
+    requestUrl.pathname.length > 1 &&
+    requestUrl.pathname.endsWith('/') &&
+    !requestUrl.pathname.startsWith('/api/');
+
+  if (!needsHostOrProtoRedirect && !needsTrailingSlashRedirect) {
+    return null;
+  }
+
+  const targetOrigin = needsHostOrProtoRedirect ? canonical.origin : requestUrl.origin;
+  const cleanPath = needsTrailingSlashRedirect
+    ? requestUrl.pathname.replace(/\/+$/, '') || '/'
+    : requestUrl.pathname;
+
+  return `${targetOrigin}${cleanPath}${requestUrl.search}`;
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     if (request.method === 'GET' || request.method === 'HEAD') {
       const url = new URL(request.url);
 
-      // Permanent 301 trailing-slash normalization (preserving query params; excluding API/root)
-      if (url.pathname.length > 1 && url.pathname.endsWith('/') && !url.pathname.startsWith('/api/')) {
-        const cleanPath = url.pathname.replace(/\/+$/, '') || '/';
-        return Response.redirect(`${url.origin}${cleanPath}${url.search}`, 301);
+      // Single-hop permanent 301 canonical host/protocol + trailing-slash redirect
+      const canonicalRedirectUrl = canonicalizeRequestRedirect(url);
+      if (canonicalRedirectUrl) {
+        return Response.redirect(canonicalRedirectUrl, 301);
       }
 
       // Authoritative IndexNow key verification endpoint at /{INDEXNOW_KEY}.txt

@@ -90,7 +90,8 @@ async function handleCron(request: Request): Promise<Response> {
       // Never block existing outbox dispatch on optional location stats refresh
     }
 
-    const report = await processDiscoveryOutboxQueue(sb, { batchSize: 200, runSource: 'scheduled_cron' });
+    // Smaller batch size (50) prevents shared CF Worker egress bursts from triggering HTTP 429
+    const report = await processDiscoveryOutboxQueue(sb, { batchSize: 50, runSource: 'scheduled_cron' });
 
     return new Response(
       JSON.stringify({

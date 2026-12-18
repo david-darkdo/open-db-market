@@ -424,9 +424,9 @@ describe('Sitemap Discovery & Scalability Architecture', () => {
       expect(computeIndexNowBackoffSeconds(2)).toBe(120);
       // 3rd retry: 240s
       expect(computeIndexNowBackoffSeconds(3)).toBe(240);
-      // 6th retry: 1920s (clamped to max backoff)
+      // 6th retry: 1920s (clamped to max backoff); max transient attempts raised to 12 in 0106
       expect(computeIndexNowBackoffSeconds(6)).toBeLessThanOrEqual(3600 * 6);
-      expect(INDEXNOW_MAX_RETRIES).toBe(6);
+      expect(INDEXNOW_MAX_RETRIES).toBe(12);
     });
 
     it('normalizes URLs and rejects private routes during queue processing', () => {

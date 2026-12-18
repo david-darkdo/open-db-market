@@ -31,6 +31,7 @@ import {
   getAdminSeoOverviewFn,
   processAdminOutboxQueueFn,
   retryFailedOutboxEventsFn,
+  runAdminSeoReconciliationFn,
   getAdminMbsSeoOverviewFn,
   inspectAdminUrlFn,
   submitAdminSitemapGscFn,
@@ -147,6 +148,32 @@ function AdminSearchDiscoveryPage() {
     },
   });
 
+  const reconcileMutation = useMutation({
+    mutationFn: () => runAdminSeoReconciliationFn(),
+    onSuccess: () => {
+      toast.success('SEO discovery ledger & reconciliation snapshot updated.');
+      void qc.invalidateQueries({ queryKey: ['admin-seo-overview'] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Reconciliation snapshot failed.');
+    },
+  });
+
+  const submitBingSitemapMutation = useMutation({
+    mutationFn: () => submitAdminSitemapGscFn({ data: { provider: 'bing' } }),
+    onSuccess: (res) => {
+      if (res.ok) {
+        toast.success(res.message ?? 'Sitemap submitted to Microsoft Bing.');
+        void qc.invalidateQueries({ queryKey: ['admin-mbs-seo-overview'] });
+      } else {
+        toast.error(res.error ?? 'Failed to submit sitemap to Bing.');
+      }
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Bing sitemap submission failed.');
+    },
+  });
+
   if (isLoading) {
     return (
       <div className="py-12 text-sm text-muted-foreground">
@@ -163,7 +190,11 @@ function AdminSearchDiscoveryPage() {
     );
   }
 
-  const { counts, diagnostics, sitemapPartitions, outbox } = data;
+  const { counts, diagnostics, sitemapPartitions, outbox, monitoring } = data;
+  const monAlerts = monitoring?.alerts ?? [];
+  const monLedgerByType = monitoring?.ledger?.by_type ?? {};
+  const monLatestRun = monitoring?.latest_reconciliation_run;
+  const monLatestDispatch = monitoring?.latest_dispatch_run;
   const srch = telemetry?.search;
   const ev = telemetry?.events;
 
@@ -212,7 +243,7 @@ function AdminSearchDiscoveryPage() {
         <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-muted-foreground">
           Eligible Indexable URLs in Sitemap
         </h3>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
           <div className="rounded-xl border bg-card p-4">
             <p className="text-[11px] font-semibold uppercase text-muted-foreground">Total Indexable</p>
             <p className="mt-1 font-display text-2xl font-extrabold text-primary">
@@ -257,14 +288,116 @@ function AdminSearchDiscoveryPage() {
             </p>
           </div>
           <div className="rounded-xl border bg-card p-4">
+            <p className="text-[11px] font-semibold uppercase text-muted-foreground">Location Pages</p>
+            <p className="mt-1 font-display text-2xl font-extrabold text-foreground">
+              {counts.locations ?? 0}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Indexable geo hubs</p>
+          </div>
+          <div className="rounded-xl border bg-card p-4">
             <p className="text-[11px] font-semibold uppercase text-muted-foreground">Core Pages</p>
             <p className="mt-1 font-display text-2xl font-extrabold text-foreground">
               {counts.staticPages}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">/, /services, /support</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">/, /search, /services</p>
           </div>
         </div>
       </section>
+
+      {/* Durable Discovery Ledger & Automated Reconciliation Alerts */}
+      {monitoring && (
+        <section aria-label="Discovery Reconciliation Ledger" className="rounded-2xl border bg-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+            <div>
+              <h3 className="font-display text-base font-bold text-foreground flex items-center gap-2">
+                <ShieldCheck className="size-4 text-primary" /> Permanent Discovery Ledger &amp; Health Alerts
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Last DB reconciliation:{' '}
+                <strong className="text-foreground">
+                  {monLatestRun?.created_at ? fmtDate(String(monLatestRun.created_at)) : 'Not recorded'}
+                </strong>
+                {' · '}
+                Last CF cron run:{' '}
+                <strong className="text-foreground">
+                  {monLatestDispatch?.completed_at ? fmtDate(String(monLatestDispatch.completed_at)) : 'Not recorded'}
+                </strong>
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => reconcileMutation.mutate()}
+              disabled={reconcileMutation.isPending}
+            >
+              <RefreshCw className={`mr-1.5 size-3.5 ${reconcileMutation.isPending ? 'animate-spin' : ''}`} />
+              {reconcileMutation.isPending ? 'Reconciling…' : 'Run Reconciliation'}
+            </Button>
+          </div>
+
+          {monAlerts.length > 0 ? (
+            <div className="space-y-2">
+              {monAlerts.map((a, idx) => (
+                <div
+                  key={`${String(a.code)}-${idx}`}
+                  className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                    a.severity === 'critical'
+                      ? 'border-destructive/40 bg-destructive/10 text-destructive'
+                      : a.severity === 'warning'
+                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-700'
+                        : 'border-border bg-muted/40 text-muted-foreground'
+                  }`}
+                >
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                  <div>
+                    <span className="font-bold">{String(a.code)}:</span> {String(a.message)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700">
+              <CheckCircle2 className="size-4 shrink-0" />
+              All discovery outbox, cron scheduling, and URL ledger invariants are healthy.
+            </div>
+          )}
+
+          {Object.keys(monLedgerByType).length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b text-muted-foreground">
+                    <th className="py-2 font-semibold">Inventory Group</th>
+                    <th className="py-2 text-right font-semibold">Eligible</th>
+                    <th className="py-2 text-right font-semibold">IndexNow Sent</th>
+                    <th className="py-2 text-right font-semibold">Never Submitted</th>
+                    <th className="py-2 text-right font-semibold">Outbox Errors</th>
+                    <th className="py-2 text-right font-semibold">Bing Crawled (Sampled)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {Object.entries(monLedgerByType).map(([type, row]) => (
+                    <tr key={type}>
+                      <td className="py-2 font-semibold capitalize text-foreground">{type}</td>
+                      <td className="py-2 text-right font-mono">{row.eligible ?? 0}</td>
+                      <td className="py-2 text-right font-mono text-emerald-600">{row.submitted_indexnow ?? 0}</td>
+                      <td className="py-2 text-right font-mono text-muted-foreground">{row.never_submitted ?? 0}</td>
+                      <td
+                        className={`py-2 text-right font-mono ${
+                          (row.outbox_error ?? 0) > 0 ? 'font-bold text-destructive' : 'text-muted-foreground'
+                        }`}
+                      >
+                        {row.outbox_error ?? 0}
+                      </td>
+                      <td className="py-2 text-right font-mono text-primary">{row.bing_crawled ?? 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* External Google Search Console Integration (Powered by MBS SEO API) */}
       <section aria-label="Google Search Console Integration" className="rounded-2xl border bg-card p-5 space-y-5">
@@ -283,8 +416,8 @@ function AdminSearchDiscoveryPage() {
                 <CheckCircle2 className="size-3.5" /> GSC Connected ({mbsData.propertyIdentifier})
               </span>
             ) : mbsData?.configured ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-600">
-                <Clock className="size-3.5" /> GSC Connecting…
+              <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-2.5 py-0.5 text-[11px] font-bold text-destructive">
+                <AlertTriangle className="size-3.5" /> GSC OAuth Re-authorization Required
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -459,11 +592,113 @@ function AdminSearchDiscoveryPage() {
             </div>
           </div>
         ) : (
-          <div className="rounded-xl border bg-muted/20 p-4 text-xs text-muted-foreground">
-            Google Search Console metrics will appear here once connected through MBS.
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-800 space-y-1">
+            <p className="font-bold">Google Search Console metrics currently unavailable</p>
+            <p>{mbsData?.gscError || mbsData?.error || 'Google Search Console metrics will appear here once OAuth is connected through MBS.'}</p>
           </div>
         )}
       </section>
+
+      {/* Bing Webmaster Tools Integration (Powered by MBS SEO API) */}
+      {mbsData?.bing && (
+        <section aria-label="Bing Webmaster Tools Integration" className="rounded-2xl border bg-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+            <div>
+              <h3 className="font-display text-base font-bold text-foreground flex items-center gap-2">
+                <Globe className="size-4 text-primary" /> Microsoft Bing Webmaster Tools
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Verified property {mbsData.bing.siteUrl} via MBS SEO Intelligence API.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {mbsData.bing.connected ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-600">
+                  <CheckCircle2 className="size-3.5" /> Bing Connected
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-600">
+                  <AlertTriangle className="size-3.5" /> Bing Unavailable
+                </span>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => submitBingSitemapMutation.mutate()}
+                disabled={submitBingSitemapMutation.isPending}
+              >
+                <Send className="mr-1.5 size-3" />
+                {submitBingSitemapMutation.isPending ? 'Submitting…' : 'Resubmit to Bing'}
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <div className="rounded-xl border bg-background p-3.5">
+              <p className="text-[10px] font-semibold uppercase text-muted-foreground">Bing Clicks</p>
+              <p className="mt-1 font-display text-xl font-extrabold text-primary">
+                {mbsData.bing.summary?.totalClicks ?? 0}
+              </p>
+            </div>
+            <div className="rounded-xl border bg-background p-3.5">
+              <p className="text-[10px] font-semibold uppercase text-muted-foreground">Bing Impressions</p>
+              <p className="mt-1 font-display text-xl font-extrabold text-foreground">
+                {mbsData.bing.summary?.totalImpressions ?? 0}
+              </p>
+            </div>
+            <div className="rounded-xl border bg-background p-3.5">
+              <p className="text-[10px] font-semibold uppercase text-muted-foreground">Pages In Index</p>
+              <p className="mt-1 font-display text-xl font-extrabold text-emerald-600">
+                {mbsData.bing.latestCrawlStat?.inIndex ?? 0}
+              </p>
+              <p className="mt-0.5 text-[10px] text-muted-foreground">
+                {mbsData.bing.latestCrawlStat?.date ? mbsData.bing.latestCrawlStat.date.slice(0, 10) : 'Latest'}
+              </p>
+            </div>
+            <div className="rounded-xl border bg-background p-3.5">
+              <p className="text-[10px] font-semibold uppercase text-muted-foreground">Cumulative 2xx</p>
+              <p className="mt-1 font-display text-xl font-extrabold text-foreground">
+                {mbsData.bing.latestCrawlStat?.code2xx ?? 0}
+              </p>
+            </div>
+            <div className="rounded-xl border bg-background p-3.5">
+              <p className="text-[10px] font-semibold uppercase text-muted-foreground">Crawl 4xx / 5xx</p>
+              <p className="mt-1 font-display text-xl font-extrabold text-foreground">
+                {mbsData.bing.latestCrawlStat?.code4xx ?? 0} / {mbsData.bing.latestCrawlStat?.code5xx ?? 0}
+              </p>
+            </div>
+          </div>
+
+          {mbsData.bing.sitemaps.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b text-muted-foreground">
+                    <th className="pb-1.5">Bing Sitemap Feed</th>
+                    <th className="pb-1.5">Status</th>
+                    <th className="pb-1.5 text-right">URL Count</th>
+                    <th className="pb-1.5 text-right">Last Crawled</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {mbsData.bing.sitemaps.map((sm) => (
+                    <tr key={sm.path}>
+                      <td className="py-1.5 font-mono text-foreground">{sm.path}</td>
+                      <td className="py-1.5">
+                        <span className="text-emerald-600 font-semibold">{sm.status}</span>
+                      </td>
+                      <td className="py-1.5 text-right font-mono">{sm.urlCount}</td>
+                      <td className="py-1.5 text-right text-muted-foreground">
+                        {sm.lastCrawled ? fmtDate(sm.lastCrawled) : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Internal Search Intelligence (30 Days) */}
       <section aria-label="Internal Search Intelligence" className="rounded-2xl border bg-card p-5 space-y-5">

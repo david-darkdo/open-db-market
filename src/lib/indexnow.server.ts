@@ -1,10 +1,15 @@
 import { SITE_ORIGIN, canonicalPath } from './seo.ts';
 
 export const INDEXNOW_ENDPOINT = 'https://api.indexnow.org/indexnow';
+export const INDEXNOW_ENDPOINTS = [
+  'https://api.indexnow.org/indexnow',
+  'https://www.bing.com/indexnow',
+  'https://yandex.com/indexnow',
+] as const;
 export const INDEXNOW_HOST = 'zitromarket.com';
 export const INDEXNOW_MAX_BATCH = 10_000;
 export const INDEXNOW_DEDUPE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-export const INDEXNOW_MAX_RETRIES = 6;
+export const INDEXNOW_MAX_RETRIES = 12;
 
 const NON_INDEXABLE_PREFIXES = [
   '/admin',
@@ -98,15 +103,34 @@ export function prepareIndexNowUrlBatch(
 }
 
 /**
- * Compute bounded exponential backoff in seconds for retry scheduling.
- * 1st retry: ~1 min (60s)
- * 2nd retry: ~2 min (120s)
- * 3rd retry: ~4 min (240s)
- * 4th retry: ~8 min (480s)
- * 5th retry: ~16 min (960s)
- * Max ceiling: 6 hours (21600s)
+ * Parse an HTTP Retry-After header (either integer seconds or IMF-fixdate) into bounded seconds.
  */
-export function computeIndexNowBackoffSeconds(attempts: number): number {
+export function parseRetryAfterSeconds(headerVal: string | null, nowMs = Date.now()): number | null {
+  if (!headerVal) return null;
+  const trimmed = headerVal.trim();
+  if (!trimmed) return null;
+  if (/^\d+$/.test(trimmed)) {
+    const secs = Number.parseInt(trimmed, 10);
+    return Number.isFinite(secs) && secs > 0 ? Math.min(secs, 43_200) : null;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (!Number.isNaN(dateMs)) {
+    const diffSecs = Math.ceil((dateMs - nowMs) / 1000);
+    return diffSecs > 0 ? Math.min(diffSecs, 43_200) : null;
+  }
+  return null;
+}
+
+/**
+ * Compute bounded exponential backoff in seconds for retry scheduling.
+ * HTTP 429 rate-limits start at 15 min (900s) up to 12 hours (43,200s);
+ * other transient failures start at 1 min (60s) up to 6 hours (21,600s).
+ */
+export function computeIndexNowBackoffSeconds(attempts: number, httpStatus?: number | null): number {
+  if (httpStatus === 429) {
+    const clamped = Math.max(1, Math.min(attempts, 6));
+    return Math.min(43_200, 900 * Math.pow(2, clamped - 1));
+  }
   const clamped = Math.max(1, Math.min(attempts, 8));
   return Math.min(3600 * 6, 60 * Math.pow(2, clamped - 1));
 }
@@ -118,6 +142,8 @@ export interface IndexNowSubmissionResult {
   httpStatus: number | null;
   urls: string[];
   error?: string | undefined;
+  retryAfterSeconds?: number | null | undefined;
+  endpointUsed?: string | undefined;
 }
 
 /**
@@ -161,51 +187,87 @@ export async function submitIndexNowBatch(
     urlList: urls,
   };
 
-  try {
-    let res = await fetch(INDEXNOW_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-      body: JSON.stringify(payload),
-    });
+  let lastRes: Response | null = null;
+  let lastEndpoint: string = INDEXNOW_ENDPOINTS[0];
+  let lastRetryAfter: number | null = null;
+  let lastNetworkError: string | null = null;
 
-    if (res.status === 429) {
-      res = await fetch('https://www.bing.com/indexnow', {
+  for (const endpoint of INDEXNOW_ENDPOINTS) {
+    lastEndpoint = endpoint;
+    try {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
         },
         body: JSON.stringify(payload),
       });
-    }
 
-    const accepted = res.status === 200 || res.status === 202;
-    if (accepted) {
-      const now = Date.now();
-      for (const u of urls) {
-        recentSubmissionMap.set(u, now);
+      lastRes = res;
+      const retryAfter = parseRetryAfterSeconds(res.headers?.get?.('Retry-After') ?? null);
+      if (retryAfter !== null) {
+        lastRetryAfter = retryAfter;
       }
-    }
 
-    return {
-      configured: true,
-      submittedCount: accepted ? urls.length : 0,
-      accepted,
-      httpStatus: res.status,
-      urls,
-      ...(accepted ? {} : { error: `IndexNow responded with HTTP ${res.status}` }),
-    };
-  } catch (err) {
+      if (res.status === 200 || res.status === 202) {
+        const now = Date.now();
+        for (const u of urls) {
+          recentSubmissionMap.set(u, now);
+        }
+        return {
+          configured: true,
+          submittedCount: urls.length,
+          accepted: true,
+          httpStatus: res.status,
+          urls,
+          endpointUsed: endpoint,
+        };
+      }
+
+      // Retry next IndexNow gateway on transient throttling (429) or 5xx upstream failure
+      if (res.status === 429 || res.status >= 500) {
+        continue;
+      }
+
+      // Permanent 4xx rejection (400/403/422): stop failing over and report accurately
+      return {
+        configured: true,
+        submittedCount: 0,
+        accepted: false,
+        httpStatus: res.status,
+        urls,
+        error: `IndexNow responded with HTTP ${res.status}`,
+        retryAfterSeconds: lastRetryAfter,
+        endpointUsed: endpoint,
+      };
+    } catch (err) {
+      lastNetworkError = err instanceof Error ? err.message : 'IndexNow network submission failed';
+    }
+  }
+
+  if (lastRes) {
     return {
       configured: true,
       submittedCount: 0,
       accepted: false,
-      httpStatus: null,
+      httpStatus: lastRes.status,
       urls,
-      error: err instanceof Error ? err.message : 'IndexNow network submission failed',
+      error: `IndexNow responded with HTTP ${lastRes.status}`,
+      retryAfterSeconds: lastRetryAfter,
+      endpointUsed: lastEndpoint,
     };
   }
+
+  return {
+    configured: true,
+    submittedCount: 0,
+    accepted: false,
+    httpStatus: null,
+    urls,
+    error: lastNetworkError || 'IndexNow network submission failed',
+    retryAfterSeconds: null,
+    endpointUsed: lastEndpoint,
+  };
 }
 
 export interface QueueProcessingReport {
@@ -322,12 +384,13 @@ export async function processDiscoveryOutboxQueue(
       totalSubmitted += submitResult.submittedCount;
     }
 
-    // Report batch results back to database via atomic RPC
+    // Report batch results back to database via atomic RPC (including Retry-After when throttled)
     const reportPayload = batchRows.map((row) => ({
       id: row.id,
       accepted: submitResult.accepted,
       http_status: submitResult.httpStatus,
       error: submitResult.error ?? null,
+      retry_after_seconds: submitResult.retryAfterSeconds ?? null,
     }));
 
     try {

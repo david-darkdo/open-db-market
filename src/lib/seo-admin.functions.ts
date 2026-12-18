@@ -35,6 +35,93 @@ export interface OutboxRowSummary {
   updated_at: string;
 }
 
+export interface SeoMonitoringAlert {
+  code: string;
+  severity: 'critical' | 'warning' | 'info' | string;
+  count?: number;
+  last_dispatch_at?: string;
+  message: string;
+}
+
+export interface SeoLedgerTypeStats {
+  eligible: number;
+  submitted_indexnow: number;
+  never_submitted: number;
+  outbox_error: number;
+  bing_crawled: number;
+}
+
+export interface SeoReconciliationRunSummary {
+  id: string;
+  run_source: string;
+  expired_subscriptions_processed: number;
+  active_products: number;
+  paused_quota_products: number;
+  active_services: number;
+  paused_quota_services: number;
+  eligible_showrooms: number;
+  empty_or_ineligible_showrooms: number;
+  indexable_location_pages: number;
+  outbox_pending: number;
+  outbox_submitted: number;
+  outbox_failed: number;
+  outbox_skipped: number;
+  redirect_registry_count: number;
+  alerts?: SeoMonitoringAlert[];
+  created_at: string;
+}
+
+export interface SeoDiscoveryMonitoringSummary {
+  latest_reconciliation_run: SeoReconciliationRunSummary | null;
+  latest_dispatch_run: {
+    id: string;
+    run_source: string;
+    started_at: string | null;
+    completed_at: string | null;
+    claimed_count: number;
+    submitted_count: number;
+    skipped_count: number;
+    failed_count: number;
+    http_status: number | null;
+    duration_ms: number | null;
+    error_message: string | null;
+  } | null;
+  outbox: {
+    pending: number;
+    processing: number;
+    submitted: number;
+    failed: number;
+    dead_letter: number;
+    skipped: number;
+    total: number;
+  };
+  ledger: {
+    total_eligible: number;
+    total_excluded_or_historical: number;
+    never_submitted_indexnow: number;
+    submitted_indexnow: number;
+    bing_inspected: number;
+    bing_crawled: number;
+    by_type: Record<string, SeoLedgerTypeStats>;
+  };
+  alerts: SeoMonitoringAlert[];
+  error_urls: Array<{
+    id: string;
+    canonical_url: string;
+    entity_type: string;
+    status: string;
+    attempts: number;
+    last_error: string | null;
+    updated_at: string;
+  }>;
+  never_submitted_samples: Array<{
+    canonical_url: string;
+    entity_type: string;
+    sitemap_partition: string;
+    last_entity_updated_at: string | null;
+  }>;
+}
+
 export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -124,6 +211,18 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
 
     const indexNowKey = getServerIndexNowKey();
 
+    let monitoring: SeoDiscoveryMonitoringSummary | null = null;
+    try {
+      const { data: monData, error: monErr } = await (supabase as any).rpc('get_seo_discovery_monitoring_summary');
+      if (!monErr && monData && typeof monData === 'object') {
+        monitoring = monData as SeoDiscoveryMonitoringSummary;
+      }
+    } catch {
+      monitoring = null;
+    }
+
+    const locationEntries = inventory.locationEntries ?? [];
+
     return {
       siteOrigin: SITE_ORIGIN,
       sitemapIndexUrl: `${SITE_ORIGIN}/sitemap.xml`,
@@ -137,12 +236,14 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
         products: inventory.productEntries.length,
         showrooms: inventory.showroomEntries.length,
         services: inventory.serviceEntries.length,
+        locations: locationEntries.length,
         totalIndexableUrls:
           inventory.staticEntries.length +
           inventory.categoryEntries.length +
           inventory.productEntries.length +
           inventory.showroomEntries.length +
-          inventory.serviceEntries.length,
+          inventory.serviceEntries.length +
+          locationEntries.length,
       },
       sitemapPartitions: sitemapPartitions.map((p) => {
         let urlCount = 0;
@@ -151,6 +252,7 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
         else if (p.loc.includes('/products-')) urlCount = inventory.productEntries.length;
         else if (p.loc.includes('/showrooms-')) urlCount = inventory.showroomEntries.length;
         else if (p.loc.includes('/services-')) urlCount = inventory.serviceEntries.length;
+        else if (p.loc.includes('/locations-')) urlCount = locationEntries.length;
         return {
           loc: p.loc,
           lastmod: p.lastmod ?? null,
@@ -158,6 +260,7 @@ export const getAdminSeoOverviewFn = createServerFn({ method: 'GET' })
         };
       }),
       diagnostics: inventory.diagnostics,
+      monitoring,
       outbox: {
         migrationApplied: outboxMigrationApplied,
         countsAvailable,
@@ -188,7 +291,7 @@ export const retryFailedOutboxEventsFn = createServerFn({ method: 'POST' })
     const supabase = context.supabase;
     await assertAdmin(supabase);
 
-    const { data, error } = await (supabase as any).rpc('retry_failed_seo_discovery_events');
+    const { data, error } = await (supabase as any).rpc('retry_failed_seo_discovery_events', { p_limit: 200 });
     if (error) {
       throw new Error(`Failed to reset failed events: ${error.message ?? 'RPC error'}`);
     }
@@ -247,11 +350,25 @@ export const inspectAdminUrlFn = createServerFn({ method: 'POST' })
     return inspectMbsUrl(data.url, data.siteUrl);
   });
 
+export const runAdminSeoReconciliationFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const supabase = context.supabase;
+    await assertAdmin(supabase);
+    const { data, error } = await (supabase as any).rpc('run_seo_reconciliation_snapshot', {
+      p_run_source: 'admin_manual',
+    });
+    if (error) {
+      throw new Error(`Failed to run SEO reconciliation snapshot: ${error.message ?? 'RPC error'}`);
+    }
+    return data as SeoReconciliationRunSummary;
+  });
+
 export const submitAdminSitemapGscFn = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input?: { sitemapUrl?: string; siteUrl?: string }) => input ?? {})
+  .inputValidator((input?: { sitemapUrl?: string; siteUrl?: string; provider?: 'google' | 'bing' }) => input ?? {})
   .handler(async ({ context, data }) => {
     const supabase = context.supabase;
     await assertAdmin(supabase);
-    return submitMbsSitemap(data?.sitemapUrl, data?.siteUrl);
+    return submitMbsSitemap(data?.sitemapUrl, data?.siteUrl, data?.provider ?? 'google');
   });
