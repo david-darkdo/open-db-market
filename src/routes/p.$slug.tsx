@@ -273,6 +273,7 @@ function ActiveProductView({ data, slug }: { data: ActiveProductData; slug: stri
                 path: m.path,
                 role: m.role,
                 caption: m.caption,
+                kind: m.kind,
               })),
             }}
             childProducts={data.related.map(r => ({
