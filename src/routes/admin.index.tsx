@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   BarChart3,
   CheckCircle2,
+  Coins,
   CreditCard,
   ExternalLink,
   Headset,
@@ -22,6 +23,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { AdminHeader, Stat, adminSelect } from '@/components/AdminUI';
 import { Button } from '@/components/ui/button';
 import { fmtDate } from '@/lib/admin';
+import { adminFetchCoinOverview } from '@/lib/coins';
 import { getCommandCenterTelemetryFn } from '@/lib/analytics.functions';
 import { pageHead } from '@/lib/seo';
 
@@ -192,6 +194,10 @@ function Overview() {
 
   const { data: o } = useOverview(days);
   const { data: t } = useCommandCenterTelemetry(days);
+  const { data: coinOverview } = useQuery({
+    queryKey: ['admin-coin-overview'],
+    queryFn: () => adminFetchCoinOverview(),
+  });
   const { data: recent = [] } = useQuery({
     queryKey: ['admin-recent'],
     queryFn: async () =>
@@ -224,6 +230,7 @@ function Overview() {
   const dailyTrend = (o?.daily ?? []) as Array<{ day: string; registrations: number; publications: number }>;
 
   const pendingPayments = comm?.pending_payment_submissions ?? 0;
+  const pendingCoinProofs = (coinOverview?.review_queue_orders ?? 0) + (coinOverview?.second_review_orders ?? 0);
   const pendingVerifications = comm?.pending_verifications ?? ov?.pending_verifications ?? o?.pending_verifications ?? 0;
   const openSupportCases = comm?.open_support_cases ?? ov?.open_support_cases ?? 0;
   const pendingCallbacks = comm?.callback_support_cases ?? ov?.callback_requests_pending ?? 0;
@@ -279,7 +286,26 @@ function Overview() {
           <span className="text-xs text-muted-foreground">Live administrative queues</span>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <Link
+            to="/admin/coins"
+            search={{ tab: 'orders' } as any}
+            className={`rounded-xl border p-3.5 transition hover:border-primary ${
+              pendingCoinProofs > 0 ? 'border-amber-500/50 bg-amber-500/15 ring-1 ring-amber-500/30' : 'bg-muted/20'
+            }`}
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span>Coin Purchase Proofs</span>
+              <Coins className="size-4 text-amber-500" />
+            </div>
+            <p className="mt-1.5 font-display text-2xl font-extrabold text-foreground">
+              {pendingCoinProofs}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Review bank receipts →
+            </p>
+          </Link>
+
           <Link
             to="/admin/payments"
             className={`rounded-xl border p-3.5 transition hover:border-primary ${

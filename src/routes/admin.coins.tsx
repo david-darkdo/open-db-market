@@ -104,7 +104,13 @@ function getSlaBadge(ord: CoinPurchaseOrder): { label: string; className: string
 
 function AdminCoinsPage() {
   const [activeTab, setActiveTab] = useState<AdminCoinsTab>('overview');
+  const [userPickedTab, setUserPickedTab] = useState(false);
   const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const selectTab = (tab: AdminCoinsTab) => {
+    setUserPickedTab(true);
+    setActiveTab(tab);
+  };
 
   const { data: access } = useQuery({
     queryKey: ['coin-admin-access'],
@@ -115,7 +121,14 @@ function AdminCoinsPage() {
   const isReviewer = Boolean(access?.is_payment_reviewer);
   const currentUserId = access?.user_id || '';
 
+  const { data: overview, refetch: refetchOverview } = useQuery({
+    queryKey: ['admin-coin-overview'],
+    enabled: isOwner || Boolean(access?.is_support),
+    queryFn: () => adminFetchCoinOverview(),
+  });
+
   useEffect(() => {
+    if (userPickedTab) return;
     if (typeof window !== 'undefined') {
       const tabParam = new URLSearchParams(window.location.search).get('tab');
       if (tabParam && ['overview', 'orders', 'rates', 'packages', 'rules', 'transactions', 'reconciliation', 'controls', 'audit'].includes(tabParam)) {
@@ -125,14 +138,12 @@ function AdminCoinsPage() {
     }
     if (access && !access.is_owner && access.is_payment_reviewer && activeTab === 'overview') {
       setActiveTab('orders');
+      return;
     }
-  }, [access]);
-
-  const { data: overview, refetch: refetchOverview } = useQuery({
-    queryKey: ['admin-coin-overview'],
-    enabled: isOwner || Boolean(access?.is_support),
-    queryFn: () => adminFetchCoinOverview(),
-  });
+    if (((overview?.review_queue_orders ?? 0) + (overview?.second_review_orders ?? 0)) > 0 && activeTab === 'overview') {
+      setActiveTab('orders');
+    }
+  }, [access, overview, userPickedTab, activeTab]);
 
   const { data: emergencyFlags, refetch: refetchFlags } = useQuery({
     queryKey: ['admin-coin-emergency-flags'],
@@ -177,8 +188,10 @@ function AdminCoinsPage() {
       if (txTypeFilter !== 'all') {
         q = q.eq('transaction_type', txTypeFilter);
       }
-      if (txSearch.trim()) {
-        q = q.or(`user_id.eq.${txSearch.trim()},reference.ilike.%${txSearch.trim()}%`);
+      const trimmed = txSearch.trim();
+      if (trimmed) {
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+        q = isUuid ? q.or(`user_id.eq.${trimmed},reference.ilike.%${trimmed}%`) : q.ilike('reference', `%${trimmed}%`);
       }
       const { data, error } = await q;
       if (error) throw error;
@@ -193,7 +206,13 @@ function AdminCoinsPage() {
   });
 
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
-  const { data: coinOrders = [], refetch: refetchOrders } = useQuery({
+  const {
+    data: coinOrders = [],
+    isLoading: isOrdersLoading,
+    isError: isOrdersError,
+    error: ordersError,
+    refetch: refetchOrders,
+  } = useQuery({
     queryKey: ['admin-coin-orders'],
     enabled: isOwner || isReviewer || Boolean(access?.is_support),
     queryFn: () => adminFetchCoinOrders(),
@@ -586,7 +605,7 @@ function AdminCoinsPage() {
             <Button
               variant={activeTab === 'overview' ? 'default' : 'outline'}
               size="sm"
-              onClick={() => setActiveTab('overview')}
+              onClick={() => selectTab('overview')}
               className="gap-1.5 text-xs"
             >
               <TrendingUp className="h-4 w-4" /> Overview
@@ -595,7 +614,7 @@ function AdminCoinsPage() {
           <Button
             variant={activeTab === 'orders' ? 'default' : 'outline'}
             size="sm"
-            onClick={() => setActiveTab('orders')}
+            onClick={() => selectTab('orders')}
             className="gap-1.5 text-xs"
           >
             <ShoppingBag className="h-4 w-4" /> Orders &amp; Bank Review
@@ -610,7 +629,7 @@ function AdminCoinsPage() {
               <Button
                 variant={activeTab === 'rates' ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => setActiveTab('rates')}
+                onClick={() => selectTab('rates')}
                 className="gap-1.5 text-xs"
               >
                 <DollarSign className="h-4 w-4" /> Country Rates
@@ -618,7 +637,7 @@ function AdminCoinsPage() {
               <Button
                 variant={activeTab === 'packages' ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => setActiveTab('packages')}
+                onClick={() => selectTab('packages')}
                 className="gap-1.5 text-xs"
               >
                 <Package className="h-4 w-4" /> Quick Packs
@@ -626,7 +645,7 @@ function AdminCoinsPage() {
               <Button
                 variant={activeTab === 'rules' ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => setActiveTab('rules')}
+                onClick={() => selectTab('rules')}
                 className="gap-1.5 text-xs"
               >
                 <Sliders className="h-4 w-4" /> Activity Rules
@@ -638,7 +657,7 @@ function AdminCoinsPage() {
               <Button
                 variant={activeTab === 'transactions' ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => setActiveTab('transactions')}
+                onClick={() => selectTab('transactions')}
                 className="gap-1.5 text-xs"
               >
                 <History className="h-4 w-4" /> Ledger Transactions
@@ -646,7 +665,7 @@ function AdminCoinsPage() {
               <Button
                 variant={activeTab === 'reconciliation' ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => setActiveTab('reconciliation')}
+                onClick={() => selectTab('reconciliation')}
                 className="gap-1.5 text-xs"
               >
                 <ShieldCheck className="h-4 w-4" /> Reconciliation
@@ -654,7 +673,7 @@ function AdminCoinsPage() {
               <Button
                 variant={activeTab === 'audit' ? 'default' : 'outline'}
                 size="sm"
-                onClick={() => setActiveTab('audit')}
+                onClick={() => selectTab('audit')}
                 className="gap-1.5 text-xs"
               >
                 <Shield className="h-4 w-4" /> Audit History
@@ -665,7 +684,7 @@ function AdminCoinsPage() {
             <Button
               variant={activeTab === 'controls' ? 'default' : 'outline'}
               size="sm"
-              onClick={() => setActiveTab('controls')}
+              onClick={() => selectTab('controls')}
               className="gap-1.5 text-xs"
             >
               <UserCheck className="h-4 w-4" /> Controls &amp; Staff
@@ -688,6 +707,19 @@ function AdminCoinsPage() {
       {/* TAB: OVERVIEW */}
       {activeTab === 'overview' && (isOwner || access?.is_support) && (
         <div className="space-y-6">
+          {ordersQueueBadge > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs">
+              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
+                <ShoppingBag className="h-4 w-4 shrink-0 text-amber-600" />
+                <span>
+                  <strong>{ordersQueueBadge}</strong> coin purchase {ordersQueueBadge === 1 ? 'order is' : 'orders are'} waiting in the bank proof review queue.
+                </span>
+              </div>
+              <Button size="sm" onClick={() => selectTab('orders')} className="h-7 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">
+                Review Submitted Proofs →
+              </Button>
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border bg-card p-5 shadow-sm">
               <div className="flex items-center justify-between text-muted-foreground">
@@ -788,20 +820,31 @@ function AdminCoinsPage() {
                 onChange={(e) => setOrderStatusFilter(e.target.value)}
                 className="rounded-md border bg-card px-3 py-1.5 text-xs"
               >
-                <option value="all">All Orders</option>
-                <option value="proof_submitted">Proof Submitted</option>
-                <option value="under_review">Under Review</option>
-                <option value="awaiting_second_review">Awaiting 2nd Review (≥₦100k)</option>
-                <option value="pending">Pending Proof</option>
-                <option value="completed">Completed</option>
-                <option value="rejected">Rejected</option>
-                <option value="expired">Expired</option>
+                <option value="all">All Orders ({coinOrders.length})</option>
+                <option value="queue">Actionable Queue ({coinOrders.filter((o) => ['proof_submitted', 'under_review', 'processing', 'awaiting_second_review'].includes(o.status) || (o.discrepancy_review_required && o.discrepancy_status === 'flagged')).length})</option>
+                <option value="pending">Awaiting Proof ({coinOrders.filter((o) => o.status === 'pending').length})</option>
+                <option value="proof_submitted">Proof Submitted ({coinOrders.filter((o) => o.status === 'proof_submitted').length})</option>
+                <option value="under_review">Claimed / Under Review ({coinOrders.filter((o) => o.status === 'under_review').length})</option>
+                <option value="awaiting_second_review">Awaiting 2nd Review ≥₦100k ({coinOrders.filter((o) => o.status === 'awaiting_second_review').length})</option>
+                <option value="discrepancy">Discrepancy Flagged ({coinOrders.filter((o) => o.discrepancy_review_required && o.discrepancy_status === 'flagged').length})</option>
+                <option value="completed">Completed ({coinOrders.filter((o) => o.status === 'completed').length})</option>
+                <option value="rejected">Rejected ({coinOrders.filter((o) => o.status === 'rejected').length})</option>
+                <option value="cancelled_expired">Cancelled / Expired ({coinOrders.filter((o) => o.status === 'cancelled' || o.status === 'expired').length})</option>
               </select>
               <Button variant="outline" size="sm" onClick={() => refetchOrders()} className="text-xs gap-1">
                 <RefreshCw className="h-3.5 w-3.5" /> Refresh
               </Button>
             </div>
           </div>
+
+          {isOrdersError && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive">
+              <span>Failed to load coin purchase orders: {(ordersError as any)?.message || 'Unknown error'}</span>
+              <Button size="sm" variant="outline" onClick={() => refetchOrders()} className="h-7 text-xs">
+                Retry
+              </Button>
+            </div>
+          )}
 
           <div className="rounded-xl border bg-card overflow-hidden">
             <div className="overflow-x-auto">
@@ -819,7 +862,22 @@ function AdminCoinsPage() {
                 </thead>
                 <tbody className="divide-y">
                   {coinOrders
-                    .filter((ord) => orderStatusFilter === 'all' || ord.status === orderStatusFilter)
+                    .filter((ord) => {
+                      if (orderStatusFilter === 'all') return true;
+                      if (orderStatusFilter === 'queue') {
+                        return (
+                          ['proof_submitted', 'under_review', 'processing', 'awaiting_second_review'].includes(ord.status) ||
+                          Boolean(ord.discrepancy_review_required && ord.discrepancy_status === 'flagged')
+                        );
+                      }
+                      if (orderStatusFilter === 'discrepancy') {
+                        return Boolean(ord.discrepancy_review_required && ord.discrepancy_status === 'flagged');
+                      }
+                      if (orderStatusFilter === 'cancelled_expired') {
+                        return ord.status === 'cancelled' || ord.status === 'expired';
+                      }
+                      return ord.status === orderStatusFilter;
+                    })
                     .map((ord) => {
                       const sla = getSlaBadge(ord);
                       const canReviewFirst = (isOwner || isReviewer) && ['proof_submitted', 'under_review', 'processing'].includes(ord.status);
@@ -968,7 +1026,14 @@ function AdminCoinsPage() {
                         </tr>
                       );
                     })}
-                  {coinOrders.length === 0 && (
+                  {isOrdersLoading && (
+                    <tr>
+                      <td colSpan={7} className="p-6 text-center text-muted-foreground">
+                        Loading coin purchase orders...
+                      </td>
+                    </tr>
+                  )}
+                  {!isOrdersLoading && !isOrdersError && coinOrders.length === 0 && (
                     <tr>
                       <td colSpan={7} className="p-6 text-center text-muted-foreground">
                         No coin purchase orders created yet.

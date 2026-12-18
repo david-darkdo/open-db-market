@@ -154,7 +154,11 @@ export interface CoinPurchaseOrder {
   } | null;
   profiles?: {
     display_name?: string | null;
+    account_name?: string | null;
+    store_name?: string | null;
     email?: string | null;
+    phone?: string | null;
+    wallet_type?: string | null;
   } | null;
 }
 
@@ -710,14 +714,13 @@ export async function adminAdjustWallet(
   };
 }
 
-export async function adminFetchCoinOrders(): Promise<CoinPurchaseOrder[]> {
-  const { data, error } = await supabase
-    .from('coin_purchase_orders' as any)
-    .select('*, coin_packages(*), media_assets:proof_media_id(*), profiles:user_id(display_name, email)')
-    .order('created_at', { ascending: false });
+export async function adminFetchCoinOrders(statusFilter?: string): Promise<CoinPurchaseOrder[]> {
+  const { data, error } = await supabase.rpc('admin_list_coin_purchase_orders' as any, {
+    p_status: statusFilter && statusFilter !== 'all' ? statusFilter : null,
+  });
 
   if (error) throw error;
-  return (data || []) as unknown as CoinPurchaseOrder[];
+  return (Array.isArray(data) ? data : []) as unknown as CoinPurchaseOrder[];
 }
 
 export async function adminClaimCoinPurchaseOrder(orderId: string): Promise<any> {

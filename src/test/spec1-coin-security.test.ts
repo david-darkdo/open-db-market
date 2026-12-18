@@ -150,12 +150,13 @@ describe('Zitro Coin Spec 1: 1:1 Accounting, Purchases, Discrepancy, Lots & Secu
     });
   });
 
-  describe('Spec 1 SQL Migrations (0100–0104) & Frontend Guardrails', () => {
+  describe('Spec 1 SQL Migrations (0100–0104, 0108) & Frontend Guardrails', () => {
     const m0100 = fs.readFileSync(path.resolve('drizzle/migrations/0100_spec1_p0_security_hotfixes.sql'), 'utf8');
     const m0101 = fs.readFileSync(path.resolve('drizzle/migrations/0101_spec1_isolated_legacy_cleanup.sql'), 'utf8');
     const m0102 = fs.readFileSync(path.resolve('drizzle/migrations/0102_spec1_core_wallets_lots_rbac_and_gifts.sql'), 'utf8');
     const m0103 = fs.readFileSync(path.resolve('drizzle/migrations/0103_spec1_purchase_lifecycle_discrepancy_and_slas.sql'), 'utf8');
     const m0104 = fs.readFileSync(path.resolve('drizzle/migrations/0104_spec1_security_definer_auth_hardening.sql'), 'utf8');
+    const m0108 = fs.readFileSync(path.resolve('drizzle/migrations/0108_spec1_closure_proof_queue_and_cron_fix.sql'), 'utf8');
 
     it('0100 removes vulnerable auto-activation and receipt policies and fixes reconcile_wallet auth', () => {
       expect(m0100).toContain('payment_submission_security_guard');
@@ -195,6 +196,29 @@ describe('Zitro Coin Spec 1: 1:1 Accounting, Purchases, Discrepancy, Lots & Secu
       expect(m0104).toContain('NOT public._is_trusted_backend()');
       expect(m0104).not.toContain("current_user IN ('postgres'");
       expect(m0104).not.toContain("current_user NOT IN ('postgres'");
+    });
+
+    it('0108 fixes proof queue RPC, payment_reviewer isolation, reservation expiry cron, and proof submission notifications', () => {
+      expect(m0108).toContain('CREATE OR REPLACE FUNCTION public.admin_list_coin_purchase_orders');
+      expect(m0108).toContain('public.is_payment_reviewer()');
+      expect(m0108).toContain("AND g.role = 'support' AND g.is_active = true");
+      expect(m0108).toContain('CREATE OR REPLACE FUNCTION public.release_expired_coin_reservations()');
+      expect(m0108).toContain('NOT public._is_trusted_backend()');
+      expect(m0108).toContain("'coin_purchase_proof_submitted'");
+    });
+
+    it('uses admin_list_coin_purchase_orders RPC cleanly without non-existent profiles.email embeds', () => {
+      const coinsSrc = fs.readFileSync(path.resolve('src/lib/coins.ts'), 'utf8');
+      const adminCoinsSrc = fs.readFileSync(path.resolve('src/routes/admin.coins.tsx'), 'utf8');
+      const coinsFnSrc = fs.readFileSync(path.resolve('src/lib/coins.functions.ts'), 'utf8');
+      const adminIndexSrc = fs.readFileSync(path.resolve('src/routes/admin.index.tsx'), 'utf8');
+
+      expect(coinsSrc).toContain("supabase.rpc('admin_list_coin_purchase_orders'");
+      expect(coinsSrc).not.toContain('profiles:user_id(display_name, email)');
+      expect(adminCoinsSrc).toContain('isOrdersError');
+      expect(adminCoinsSrc).toContain("isUuid ? q.or");
+      expect(coinsFnSrc).toContain("rpc('get_my_coin_admin_access')");
+      expect(adminIndexSrc).toContain('Coin Purchase Proofs');
     });
 
     it('removes stale copy and hardcoded Zenith fallback from frontend routes', () => {

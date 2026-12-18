@@ -1,7 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock, ExternalLink, Filter, Search, ShieldAlert, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Coins, ExternalLink, Filter, Search, ShieldAlert, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AdminHeader } from '@/components/AdminUI';
@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Settings, Sparkles, Zap, ShieldCheck } from 'lucide-react';
 import { formatMoney, publicMediaUrl } from '@/lib/format';
 import { pageHead } from '@/lib/seo';
+import { adminFetchCoinOverview } from '@/lib/coins';
 
 export const Route = createFileRoute('/admin/payments')({
   head: () => pageHead('Payment Submissions', 'Review and reconcile seller subscription payments.', { noindex: true }),
@@ -135,12 +136,32 @@ function PaymentsPage() {
     }
   };
 
+  const { data: coinOverview } = useQuery({
+    queryKey: ['admin-coin-overview'],
+    queryFn: () => adminFetchCoinOverview(),
+  });
+  const pendingCoinProofs = (coinOverview?.review_queue_orders ?? 0) + (coinOverview?.second_review_orders ?? 0);
+
   return (
     <main>
       <AdminHeader
         title="Payment Submissions & Approvals"
         description="Review seller manual bank transfer submissions, inspect receipt screenshots, and configure server-side automatic payment approval."
       />
+
+      {pendingCoinProofs > 0 && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs">
+          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
+            <Coins className="size-4 shrink-0 text-amber-600" />
+            <span>
+              <strong>{pendingCoinProofs}</strong> Zitro Coin purchase {pendingCoinProofs === 1 ? 'order has' : 'orders have'} payment proof awaiting bank verification.
+            </span>
+          </div>
+          <Button asChild size="sm" className="h-7 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">
+            <Link to="/admin/coins" search={{ tab: 'orders' } as any}>Open Coin Review Queue →</Link>
+          </Button>
+        </div>
+      )}
 
       {/* FEATURE C: Configurable Automatic Payment Approval Panel */}
       <section aria-label="Automatic Payment Approval Configuration" className="mb-6 rounded-2xl border-2 border-primary/25 bg-card p-5 shadow-sm">

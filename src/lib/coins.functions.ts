@@ -12,14 +12,14 @@ export const getReceiptPreviewUrlFn = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ mediaId: z.string().uuid(), orderId: z.string().uuid().optional() }).parse(input))
   .handler(async ({ data, context }) => {
-    const [{ data: isSupportReader }, { supabaseAdmin }] = await Promise.all([
-      (context.supabase as any).rpc('is_support_reader'),
+    const [{ data: coinAccess }, { supabaseAdmin }] = await Promise.all([
+      (context.supabase as any).rpc('get_my_coin_admin_access'),
       import('@/integrations/supabase/client.server'),
     ]);
 
     const { data: asset, error: assetErr } = await (supabaseAdmin as any)
       .from('media_assets')
-      .select('id, owner_user_id, seller_id, provider, storage_path, public_url, cloudinary_public_id, resource_type, delivery_type')
+      .select('id, owner_user_id, seller_id, provider, storage_path, cloudinary_public_id, resource_type, delivery_type')
       .eq('id', data.mediaId)
       .maybeSingle();
 
@@ -27,7 +27,8 @@ export const getReceiptPreviewUrlFn = createServerFn({ method: 'POST' })
       throw new Error('Receipt media asset not found.');
     }
 
-    let authorized = Boolean(isSupportReader) || asset.owner_user_id === context.userId;
+    const isCoinStaff = Boolean(coinAccess?.is_owner || coinAccess?.is_payment_reviewer || coinAccess?.is_support);
+    let authorized = isCoinStaff || asset.owner_user_id === context.userId;
 
     if (!authorized && asset.seller_id) {
       const { data: seller } = await (context.supabase as any)
@@ -67,13 +68,13 @@ export const getReceiptPreviewUrlFn = createServerFn({ method: 'POST' })
       return { url };
     }
 
-    if (asset.public_url) {
-      return { url: asset.public_url as string };
-    }
-
-    const baseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
-    if (baseUrl && asset.storage_path) {
-      return { url: `${baseUrl.replace(/\/$/, '')}/storage/v1/object/public/media/${asset.storage_path}` };
+    if (asset.storage_path) {
+      const signedLegacy = await (supabaseAdmin as any).storage
+        .from('media')
+        .createSignedUrl(asset.storage_path, 300);
+      if (!signedLegacy.error && signedLegacy.data?.signedUrl) {
+        return { url: signedLegacy.data.signedUrl as string };
+      }
     }
 
     throw new Error('Receipt preview URL could not be resolved.');
