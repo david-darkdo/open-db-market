@@ -252,7 +252,7 @@ export function SellerAnalyticsDashboard({
                 </p>
               </div>
               <Button asChild variant="outline" size="sm">
-                <Link to="/subscription">Manage Subscription</Link>
+                <Link to="/wallet">Open Zitro Wallet</Link>
               </Button>
             </div>
 

@@ -242,13 +242,13 @@ function ReferralsPage() {
     {
       step: 5,
       key: 'subscription_confirmed',
-      title: 'Activate a paid subscription plan when ready',
+      title: 'Fund and manage your Zitro Coin Wallet',
       description:
-        'Unlock higher product allowances, multiple categories/subcategories, video uploads, and priority marketplace discovery.',
+        'Use Zitro Coins in your wallet to power eligible marketplace visibility and seller services.',
       completed: isSubConfirmed,
-      actionLabel: 'Explore Plans',
-      actionTo: '/subscription',
-      rewardCoins: getEnabledRewardFor('subscription_confirmed', 'referred_user'),
+      actionLabel: 'Open Zitro Wallet',
+      actionTo: '/wallet',
+      rewardCoins: 0,
     },
   ];
 
@@ -427,7 +427,7 @@ function ReferralsPage() {
             <p className="mt-2 font-display text-2xl font-black text-foreground">
               {stats.subscribed_count}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">Confirmed paid plans</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Historical plan activations</p>
           </div>
 
           <div className="rounded-xl border bg-card p-4 shadow-2xs">

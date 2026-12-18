@@ -1612,7 +1612,7 @@ export function ListingWizard({
           <p className="font-semibold">{error}</p>
           {(error.includes('upgrade') || error.includes('Plan limit') || error.includes('allows')) && (
             <Button asChild size="sm" className="mt-3">
-              <Link to="/subscription">Upgrade Showroom Plan</Link>
+              <Link to="/wallet">Open Zitro Wallet</Link>
             </Button>
           )}
         </div>

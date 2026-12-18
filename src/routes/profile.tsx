@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, Briefcase, Coins, CreditCard, Gift, HeadphonesIcon, Heart, LogOut, ShieldCheck, ShoppingCart, Store, UserRound, ChevronRight } from 'lucide-react';
+import { BadgeCheck, Briefcase, Coins, Gift, HeadphonesIcon, Heart, LogOut, ShieldCheck, ShoppingCart, Store, UserRound, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
@@ -149,14 +149,6 @@ function ProfilePage() {
           <div className="flex items-center gap-3">
             <Coins className="size-5 text-amber-500" />
             <span>Zitro Coin Wallet</span>
-          </div>
-          <ChevronRight className="size-4 text-muted-foreground" />
-        </Link>
-
-        <Link to="/subscription" className={row}>
-          <div className="flex items-center gap-3">
-            <CreditCard className="size-5 text-primary" />
-            <span>Subscriptions & Plans</span>
           </div>
           <ChevronRight className="size-4 text-muted-foreground" />
         </Link>

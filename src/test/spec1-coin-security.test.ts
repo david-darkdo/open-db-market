@@ -221,13 +221,35 @@ describe('Zitro Coin Spec 1: 1:1 Accounting, Purchases, Discrepancy, Lots & Secu
       expect(adminIndexSrc).toContain('Coin Purchase Proofs');
     });
 
-    it('removes stale copy and hardcoded Zenith fallback from frontend routes', () => {
+    it('removes stale copy and retires /subscription customer checkout in favor of /wallet', () => {
+      const m0111 = fs.readFileSync(
+        path.resolve('drizzle/migrations/0111_spec2_pkg1_retire_subscription_checkout_and_10coin_rule.sql'),
+        'utf8'
+      );
       const subSrc = fs.readFileSync(path.resolve('src/routes/subscription.tsx'), 'utf8');
+      const subFnSrc = fs.readFileSync(path.resolve('src/lib/subscription.functions.ts'), 'utf8');
+      const headerSrc = fs.readFileSync(path.resolve('src/components/SiteHeader.tsx'), 'utf8');
+      const profileSrc = fs.readFileSync(path.resolve('src/routes/profile.tsx'), 'utf8');
+      const walletSrc = fs.readFileSync(path.resolve('src/routes/wallet.tsx'), 'utf8');
+      const referralsSrc = fs.readFileSync(path.resolve('src/routes/referrals.tsx'), 'utf8');
       const authSrc = fs.readFileSync(path.resolve('src/routes/auth.tsx'), 'utf8');
       const giftSrc = fs.readFileSync(path.resolve('src/components/CoinGiftModal.tsx'), 'utf8');
 
+      expect(m0111).toContain("activity_key = 'subscription_coin_contribution'");
+      expect(m0111).toContain('SUBSCRIPTION_CHECKOUT_RETIRED');
+      expect(m0111).toContain('DROP POLICY IF EXISTS "owner creates submission" ON public.payment_submissions');
+
+      expect(subSrc).not.toContain('createPaymentSubmissionFn');
+      expect(subSrc).not.toContain('reserveCoinsForSubscription');
       expect(subSrc).not.toContain("'1012345678'");
-      expect(subSrc).not.toContain('2-minute activation');
+      expect(subSrc).toContain('/wallet');
+      expect(subFnSrc).toContain('SUBSCRIPTION_CHECKOUT_RETIRED');
+
+      expect(headerSrc).not.toContain('to="/subscription"');
+      expect(profileSrc).not.toContain('to="/subscription"');
+      expect(walletSrc).not.toContain('to="/subscription"');
+      expect(referralsSrc).not.toContain('/subscription');
+
       expect(authSrc).not.toContain('+100 bonus Zitro Coins');
       expect(giftSrc).not.toContain('50000');
       expect(giftSrc).toContain('max={500}');

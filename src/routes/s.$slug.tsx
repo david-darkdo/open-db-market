@@ -268,7 +268,7 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
           <section role="status" className="my-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
             <p className="font-semibold text-amber-600">{seller.mode === 'service' ? 'Profile inactive' : 'Showroom inactive'}</p>
             <p className="mt-1 text-sm text-muted-foreground">{seller.mode === 'service' ? 'This service provider’s subscription has expired. Services are hidden until a plan is activated.' : 'This seller’s subscription has expired. Products and services are hidden until a plan is activated.'}</p>
-            {isOwner && <Button asChild size="sm" className="mt-3"><Link to="/subscription">Reactivate subscription</Link></Button>}
+            {isOwner && <Button asChild size="sm" className="mt-3"><Link to="/wallet">Open Zitro Wallet</Link></Button>}
           </section>
         )}
 

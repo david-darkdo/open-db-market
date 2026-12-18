@@ -177,8 +177,8 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
             </Button>
           )}
           <Button asChild variant="outline">
-            <Link to="/subscription">
-              <Sparkles className="mr-1.5 size-4" /> Subscription Plans
+            <Link to="/wallet">
+              <Sparkles className="mr-1.5 size-4" /> Zitro Wallet
             </Link>
           </Button>
         </div>
@@ -218,8 +218,8 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
                       {isQuotaPaused ? 'Paused (Plan Quota)' : s.status}
                     </span>
                     {isQuotaPaused && (
-                      <Link to="/subscription" className="text-[11px] font-semibold text-primary hover:underline">
-                        Renew / upgrade to restore
+                      <Link to="/wallet" className="text-[11px] font-semibold text-primary hover:underline">
+                        Manage in Zitro Wallet
                       </Link>
                     )}
                     {refreshText && (
@@ -733,7 +733,7 @@ function ServiceWizard({
           <p className="font-semibold">{error}</p>
           {error.includes('upgrade') || error.includes('Plan limit') ? (
             <Button asChild size="sm" variant="outline" className="mt-2 text-xs">
-              <Link to="/subscription">Upgrade Subscription Plan</Link>
+              <Link to="/wallet">Open Zitro Wallet</Link>
             </Button>
           ) : null}
         </div>

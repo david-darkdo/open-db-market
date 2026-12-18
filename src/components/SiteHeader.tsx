@@ -1,6 +1,6 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Briefcase, Check, Coins, Copy, CreditCard, Gift, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
+import { Bell, Briefcase, Check, Coins, Copy, Gift, HeadphonesIcon, Heart, Home, LogOut, Menu, Plus, Search, Settings, ShieldCheck, ShoppingCart, UserRound, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useIsAdmin } from '@/lib/admin';
@@ -137,10 +137,6 @@ export function SiteHeader() {
                 {seller?.mode === 'service' ? (showroomLinkCopied ? 'Profile Link Copied' : 'Copy Profile Link') : (showroomLinkCopied ? 'Showroom Link Copied' : 'Copy Showroom Link')}
               </button>
             )}
-
-            <Link to="/subscription" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
-              <CreditCard className="size-5 text-primary" />Subscriptions
-            </Link>
 
             <Link to="/wallet" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
               <Coins className="size-5 text-amber-500" />

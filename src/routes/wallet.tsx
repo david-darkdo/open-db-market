@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Coins,
   Sparkles,
-  CreditCard,
   History,
   CheckCircle2,
   Clock,
@@ -412,11 +411,6 @@ function WalletPage() {
                 <Coins className="h-4 w-4" /> Buy Coins
               </Button>
             </a>
-            <Link to="/subscription">
-              <Button variant="outline" className="border-amber-500/30 hover:bg-amber-500/10 gap-1.5">
-                <CreditCard className="h-4 w-4" /> Subscriptions
-              </Button>
-            </Link>
             <Link to="/activity">
               <Button variant="outline" className="border-amber-500/30 hover:bg-amber-500/10 gap-1.5">
                 <Bell className="h-4 w-4" /> Activity &amp; Gifts

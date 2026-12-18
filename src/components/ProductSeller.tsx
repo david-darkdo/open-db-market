@@ -169,8 +169,8 @@ export function ProductStudio({
                       <span className="inline-flex items-center rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 border border-amber-500/20">
                         Paused (Plan Quota)
                       </span>
-                      <Link to="/subscription" className="text-[11px] font-semibold text-primary hover:underline">
-                        Renew / upgrade to restore
+                      <Link to="/wallet" className="text-[11px] font-semibold text-primary hover:underline">
+                        Manage in Zitro Wallet
                       </Link>
                     </>
                   ) : (
