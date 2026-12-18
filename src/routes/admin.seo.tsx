@@ -299,7 +299,7 @@ function AdminSearchDiscoveryPage() {
             <p className="mt-1 font-display text-2xl font-extrabold text-foreground">
               {counts.staticPages}
             </p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">/, /search, /services</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">/, /services, /support</p>
           </div>
         </div>
       </section>
