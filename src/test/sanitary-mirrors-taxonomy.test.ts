@@ -39,7 +39,9 @@ const PILOT_FAMILY_SCHEMA: CatalogueAttribute[] = [
   // Bathroom & LED Vanity Mirrors (6 specs)
   { id: 'mirror_type', category_id: CAT_SANITARY, subcategory_id: SUB_MIRRORS, family_id: FAM_MIRRORS, is_active: true, is_required: true, data_type: 'select', options: ['LED Touch Smart Mirror', 'Framed Wall Vanity Mirror'], min_value: null, max_value: null, sort_order: 1 },
   { id: 'mirror_shape', category_id: CAT_SANITARY, subcategory_id: SUB_MIRRORS, family_id: FAM_MIRRORS, is_active: true, is_required: true, data_type: 'select', options: ['Rectangular', 'Round / Circular'], min_value: null, max_value: null, sort_order: 2 },
+  { id: 'mirror_features', category_id: CAT_SANITARY, subcategory_id: SUB_MIRRORS, family_id: FAM_MIRRORS, is_active: true, is_required: false, data_type: 'multiselect', options: ['Front-Lit LED', 'Built-In Anti-Fog Defogger'], min_value: null, max_value: null, sort_order: 3 },
   { id: 'mirror_width_cm', category_id: CAT_SANITARY, subcategory_id: SUB_MIRRORS, family_id: FAM_MIRRORS, is_active: true, is_required: false, data_type: 'measurement', options: null, min_value: 20, max_value: 250, sort_order: 5 },
+  { id: 'mirror_height_cm', category_id: CAT_SANITARY, subcategory_id: SUB_MIRRORS, family_id: FAM_MIRRORS, is_active: true, is_required: false, data_type: 'measurement', options: null, min_value: 20, max_value: 250, sort_order: 6 },
 ];
 
 describe('Global Sanitary Ware & Mirrors Taxonomy + Edit Round-Trip (0109)', () => {
@@ -67,7 +69,17 @@ describe('Global Sanitary Ware & Mirrors Taxonomy + Edit Round-Trip (0109)', () 
 
     const mirrorAttrs = applicableAttributes(PILOT_FAMILY_SCHEMA, CAT_SANITARY, SUB_MIRRORS, FAM_MIRRORS);
     expect(mirrorAttrs.some(a => a.id === 'cat-flush')).toBe(false);
-    expect(mirrorAttrs.map(a => a.id)).toEqual(['mirror_type', 'mirror_shape', 'mirror_width_cm']);
+    expect(mirrorAttrs.map(a => a.id)).toEqual(['mirror_type', 'mirror_shape', 'mirror_features', 'mirror_width_cm', 'mirror_height_cm']);
+  });
+
+  it('validates decimal mirror height/width measurements within permitted bounds', () => {
+    const mirrorAttrs = applicableAttributes(PILOT_FAMILY_SCHEMA, CAT_SANITARY, SUB_MIRRORS, FAM_MIRRORS);
+    const widthAttr = mirrorAttrs.find(a => a.id === 'mirror_width_cm')!;
+    const heightAttr = mirrorAttrs.find(a => a.id === 'mirror_height_cm')!;
+    expect(attributeError(widthAttr, '60.5')).toBeNull();
+    expect(attributeError(heightAttr, '80.5')).toBeNull();
+    expect(attributeError(widthAttr, '19.5')).toBe('Value is outside the permitted range.');
+    expect(attributeValueColumns(heightAttr, '80.5')).toEqual({ value_text: null, value_number: 80.5, value_bool: null });
   });
 
   it('accepts decimal measurements, saves multiselect cleanly, and preserves required fields across edit hydration', () => {
