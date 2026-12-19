@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, Briefcase, Coins, Gift, HeadphonesIcon, Heart, LogOut, ShieldCheck, ShoppingCart, Store, UserRound, ChevronRight } from 'lucide-react';
+import { BadgeCheck, Briefcase, Calendar, Coins, Gift, HeadphonesIcon, Heart, LogOut, ShieldCheck, ShoppingCart, Store, UserRound, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
@@ -72,6 +72,7 @@ function ProfilePage() {
                 ? `Service Provider · ${seller.store?.display_name ?? 'Profile'}`
                 : 'Buyer Account'}
             </p>
+            {(seller?.store as {created_at?:string|null}|null)?.created_at && <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border bg-secondary/70 px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground"><Calendar className="size-3.5"/><span>Member since {new Date((seller!.store as any).created_at).getUTCFullYear()}</span></div>}
             {activePlan?.name && (
               <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
                 {activePlan.icon_key && <PlanIcon iconKey={activePlan.icon_key} className="size-3.5" />}

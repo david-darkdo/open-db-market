@@ -56,6 +56,22 @@ export function parseDbError(err: unknown, attrLabels: Record<string, string> = 
       return { message: "Selected city does not belong to the chosen state or region.", fields: { location: "City does not match state or region." } };
     case "CITY_COUNTRY_MISMATCH":
       return { message: "Selected city does not belong to the chosen country.", fields: { location: "City does not match country." } };
+    case "WEBSITE_URL_TOO_LONG":
+      return { message: "Website URL must be 300 characters or fewer.", fields: { websiteUrl: "Maximum 300 characters." } };
+    case "INVALID_WEBSITE_URL":
+      return { message: "Enter a valid website URL using http:// or https://.", fields: { websiteUrl: "Invalid website URL." } };
+    case "SOCIAL_URL_TOO_LONG":
+      return { message: "Social media URL must be 300 characters or fewer.", fields: { socialUrl: "Maximum 300 characters." } };
+    case "SOCIAL_PLATFORM_REQUIRED":
+      return { message: "Choose a social platform for this URL.", fields: { socialUrl: "Choose a platform." } };
+    case "INVALID_SOCIAL_PLATFORM":
+      return { message: "Choose Facebook, Instagram, TikTok, or YouTube.", fields: { socialUrl: "Unsupported platform." } };
+    case "INVALID_SOCIAL_URL":
+      return { message: "Enter a valid social media URL using http:// or https://.", fields: { socialUrl: "Invalid social URL." } };
+    case "SOCIAL_PLATFORM_DOMAIN_MISMATCH":
+      return { message: "The social URL domain does not match the selected platform.", fields: { socialUrl: "Choose a matching platform URL." } };
+    case "FORBIDDEN_EXTERNAL_LINK_UPDATE":
+      return { message: "Only the showroom owner can change website and social links.", fields: {} };
     case "LOCKED":
     case "FORBIDDEN":
     case "REJECTED":
@@ -64,3 +80,4 @@ export function parseDbError(err: unknown, attrLabels: Record<string, string> = 
       return { message: raw, fields: {} };
   }
 }
+// External profile link validation errors are mapped above for the showroom editor.

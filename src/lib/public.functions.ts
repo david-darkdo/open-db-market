@@ -780,7 +780,7 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     const sb = await db();
     const { data: store, error: storeError } = await sb
       .from("storefronts")
-      .select("display_name,slug,tagline,bio,city,state,country_code,city_id,logo_path,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path),seller_id,created_at")
+      .select("display_name,slug,tagline,bio,city,state,country_code,city_id,logo_path,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path),seller_id,created_at,website_url,social_platform,social_url")
       .eq("slug", data.slug)
       .maybeSingle();
     if (storeError) {
