@@ -2,7 +2,7 @@ import { createFileRoute, isNotFound, isRedirect, Link, notFound, redirect, useN
 import { useEffect, useState } from 'react';
 import { trackPageView, trackWhatsAppInquiry, trackTelephoneInquiry } from '@/lib/telemetry';
 import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { BadgeCheck, Calendar, MapPin, MessageCircle, Phone } from 'lucide-react';
+import { BadgeCheck, Calendar, Globe, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildShowroomJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
@@ -14,7 +14,15 @@ import { OwnerProductMenu, type OwnerProductMetrics } from '@/components/OwnerPr
 import { ShowroomVisitorsControl, useSellerAnalytics } from '@/components/ShowroomVisitorsControl';
 import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
-import { businessTenureLabel, publicMediaUrl, whatsappLink, normalizeInternationalPhone } from '@/lib/format';
+import { publicMediaUrl, whatsappLink, normalizeInternationalPhone } from '@/lib/format';
+
+function SocialPlatformIcon({platform}:{platform:'facebook'|'instagram'|'tiktok'|'youtube'}) {
+ const p={className:'size-4 shrink-0',viewBox:'0 0 24 24',xmlns:'http://www.w3.org/2000/svg','aria-hidden':true as const};
+ if(platform==='facebook') return <svg {...p} fill="#1877F2"><path d="M24 12.073C24 5.446 18.627.073 12 .073S0 5.446 0 12.073c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.469h3.047V9.429c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953h-1.513c-1.491 0-1.956.925-1.956 1.874v2.251h3.328l-.532 3.469h-2.796v8.385C19.612 23.027 24 18.062 24 12.073Z"/></svg>;
+ if(platform==='instagram') return <svg {...p} fill="none" stroke="#E4405F" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#E4405F" stroke="none"/></svg>;
+ if(platform==='tiktok') return <svg {...p}><path fill="#25F4EE" d="M15.7 2h3.1c.2 2.2 1.4 3.9 3.2 4.7v3.2a9 9 0 0 1-6.3-2.3v7.8a6.5 6.5 0 1 1-6.5-6.5c.5 0 1 .1 1.5.2v3.4a3.2 3.2 0 1 0 1.8 2.9V2h3.2Z"/></svg>;
+ return <svg {...p} fill="#FF0033"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8Z"/><path fill="#fff" d="m9.6 15.5 6.2-3.5-6.2-3.5v7Z"/></svg>;
+}
 
 function CameraPencilIcon({ className = 'size-4' }: { className?: string }) {
   return (
@@ -165,7 +173,7 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
   // Only the actual showroom owner may see or open the profile editor.
   const canEditProfile = isOwner;
   const [editing, setEditing] = useState(false);
-  const store = data.store;
+  const store = data.store as typeof data.store & { website_url?: string | null; social_platform?: string | null; social_url?: string | null };
   const seller = data.seller;
   const niche = (seller as { niche?: { name: string; slug: string } | null }).niche;
   const cover = store.cover?.storage_path;
@@ -173,7 +181,10 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
   const location = [store.city, store.state].filter(Boolean).join(', ');
   const subscriptionActive = data.subscriptionActive !== false;
 
-  const tenureLabel = businessTenureLabel((store as { created_at?: string | null }).created_at);
+  const memberSinceYear = store.created_at ? new Date(store.created_at).getUTCFullYear() : null;
+  const canTrackContact = !authLoading && !sellerLoading && !isOwner;
+  const socialPlatform = store.social_platform as 'facebook' | 'instagram' | 'tiktok' | 'youtube' | null;
+  const socialLabels = { facebook: 'Facebook', instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube' } as const;
 
   // Per-product showroom badges must use the same cumulative lifetime window as the visitor count.
   // The shared analytics query refreshes every 30 seconds so new card activity appears without a month reset.
@@ -256,10 +267,10 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
               <span>Verified Business</span>
             </span>
           )}
-          {tenureLabel && (
+          {!isOwner && memberSinceYear && (
             <span className="inline-flex items-center gap-1 rounded-full border bg-secondary/70 px-2.5 py-0.5 font-medium text-muted-foreground">
               <Calendar className="size-3" />
-              <span>{tenureLabel}</span>
+              <span>Member since {memberSinceYear}</span>
             </span>
           )}
         </div>
@@ -272,21 +283,15 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
           </section>
         )}
 
-        {/* Visitor inquiry action only (large owner buttons removed; owner uses floating edit icon on avatar) */}
-        {!isOwner && (
-          <div className="mt-4 grid max-w-md grid-cols-2 gap-2">
-            <Button asChild variant="whatsapp" className="w-full">
-              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile', destinationNumber: seller.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', (url.searchParams.get('text') ?? '') + '\nReference: ' + ref); event.currentTarget.href = url.toString(); } }}>
-                <MessageCircle className="size-4" />WhatsApp Contact
-              </a>
-            </Button>
-            <Button asChild variant="outline" className="w-full">
-              <a href={'tel:' + (normalizeInternationalPhone(seller.call_phone_e164 || seller.whatsapp_e164) ?? seller.whatsapp_e164)} onClick={() => trackTelephoneInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile_call', destinationNumber: seller.call_phone_e164 || seller.whatsapp_e164 })}>
-                <Phone className="size-4" />Call Now
-              </a>
-            </Button>
-          </div>
-        )}
+        {/* Owners see contact actions too, but owner taps are never recorded as leads/clicks. */}
+        <div className="mt-4 grid max-w-md grid-cols-2 gap-2">
+          <Button asChild variant="whatsapp" className="h-11 w-full"><a target="_blank" rel="noopener noreferrer nofollow" href={whatsappLink(seller.whatsapp_e164, store.display_name, [])} onClick={canTrackContact ? (event) => { const ref = trackWhatsAppInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile', destinationNumber: seller.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', (url.searchParams.get('text') ?? '') + '\nReference: ' + ref); event.currentTarget.href = url.toString(); } } : undefined}><MessageCircle className="size-4" />WhatsApp Contact</a></Button>
+          <Button asChild variant="outline" className="h-11 w-full"><a href={'tel:' + (normalizeInternationalPhone(seller.call_phone_e164 || seller.whatsapp_e164) ?? seller.whatsapp_e164)} onClick={canTrackContact ? () => trackTelephoneInquiry({ entityType: 'showroom', entityId: seller.id, sellerId: seller.id, sourceComponent: 'showroom_profile_call', destinationNumber: seller.call_phone_e164 || seller.whatsapp_e164 }) : undefined}><Phone className="size-4" />Call Now</a></Button>
+        </div>
+        {(store.website_url || (store.social_url && store.social_platform)) && <div className={`mt-2 grid max-w-md gap-2 ${store.website_url && store.social_url && store.social_platform ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {store.website_url && <Button asChild variant="outline" className="h-11 w-full justify-center gap-2"><a href={store.website_url} target="_blank" rel="noopener noreferrer nofollow"><Globe className="size-4"/>Website</a></Button>}
+          {store.social_url && socialPlatform && <Button asChild variant="outline" className="h-11 w-full justify-center gap-2"><a href={store.social_url} target="_blank" rel="noopener noreferrer nofollow"><SocialPlatformIcon platform={socialPlatform}/><span>{socialLabels[socialPlatform]}</span></a></Button>}
+        </div>}
 
         {slugNotice && (
           <div role="status" className="my-4 rounded-lg border border-border bg-secondary/40 px-4 py-3 text-sm text-foreground">

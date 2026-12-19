@@ -1,4 +1,8 @@
 import { useRef, useState } from 'react';
+
+type SocialPlatform = 'facebook' | 'instagram' | 'tiktok' | 'youtube';
+function normalizeExternalUrl(raw: string): string | null { const v=raw.trim(); if(!v)return null; if(v.length>300)throw new Error('URL must be 300 characters or fewer.'); const candidate=/^https?:\\/\\//i.test(v)?v:'https://'+v; let u:URL; try{u=new URL(candidate);}catch{throw new Error('Enter a valid URL.');} if(!['http:','https:'].includes(u.protocol)||!u.hostname||u.username||u.password)throw new Error('Only http:// and https:// URLs are allowed.'); const n=u.toString(); if(n.length>300)throw new Error('URL must be 300 characters or fewer.'); return n; }
+function normalizeSocialUrl(platform:SocialPlatform,raw:string):string { const n=normalizeExternalUrl(raw); if(!n)throw new Error('Enter a social profile URL.'); const h=new URL(n).hostname.toLowerCase(); const domains:Record<SocialPlatform,string[]>={facebook:['facebook.com','fb.com'],instagram:['instagram.com'],tiktok:['tiktok.com'],youtube:['youtube.com','youtu.be']}; if(!domains[platform]?.some(d=>h===d||h.endsWith('.'+d)))throw new Error('The URL domain does not match the selected social platform.'); return n; }
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,7 +52,7 @@ export function ShowroomProfileEditor({
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const { data, isLoading } = useQuery({ queryKey: ['owner-profile', sellerId], queryFn: async () => {
     const [store, seller] = await Promise.all([
-      (supabase as any).from('storefronts').select('display_name,bio,country_code,region_id,city_id,city,address_line,latitude,longitude,location_precision,city_ref:cities(region_id),avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path)').eq('seller_id', sellerId).single(),
+      (supabase as any).from('storefronts').select('display_name,bio,country_code,region_id,city_id,city,address_line,latitude,longitude,location_precision,website_url,social_platform,social_url,city_ref:cities(region_id),avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path),cover:media_assets!storefronts_cover_media_id_fkey(storage_path)').eq('seller_id', sellerId).single(),
       (supabase as any).from('sellers').select('whatsapp_e164,call_phone_e164,niche:niches(name)').eq('id', sellerId).single(),
     ]);
     if (store.error) throw store.error; if (seller.error) throw seller.error;
@@ -70,6 +74,10 @@ export function ShowroomProfileEditor({
     e.preventDefault(); const f = new FormData(e.currentTarget); const errs: Record<string, string> = {};
     const name = String(f.get('name') ?? '').trim(); if (name.length < 2) errs['name'] = 'Enter a showroom name.';
     const phone = normalizeInternationalPhone(String(f.get('phone') ?? '')); if (!phone) errs['phone'] = 'Use + and the country calling code, e.g. +234 803 000 0000.';
+    let websiteUrl: string|null=null; let socialPlatform:SocialPlatform|null=null; let socialUrl:string|null=null;
+    try { websiteUrl=normalizeExternalUrl(String(f.get('websiteUrl')??'')); } catch(x) { errs['websiteUrl']=x instanceof Error?x.message:'Invalid website URL.'; }
+    const rawPlatform=String(f.get('socialPlatform')??'').trim(), rawSocial=String(f.get('socialUrl')??'');
+    try { if(rawSocial.trim()){ if(!['facebook','instagram','tiktok','youtube'].includes(rawPlatform))throw new Error('Choose a social platform.'); socialPlatform=rawPlatform as SocialPlatform; socialUrl=normalizeSocialUrl(socialPlatform,rawSocial); } } catch(x) { errs['socialUrl']=x instanceof Error?x.message:'Invalid social URL.'; }
     const rawCallPhone = String(f.get('callPhone') ?? '').trim();
     const normalizedCallPhone = rawCallPhone ? normalizeInternationalPhone(rawCallPhone) : null;
     if (rawCallPhone && !normalizedCallPhone) errs['callPhone'] = 'Enter a valid international phone number or leave it empty to use the WhatsApp number.';
@@ -79,7 +87,7 @@ export function ShowroomProfileEditor({
     setFieldErr(errs); if (Object.keys(errs).length) return;
     setBusy(true); setError('');
     try {
-      const r = await (supabase as any).rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, p_call_phone: normalizedCallPhone, p_city: loc.city || null, p_region: loc.region || null, p_adapt_slug: true });
+      const r = await (supabase as any).rpc('update_showroom_profile', { p_seller: sellerId, p_name: name, p_bio: String(f.get('bio') ?? ''), p_whatsapp: phone!, p_country: loc.country, p_call_phone: normalizedCallPhone, p_city: loc.city || null, p_region: loc.region || null, p_adapt_slug: true, p_website_url: websiteUrl, p_social_platform: socialPlatform, p_social_url: socialUrl });
       if (r.error) throw r.error;
       const result = (r.data ?? undefined) as ShowroomProfileUpdateResult | undefined;
       const nextSlug = result?.slug || slug;
@@ -144,6 +152,8 @@ export function ShowroomProfileEditor({
     <div><Label htmlFor="profile-phone">WhatsApp number</Label><InternationalPhoneInput id="profile-phone" name="phone" value={phone ?? data.seller.whatsapp_e164 ?? ''} onChange={setPhone} countryCode={loc.country} aria-invalid={!!fieldErr['phone']} />{fieldErr['phone'] && <p className="text-sm text-destructive">{fieldErr['phone']}</p>}</div>
     <div><Label htmlFor="profile-call-phone">Call contact (optional)</Label><InternationalPhoneInput id="profile-call-phone" name="callPhone" value={callPhone ?? data.seller.call_phone_e164 ?? ""} onChange={setCallPhone} countryCode={loc.country} aria-invalid={!!fieldErr["callPhone"]} />{fieldErr["callPhone"] && <p className="text-sm text-destructive">{fieldErr["callPhone"]}</p>}<p className="mt-1 text-xs text-muted-foreground">Leave empty to use the WhatsApp number for calls.</p></div>
     <LocationSelector value={loc} onChange={setLocation} {...(fieldErr['location'] ? { error: fieldErr['location'] } : {})} />
+    <div><Label htmlFor="profile-website-url">Website URL</Label><Input id="profile-website-url" name="websiteUrl" type="text" inputMode="url" maxLength={300} placeholder="https://example.com" defaultValue={data.store.website_url ?? ''} aria-invalid={!!fieldErr['websiteUrl']}/>{fieldErr['websiteUrl']&&<p className="text-sm text-destructive">{fieldErr['websiteUrl']}</p>}</div>
+    <div className="space-y-2"><Label htmlFor="profile-social-platform">Add social media link</Label><select id="profile-social-platform" name="socialPlatform" defaultValue={data.store.social_platform ?? ''} className="h-10 w-full rounded-md border bg-card px-3 text-sm text-foreground" onChange={()=>{const input=document.getElementById('profile-social-url') as HTMLInputElement|null;if(input)input.value='';}}><option value="">Choose a platform</option><option value="facebook">Facebook</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option></select><Input id="profile-social-url" name="socialUrl" type="text" inputMode="url" maxLength={300} placeholder="Paste your profile or channel URL" defaultValue={data.store.social_url ?? ''} aria-invalid={!!fieldErr['socialUrl']}/>{fieldErr['socialUrl']&&<p className="text-sm text-destructive">{fieldErr['socialUrl']}</p>}<p className="text-xs text-muted-foreground">One social profile at a time. Changing platform replaces the previous one.</p></div>
     <div><Label htmlFor="profile-address">Address (optional)</Label><Input id="profile-address" name="address" defaultValue={data.store.address_line ?? ''} maxLength={200} /></div>
     <SellerLocationPinPicker
       countryCode={loc.country}
