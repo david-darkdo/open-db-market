@@ -42,7 +42,6 @@ export const Route = createFileRoute('/wallet')({
 
 // Reuse exact existing PlanIcon asset keys for the four configured promotion zones
 const PROMOTION_ZONE_ICON_MAP: Record<string, string> = {
-  classic_gold_boost: 'package',
   engraved_gold_priority: 'boxes',
   rose_gold_featured: 'package-check',
   imperial_gold_spotlight: 'gem',
@@ -252,7 +251,8 @@ function WalletPage() {
         });
       }
     });
-    return Array.from(seen.values());
+    // The ₦50–₦250 entry-level range intentionally has no product-card icon.
+    return Array.from(seen.values()).filter((zone) => zone.tierCode !== 'classic_gold_boost');
   }, [tunerTiers]);
 
   const categoryListings = useMemo(() => {
@@ -591,11 +591,16 @@ function WalletPage() {
             {/* Minimal circular-thumb tuner over a quiet subtle track */}
             <div className="rounded-xl border border-white/10 bg-zinc-950/90 px-4 py-4">
               <div className="relative flex h-10 items-center">
-                <div className="h-[2px] w-full rounded-full bg-white/15" aria-hidden="true" />
+                <div className="absolute inset-x-0 h-[3px] overflow-hidden rounded-full bg-white/15" aria-hidden="true">
+                  <div
+                    className="h-full rounded-full bg-orange-500 transition-[width] duration-75"
+                    style={{ width: `${tunerThumbPercent}%` }}
+                  />
+                </div>
                 <div
                   aria-hidden="true"
                   style={{ left: `calc(${tunerThumbPercent}% - 10px)` }}
-                  className="pointer-events-none absolute size-5 rounded-full bg-orange-500 ring-4 ring-orange-500/20 shadow-md transition-[left] duration-75"
+                  className="pointer-events-none absolute size-5 rounded-full border-2 border-orange-300 bg-orange-500 ring-4 ring-orange-500/20 shadow-md transition-[left] duration-75"
                 />
                 <input
                   type="range"
