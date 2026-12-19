@@ -43,8 +43,8 @@ export const Route = createFileRoute('/wallet_/purchase')({
 
 function WalletPurchasePage() {
   const [selectedCoins, setSelectedCoins] = useState<number>(150);
-  const [customInputMode, setCustomInputMode] = useState<'coins' | 'amount'>('amount');
-  const [customRawInput, setCustomRawInput] = useState<string>('7500');
+  const [customInputMode, setCustomInputMode] = useState<'coins' | 'amount'>('coins');
+  const [customRawInput, setCustomRawInput] = useState<string>('150');
   const [selectedCountryPick, setSelectedCountryPick] = useState<string>('');
   const [isConfirmingCountry, setIsConfirmingCountry] = useState(false);
 
