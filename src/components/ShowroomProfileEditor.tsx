@@ -99,6 +99,11 @@ export function ShowroomProfileEditor({
         qc.invalidateQueries({ queryKey: ['my-seller'] }),
         qc.invalidateQueries({ queryKey: ['owner-profile'] }),
       ]);
+      // Force the active storefront query to fetch the saved public profile before closing the editor.
+      await qc.refetchQueries({ queryKey: ['showroom', slug], type: 'active' });
+      if (nextSlug !== slug) {
+        await qc.refetchQueries({ queryKey: ['showroom', nextSlug], type: 'active' });
+      }
       onDone(result);
     } catch (x) { setError(parseDbError(x).message); } finally { setBusy(false); }
   }}>

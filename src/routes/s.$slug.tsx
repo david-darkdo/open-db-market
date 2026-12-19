@@ -17,13 +17,16 @@ import { useMySeller } from '@/lib/seller';
 import { publicMediaUrl, whatsappLink, normalizeInternationalPhone } from '@/lib/format';
 
 function SocialPlatformIcon({platform}:{platform:'facebook'|'instagram'|'tiktok'|'youtube'}) {
- const p={className:'size-4 shrink-0',viewBox:'0 0 24 24',xmlns:'http://www.w3.org/2000/svg','aria-hidden':true as const};
- if(platform==='facebook') return <svg {...p} fill="#1877F2"><path d="M24 12.073C24 5.446 18.627.073 12 .073S0 5.446 0 12.073c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.469h3.047V9.429c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953h-1.513c-1.491 0-1.956.925-1.956 1.874v2.251h3.328l-.532 3.469h-2.796v8.385C19.612 23.027 24 18.062 24 12.073Z"/></svg>;
- if(platform==='instagram') return <svg {...p} fill="none" stroke="#E4405F" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="#E4405F" stroke="none"/></svg>;
- if(platform==='tiktok') return <svg {...p}><path fill="#25F4EE" d="M15.7 2h3.1c.2 2.2 1.4 3.9 3.2 4.7v3.2a9 9 0 0 1-6.3-2.3v7.8a6.5 6.5 0 1 1-6.5-6.5c.5 0 1 .1 1.5.2v3.4a3.2 3.2 0 1 0 1.8 2.9V2h3.2Z"/></svg>;
- return <svg {...p} fill="#FF0033"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8Z"/><path fill="#fff" d="m9.6 15.5 6.2-3.5-6.2-3.5v7Z"/></svg>;
+ const p={className:'size-5 shrink-0',viewBox:'0 0 24 24',xmlns:'http://www.w3.org/2000/svg','aria-hidden':true as const};
+ if(platform==='facebook') return <svg {...p} viewBox="0 0 24 24" fill="currentColor"><path d="M13.35 21v-8.2h2.76l.41-3.2h-3.17V7.56c0-.93.26-1.56 1.59-1.56h1.7V3.14c-.29-.04-1.3-.14-2.48-.14-2.46 0-4.15 1.5-4.15 4.25V9.6H7.22v3.2h2.79V21h3.34Z"/></svg>;
+ if(platform==='instagram') return <svg {...p} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>;
+ if(platform==='tiktok') return <svg {...p} viewBox="0 0 24 24" fill="currentColor"><path d="M19.6 7.1a6.7 6.7 0 0 1-4.1-4.2V2h-3.7v13.2a2.8 2.8 0 1 1-2.8-2.8c.4 0 .8.1 1.1.2V8.8a6.5 6.5 0 1 0 5.4 6.4V9a10.2 10.2 0 0 0 5 1.3V6.7c-.3.1-.6.2-.9.4Z"/></svg>;
+ return <svg {...p} viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8Z"/><path fill="#FF0033" d="m9.6 15.5 6.2-3.5-6.2-3.5v7Z"/></svg>;
 }
-
+function socialButtonClass(platform:'facebook'|'instagram'|'tiktok'|'youtube') {
+ const classes={facebook:'border-transparent bg-[#1877F2] text-white hover:bg-[#166FE5]',instagram:'border-transparent bg-gradient-to-tr from-[#FEDA75] via-[#D62976] to-[#4F5BD5] text-white hover:brightness-95',tiktok:'border-transparent bg-[#010101] text-white hover:bg-[#171717]',youtube:'border-transparent bg-[#FF0033] text-white hover:bg-[#E6002E]'};
+ return classes[platform];
+}
 function CameraPencilIcon({ className = 'size-4' }: { className?: string }) {
   return (
     <svg
@@ -290,7 +293,7 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
         </div>
         {(store.website_url || (store.social_url && store.social_platform)) && <div className={`mt-2 grid max-w-md gap-2 ${store.website_url && store.social_url && store.social_platform ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {store.website_url && <Button asChild variant="outline" className="h-11 w-full justify-center gap-2"><a href={store.website_url} target="_blank" rel="noopener noreferrer nofollow"><Globe className="size-4"/>Website</a></Button>}
-          {store.social_url && socialPlatform && <Button asChild variant="outline" className="h-11 w-full justify-center gap-2"><a href={store.social_url} target="_blank" rel="noopener noreferrer nofollow"><SocialPlatformIcon platform={socialPlatform}/><span>{socialLabels[socialPlatform]}</span></a></Button>}
+          {store.social_url && socialPlatform && <Button asChild className={`h-11 w-full justify-center gap-2 font-semibold shadow-sm ${socialButtonClass(socialPlatform)}`}><a href={store.social_url} target="_blank" rel="noopener noreferrer nofollow"><SocialPlatformIcon platform={socialPlatform}/><span>{socialLabels[socialPlatform]}</span></a></Button>}
         </div>}
 
         {slugNotice && (
