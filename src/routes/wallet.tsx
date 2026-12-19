@@ -45,6 +45,7 @@ const PROMOTION_ZONE_ICON_MAP: Record<string, string> = {
   engraved_gold_priority: 'boxes',
   rose_gold_featured: 'package-check',
   imperial_gold_spotlight: 'gem',
+  imperial_crown_sovereign: 'crown',
 };
 
 function resolveZoneIconKey(tierCode: string): string {
