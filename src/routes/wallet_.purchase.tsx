@@ -567,31 +567,34 @@ function WalletPurchasePage() {
 
             {/* Draggable / Scrollable Range Selector */}
             <div className="space-y-2.5 pt-1">
-              <input
-                type="range"
-                aria-label="Select coin quantity"
-                min={minCoins}
-                max={maxCoins}
-                step={1}
-                value={selectedCoins}
-                onChange={(e) => applyCoinQuantity(Number(e.target.value))}
-                style={{
-                  background: `linear-gradient(to right, rgb(249 115 22) 0%, rgb(245 158 11) ${sliderPercent}%, hsl(var(--muted)) ${sliderPercent}%, hsl(var(--muted)) 100%)`,
-                }}
-                className="h-3 w-full cursor-pointer appearance-none rounded-full outline-none accent-orange-500"
-              />
+              <div className="relative flex h-10 items-center">
+                <div className="absolute inset-x-0 h-[3px] overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                  <div
+                    className="h-full rounded-full bg-orange-500 transition-[width] duration-75"
+                    style={{ width: `${sliderPercent}%` }}
+                  />
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute size-5 rounded-full border-2 border-orange-300 bg-orange-500 ring-4 ring-orange-500/20 shadow-md transition-[left] duration-75"
+                  style={{ left: `calc(${sliderPercent}% - 10px)` }}
+                />
+                <input
+                  type="range"
+                  aria-label="Select coin quantity"
+                  min={minCoins}
+                  max={maxCoins}
+                  step={1}
+                  value={selectedCoins}
+                  onChange={(e) => applyCoinQuantity(Number(e.target.value))}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                />
+              </div>
               <div className="flex items-center justify-between text-xs font-semibold tabular-nums text-muted-foreground">
                 <span>Min: {formatMoney(minAmount, currencyCode)}</span>
                 <span>Max: {formatMoney(maxAmount, currencyCode)}</span>
               </div>
             </div>
-
-            {currentCalculation.valid && currentCalculation.amount >= 100000 && (
-              <div className="flex items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/5 px-3 py-2 text-[11px] text-purple-300">
-                <Info className="size-3.5 shrink-0" />
-                <span>Orders of {formatMoney(100000, currencyCode)} or more require independent dual verification before coins are credited.</span>
-              </div>
-            )}
 
             <div className="pt-1">
               <Button
