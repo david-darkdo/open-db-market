@@ -1,8 +1,5 @@
 import { useRef, useState } from 'react';
 
-type SocialPlatform = 'facebook' | 'instagram' | 'tiktok' | 'youtube';
-function normalizeExternalUrl(raw: string): string | null { const v=raw.trim(); if(!v)return null; if(v.length>300)throw new Error('URL must be 300 characters or fewer.'); const candidate=/^https?:\\/\\//i.test(v)?v:'https://'+v; let u:URL; try{u=new URL(candidate);}catch{throw new Error('Enter a valid URL.');} if(!['http:','https:'].includes(u.protocol)||!u.hostname||u.username||u.password)throw new Error('Only http:// and https:// URLs are allowed.'); const n=u.toString(); if(n.length>300)throw new Error('URL must be 300 characters or fewer.'); return n; }
-function normalizeSocialUrl(platform:SocialPlatform,raw:string):string { const n=normalizeExternalUrl(raw); if(!n)throw new Error('Enter a social profile URL.'); const h=new URL(n).hostname.toLowerCase(); const domains:Record<SocialPlatform,string[]>={facebook:['facebook.com','fb.com'],instagram:['instagram.com'],tiktok:['tiktok.com'],youtube:['youtube.com','youtu.be']}; if(!domains[platform]?.some(d=>h===d||h.endsWith('.'+d)))throw new Error('The URL domain does not match the selected social platform.'); return n; }
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,6 +13,10 @@ import { uploadMedia, validateImage, IMAGE_ACCEPT, MAX_IMAGE_BYTES } from '@/lib
 import { parseDbError } from '@/lib/db-errors';
 import { FileDropzone } from '@/components/FileDropzone';
 import { SellerLocationPinPicker } from '@/components/map/SellerLocationPinPicker';
+
+type SocialPlatform = 'facebook' | 'instagram' | 'tiktok' | 'youtube';
+function normalizeExternalUrl(raw: string): string | null { const v=raw.trim(); if(!v)return null; if(v.length>300)throw new Error('URL must be 300 characters or fewer.'); const candidate=/^https?:\\/\\//i.test(v)?v:'https://'+v; let u:URL; try{u=new URL(candidate);}catch{throw new Error('Enter a valid URL.');} if(!['http:','https:'].includes(u.protocol)||!u.hostname||u.username||u.password)throw new Error('Only http:// and https:// URLs are allowed.'); const n=u.toString(); if(n.length>300)throw new Error('URL must be 300 characters or fewer.'); return n; }
+function normalizeSocialUrl(platform:SocialPlatform,raw:string):string { const n=normalizeExternalUrl(raw); if(!n)throw new Error('Enter a social profile URL.'); const h=new URL(n).hostname.toLowerCase(); const domains:Record<SocialPlatform,string[]>={facebook:['facebook.com','fb.com'],instagram:['instagram.com'],tiktok:['tiktok.com'],youtube:['youtube.com','youtu.be']}; if(!domains[platform]?.some(d=>h===d||h.endsWith('.'+d)))throw new Error('The URL domain does not match the selected social platform.'); return n; }
 
 const SPECS = {
   avatar: { label: 'Profile photo', aspect: 1, round: true, out: 800 },
