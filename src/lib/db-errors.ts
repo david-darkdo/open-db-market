@@ -80,3 +80,4 @@ export function parseDbError(err: unknown, attrLabels: Record<string, string> = 
       return { message: raw, fields: {} };
   }
 }
+// External profile link validation errors are mapped above for the showroom editor.
