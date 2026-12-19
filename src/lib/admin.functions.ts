@@ -53,6 +53,15 @@ export interface AdminAccountDetailDossier {
     niche_name: string | null;
     niche_slug: string | null;
     whatsapp_e164: string | null;
+    plan_id?: string | null;
+    keep_showroom_active?: boolean;
+    keep_showroom_active_until?: string | null;
+    keep_showroom_active_plan_id?: string | null;
+    keep_showroom_active_plan_name?: string | null;
+    keep_showroom_active_standard_price?: number | null;
+    keep_showroom_active_standard_duration_days?: number | null;
+    keep_showroom_active_reason?: string | null;
+    keep_showroom_active_updated_at?: string | null;
   } | null;
   storefront: {
     id: string;
@@ -402,4 +411,37 @@ export const adminGetDiscoveryOversightFn = createServerFn({ method: "GET" })
     }
 
     return oversight as AdminDiscoveryOversightData;
+  });
+
+export const adminSetKeepShowroomActiveFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (i: {
+      sellerId: string;
+      enabled: boolean;
+      planId?: string | null;
+      until?: string | null;
+      standardPrice?: number | null;
+      standardDurationDays?: number | null;
+      reason: string;
+    }) => i
+  )
+  .handler(async ({ context, data }) => {
+    const sb = context.supabase;
+    const { data: res, error } = await (sb as any).rpc("admin_set_keep_showroom_active", {
+      p_seller_id: data.sellerId,
+      p_enabled: data.enabled,
+      p_plan_id: data.planId ?? null,
+      p_until: data.until ?? null,
+      p_standard_price: data.standardPrice ?? null,
+      p_standard_duration_days: data.standardDurationDays ?? null,
+      p_reason: data.reason,
+    });
+
+    if (error) {
+      console.error("admin_set_keep_showroom_active error:", error);
+      throw new Error(error.message);
+    }
+
+    return res;
   });

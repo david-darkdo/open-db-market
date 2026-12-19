@@ -59,6 +59,7 @@ import { Route as SSlugRouteImport } from './routes/s.$slug'
 import { Route as ServiceSlugRouteImport } from './routes/service.$slug'
 import { Route as SitemapsNameRouteImport } from './routes/sitemaps.$name'
 import { Route as SupportChatRouteImport } from './routes/support_.chat'
+import { Route as WalletPurchaseRouteImport } from './routes/wallet_.purchase'
 import { Route as AuthenticatedSellIndexRouteImport } from './routes/_authenticated/sell.index'
 import { Route as ApiCronPushDispatchRouteImport } from './routes/api.cron.push-dispatch'
 import { Route as ApiCronSeoDispatchRouteImport } from './routes/api.cron.seo-dispatch'
@@ -321,6 +322,11 @@ const SupportChatRoute = SupportChatRouteImport.update({
   path: '/support/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WalletPurchaseRoute = WalletPurchaseRouteImport.update({
+  id: '/wallet_/purchase',
+  path: '/wallet/purchase',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedSellIndexRoute = AuthenticatedSellIndexRouteImport.update({
   id: '/sell/',
   path: '/sell/',
@@ -419,6 +425,7 @@ export interface FileRoutesByFullPath {
   '/service/$slug': typeof ServiceSlugRoute
   '/sitemaps/$name': typeof SitemapsNameRoute
   '/support/chat': typeof SupportChatRoute
+  '/wallet/purchase': typeof WalletPurchaseRoute
   '/admin/': typeof AdminIndexRoute
   '/api/cron/push-dispatch': typeof ApiCronPushDispatchRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
@@ -478,6 +485,7 @@ export interface FileRoutesByTo {
   '/service/$slug': typeof ServiceSlugRoute
   '/sitemaps/$name': typeof SitemapsNameRoute
   '/support/chat': typeof SupportChatRoute
+  '/wallet/purchase': typeof WalletPurchaseRoute
   '/admin': typeof AdminIndexRoute
   '/api/cron/push-dispatch': typeof ApiCronPushDispatchRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
@@ -540,6 +548,7 @@ export interface FileRoutesById {
   '/service/$slug': typeof ServiceSlugRoute
   '/sitemaps/$name': typeof SitemapsNameRoute
   '/support_/chat': typeof SupportChatRoute
+  '/wallet_/purchase': typeof WalletPurchaseRoute
   '/admin/': typeof AdminIndexRoute
   '/api/cron/push-dispatch': typeof ApiCronPushDispatchRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
@@ -602,6 +611,7 @@ export interface FileRouteTypes {
     | '/service/$slug'
     | '/sitemaps/$name'
     | '/support/chat'
+    | '/wallet/purchase'
     | '/admin/'
     | '/api/cron/push-dispatch'
     | '/api/cron/seo-dispatch'
@@ -661,6 +671,7 @@ export interface FileRouteTypes {
     | '/service/$slug'
     | '/sitemaps/$name'
     | '/support/chat'
+    | '/wallet/purchase'
     | '/admin'
     | '/api/cron/push-dispatch'
     | '/api/cron/seo-dispatch'
@@ -722,6 +733,7 @@ export interface FileRouteTypes {
     | '/service/$slug'
     | '/sitemaps/$name'
     | '/support_/chat'
+    | '/wallet_/purchase'
     | '/admin/'
     | '/api/cron/push-dispatch'
     | '/api/cron/seo-dispatch'
@@ -762,6 +774,7 @@ export interface RootRouteChildren {
   ServiceSlugRoute: typeof ServiceSlugRoute
   SitemapsNameRoute: typeof SitemapsNameRoute
   SupportChatRoute: typeof SupportChatRoute
+  WalletPurchaseRoute: typeof WalletPurchaseRoute
   ApiCronPushDispatchRoute: typeof ApiCronPushDispatchRoute
   ApiCronSeoDispatchRoute: typeof ApiCronSeoDispatchRoute
   CCategorySubRoute: typeof CCategorySubRoute
@@ -1124,6 +1137,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SupportChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/wallet_/purchase': {
+      id: '/wallet_/purchase'
+      path: '/wallet/purchase'
+      fullPath: '/wallet/purchase'
+      preLoaderRoute: typeof WalletPurchaseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/sell/': {
       id: '/_authenticated/sell/'
       path: '/sell'
@@ -1291,6 +1311,7 @@ const rootRouteChildren: RootRouteChildren = {
   ServiceSlugRoute: ServiceSlugRoute,
   SitemapsNameRoute: SitemapsNameRoute,
   SupportChatRoute: SupportChatRoute,
+  WalletPurchaseRoute: WalletPurchaseRoute,
   ApiCronPushDispatchRoute: ApiCronPushDispatchRoute,
   ApiCronSeoDispatchRoute: ApiCronSeoDispatchRoute,
   CCategorySubRoute: CCategorySubRoute,

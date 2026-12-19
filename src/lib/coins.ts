@@ -6,6 +6,7 @@ export interface WalletSummary {
   wallet_type: 'personal' | 'business';
   seller_id?: string | null;
   billing_country_code?: string | null;
+  billing_country_confirmed_at?: string | null;
   purchase_hold?: boolean;
   purchase_hold_reason?: string | null;
   balance: number;
@@ -66,13 +67,99 @@ export interface CoinPackage {
 export interface CoinCurrencyRate {
   id: string;
   country_code: string;
+  country_name?: string;
   currency_code: string;
   currency_symbol: string;
   price_per_coin: number;
   min_coins_purchase: number;
   max_coins_purchase: number | null;
   is_active: boolean;
+  purchases_enabled?: boolean;
+  promotions_enabled?: boolean;
   effective_from: string;
+  effective_to?: string | null;
+}
+
+export interface CoinEligibilityState {
+  wallet_type: 'personal' | 'business';
+  billing_country_code: string | null;
+  billing_country_confirmed: boolean;
+  billing_country_confirmed_at?: string | null;
+  requires_country_confirmation: boolean;
+  active_rate: CoinCurrencyRate | null;
+  purchases_enabled: boolean;
+  promotions_enabled: boolean;
+  eligible_countries: CoinCurrencyRate[];
+}
+
+export type CoinClickActionKey = 'whatsapp_contact' | 'website' | 'social';
+
+export interface CoinClickPricingRule {
+  id: string;
+  country_code: string;
+  action_key: CoinClickActionKey;
+  display_name: string;
+  description?: string | null;
+  coin_cost: number | null;
+  is_active: boolean;
+  effective_from: string;
+  effective_to?: string | null;
+}
+
+export interface CoinPromotionTier {
+  id: string;
+  country_code: string;
+  tuner_step_order: number;
+  click_price_fiat: number;
+  click_coin_cost: number | null;
+  refresh_interval_hours: number | null;
+  tier_code: string;
+  tier_label: string;
+  ring_key: string;
+  banner_label: string;
+  is_active: boolean;
+  effective_from?: string;
+  effective_to?: string | null;
+}
+
+export interface CoinPromotionTunerConfig {
+  country_code: string | null;
+  currency_code?: string | null;
+  currency_symbol?: string | null;
+  price_per_coin?: number | null;
+  promotions_enabled: boolean;
+  requires_country_confirmation: boolean;
+  configured_active_count: number;
+  tiers: CoinPromotionTier[];
+}
+
+export type CampaignObjective = 'showroom_promotion' | 'product_card_promotion';
+export type CampaignGeoScopeLevel = 'locality' | 'city' | 'region' | 'country';
+
+export interface CoinCampaignRule {
+  id: string;
+  country_code: string;
+  objective: CampaignObjective;
+  geo_scope_level: CampaignGeoScopeLevel;
+  min_starting_coins_base: number | null;
+  per_product_coins_increment: number;
+  max_products_allowed: number;
+  click_coin_cost: number | null;
+  quote_ttl_minutes: number;
+  is_active: boolean;
+  effective_from: string;
+  effective_to?: string | null;
+}
+
+export interface CoinCampaignQuoteResult {
+  quote_id: string;
+  required_starting_coins: number;
+  estimated_click_coin_cost: number;
+  geo_scope_level: CampaignGeoScopeLevel;
+  expires_at: string;
+  pricing_snapshot: Record<string, any>;
+  spendable_balance: number;
+  has_sufficient_coins: boolean;
 }
 
 export interface CoinActivityRule {
@@ -248,9 +335,10 @@ export function calculateCustomCoinPurchase(params: {
   inputValue: number;
   pricePerCoin: number;
   minCoins: number;
+  maxCoins?: number | null;
   currencySymbol?: string;
 }): CustomPurchaseCalculation {
-  const { mode, inputValue, pricePerCoin, minCoins, currencySymbol = '₦' } = params;
+  const { mode, inputValue, pricePerCoin, minCoins, maxCoins = null, currencySymbol = '₦' } = params;
   if (!Number.isFinite(pricePerCoin) || pricePerCoin <= 0) {
     return { valid: false, coins: 0, amount: 0, error: 'Active currency rate is unavailable.' };
   }
@@ -269,6 +357,14 @@ export function calculateCustomCoinPurchase(params: {
         coins: inputValue,
         amount: Number(((inputValue * rateMinor) / 100).toFixed(2)),
         error: `Minimum purchase is ${minCoins.toLocaleString()} coins (${currencySymbol}${((minCoins * rateMinor) / 100).toLocaleString()}).`,
+      };
+    }
+    if (maxCoins != null && inputValue > maxCoins) {
+      return {
+        valid: false,
+        coins: inputValue,
+        amount: Number(((inputValue * rateMinor) / 100).toFixed(2)),
+        error: `Maximum purchase is ${maxCoins.toLocaleString()} coins (${currencySymbol}${((maxCoins * rateMinor) / 100).toLocaleString()}).`,
       };
     }
     return {
@@ -302,6 +398,14 @@ export function calculateCustomCoinPurchase(params: {
       coins,
       amount: inputValue,
       error: `Minimum purchase is ${minCoins.toLocaleString()} coins (${currencySymbol}${((minCoins * rateMinor) / 100).toLocaleString()}).`,
+    };
+  }
+  if (maxCoins != null && coins > maxCoins) {
+    return {
+      valid: false,
+      coins,
+      amount: inputValue,
+      error: `Maximum purchase is ${maxCoins.toLocaleString()} coins (${currencySymbol}${((maxCoins * rateMinor) / 100).toLocaleString()}).`,
     };
   }
   return { valid: true, coins, amount: Number((amountMinor / 100).toFixed(2)) };
@@ -405,32 +509,142 @@ export async function fetchActiveCoinPackages(): Promise<CoinPackage[]> {
   return (data || []) as unknown as CoinPackage[];
 }
 
+export function isEffectiveActiveRow(
+  row: { is_active?: boolean; effective_from?: string | null; effective_to?: string | null },
+  nowMs: number = Date.now()
+): boolean {
+  if (!row.is_active) return false;
+  if (row.effective_from && new Date(row.effective_from).getTime() > nowMs) return false;
+  if (row.effective_to && new Date(row.effective_to).getTime() <= nowMs) return false;
+  return true;
+}
+
 export async function fetchActiveCurrencyRates(): Promise<CoinCurrencyRate[]> {
   const { data, error } = await supabase
     .from('coin_currency_rates' as any)
     .select('*')
     .eq('is_active', true)
+    .is('effective_to', null)
     .order('country_code', { ascending: true });
 
   if (error) {
     console.error('Failed to fetch currency rates:', error);
     return [];
   }
-  return (data || []) as unknown as CoinCurrencyRate[];
+  const nowMs = Date.now();
+  return ((data || []) as unknown as CoinCurrencyRate[]).filter((r) => isEffectiveActiveRow(r, nowMs));
 }
 
 export async function fetchConfiguredCurrencyRates(): Promise<CoinCurrencyRate[]> {
+  return fetchActiveCurrencyRates();
+}
+
+export async function adminFetchAllCurrencyRates(): Promise<CoinCurrencyRate[]> {
   const { data, error } = await supabase
     .from('coin_currency_rates' as any)
     .select('*')
     .order('is_active', { ascending: false })
+    .order('effective_from', { ascending: false })
     .order('country_code', { ascending: true });
 
   if (error) {
-    console.error('Failed to fetch configured currency rates:', error);
+    console.error('Failed to fetch all currency rates:', error);
     return [];
   }
   return (data || []) as unknown as CoinCurrencyRate[];
+}
+
+export async function fetchMyCoinEligibility(): Promise<CoinEligibilityState> {
+  const { data, error } = await supabase.rpc('get_my_coin_eligibility' as any);
+  if (error) throw error;
+  return data as CoinEligibilityState;
+}
+
+export async function confirmWalletBillingCountry(countryCode: string): Promise<WalletSummary> {
+  const { data, error } = await supabase.rpc('confirm_wallet_billing_country' as any, {
+    p_country_code: countryCode.trim().toUpperCase(),
+  });
+  if (error) throw error;
+  return data as WalletSummary;
+}
+
+export async function fetchPromotionTunerConfig(countryCode?: string | null): Promise<CoinPromotionTunerConfig> {
+  const { data, error } = await supabase.rpc('get_promotion_tuner_config' as any, {
+    p_country_code: countryCode ? countryCode.trim().toUpperCase() : null,
+  });
+  if (error) throw error;
+  return data as CoinPromotionTunerConfig;
+}
+
+export async function fetchActiveClickPricing(countryCode: string = 'NG'): Promise<CoinClickPricingRule[]> {
+  const { data, error } = await supabase
+    .from('coin_click_pricing' as any)
+    .select('*')
+    .eq('country_code', countryCode.trim().toUpperCase())
+    .eq('is_active', true)
+    .is('effective_to', null)
+    .order('action_key', { ascending: true });
+
+  if (error) {
+    console.error('Failed to fetch active click pricing:', error);
+    return [];
+  }
+  const nowMs = Date.now();
+  return ((data || []) as unknown as CoinClickPricingRule[]).filter((r) => isEffectiveActiveRow(r, nowMs));
+}
+
+export async function fetchActiveCampaignRules(countryCode: string = 'NG'): Promise<CoinCampaignRule[]> {
+  const { data, error } = await supabase
+    .from('coin_campaign_rules' as any)
+    .select('*')
+    .eq('country_code', countryCode.trim().toUpperCase())
+    .eq('is_active', true)
+    .is('effective_to', null);
+
+  if (error) {
+    console.error('Failed to fetch active campaign rules:', error);
+    return [];
+  }
+  const nowMs = Date.now();
+  return ((data || []) as unknown as CoinCampaignRule[]).filter((r) => isEffectiveActiveRow(r, nowMs));
+}
+
+export async function createCampaignQuote(params: {
+  objective: CampaignObjective;
+  targetCountryCode: string;
+  targetRegionId?: string | null;
+  targetCityId?: string | null;
+  targetLocalityId?: string | null;
+  targetCategoryId: string;
+  productQuantity: number;
+  selectedListingIds: string[];
+}): Promise<CoinCampaignQuoteResult> {
+  const { data, error } = await supabase.rpc('create_campaign_quote' as any, {
+    p_objective: params.objective,
+    p_target_country_code: params.targetCountryCode,
+    p_target_region_id: params.targetRegionId || null,
+    p_target_city_id: params.targetCityId || null,
+    p_target_locality_id: params.targetLocalityId || null,
+    p_target_category_id: params.targetCategoryId,
+    p_product_quantity: params.productQuantity,
+    p_selected_listing_ids: params.selectedListingIds,
+  });
+  if (error) throw error;
+  return data as CoinCampaignQuoteResult;
+}
+
+export async function launchCoinCampaign(params: {
+  quoteId: string;
+  budgetCoins: number;
+  title?: string;
+}): Promise<any> {
+  const { data, error } = await supabase.rpc('launch_coin_campaign' as any, {
+    p_quote_id: params.quoteId,
+    p_budget_coins: params.budgetCoins,
+    p_title: params.title?.trim() || null,
+  });
+  if (error) throw error;
+  return data;
 }
 
 export async function fetchActiveActivityRules(): Promise<CoinActivityRule[]> {
@@ -804,7 +1018,10 @@ export async function adminUpsertCoinRate(params: {
   currencySymbol: string;
   pricePerCoin: number;
   minCoinsPurchase: number;
+  maxCoinsPurchase?: number | null;
   isActive: boolean;
+  purchasesEnabled?: boolean;
+  promotionsEnabled?: boolean;
   reason: string;
 }): Promise<any> {
   const { data, error } = await supabase.rpc('admin_upsert_coin_rate' as any, {
@@ -815,9 +1032,124 @@ export async function adminUpsertCoinRate(params: {
     p_min_coins_purchase: params.minCoinsPurchase,
     p_is_active: params.isActive,
     p_reason: params.reason,
+    p_max_coins_purchase: params.maxCoinsPurchase ?? null,
+    p_purchases_enabled: params.purchasesEnabled ?? params.isActive,
+    p_promotions_enabled: params.promotionsEnabled ?? params.isActive,
   });
   if (error) throw error;
   return data;
+}
+
+export async function adminFetchClickPricing(): Promise<CoinClickPricingRule[]> {
+  const { data, error } = await supabase
+    .from('coin_click_pricing' as any)
+    .select('*')
+    .is('effective_to', null)
+    .order('country_code', { ascending: true })
+    .order('action_key', { ascending: true });
+  if (error) throw error;
+  return (data || []) as unknown as CoinClickPricingRule[];
+}
+
+export async function adminUpsertCoinClickPricing(params: {
+  countryCode: string;
+  actionKey: CoinClickActionKey;
+  coinCost: number | null;
+  isActive: boolean;
+  reason: string;
+  displayName?: string;
+  description?: string;
+}): Promise<CoinClickPricingRule> {
+  const { data, error } = await supabase.rpc('admin_upsert_coin_click_pricing' as any, {
+    p_country_code: params.countryCode,
+    p_action_key: params.actionKey,
+    p_coin_cost: params.coinCost,
+    p_is_active: params.isActive,
+    p_reason: params.reason,
+    p_display_name: params.displayName || null,
+    p_description: params.description || null,
+  });
+  if (error) throw error;
+  return data as CoinClickPricingRule;
+}
+
+export async function adminFetchPromotionTiers(countryCode: string = 'NG'): Promise<CoinPromotionTier[]> {
+  const { data, error } = await supabase
+    .from('coin_promotion_tiers' as any)
+    .select('*')
+    .eq('country_code', countryCode.trim().toUpperCase())
+    .is('effective_to', null)
+    .order('tuner_step_order', { ascending: true });
+  if (error) throw error;
+  return (data || []) as unknown as CoinPromotionTier[];
+}
+
+export async function adminUpsertCoinPromotionTier(params: {
+  countryCode: string;
+  clickPriceFiat: number;
+  tunerStepOrder: number;
+  clickCoinCost: number | null;
+  refreshIntervalHours: number | null;
+  tierCode: string;
+  tierLabel: string;
+  ringKey: string;
+  bannerLabel: string;
+  isActive: boolean;
+  reason: string;
+}): Promise<CoinPromotionTier> {
+  const { data, error } = await supabase.rpc('admin_upsert_coin_promotion_tier' as any, {
+    p_country_code: params.countryCode,
+    p_click_price_fiat: params.clickPriceFiat,
+    p_tuner_step_order: params.tunerStepOrder,
+    p_click_coin_cost: params.clickCoinCost,
+    p_refresh_interval_hours: params.refreshIntervalHours,
+    p_tier_code: params.tierCode,
+    p_tier_label: params.tierLabel,
+    p_ring_key: params.ringKey,
+    p_banner_label: params.bannerLabel,
+    p_is_active: params.isActive,
+    p_reason: params.reason,
+  });
+  if (error) throw error;
+  return data as CoinPromotionTier;
+}
+
+export async function adminFetchCampaignRules(): Promise<CoinCampaignRule[]> {
+  const { data, error } = await supabase
+    .from('coin_campaign_rules' as any)
+    .select('*')
+    .is('effective_to', null)
+    .order('country_code', { ascending: true })
+    .order('objective', { ascending: true })
+    .order('geo_scope_level', { ascending: true });
+  if (error) throw error;
+  return (data || []) as unknown as CoinCampaignRule[];
+}
+
+export async function adminUpsertCoinCampaignRule(params: {
+  countryCode: string;
+  objective: CampaignObjective;
+  geoScopeLevel: CampaignGeoScopeLevel;
+  minStartingCoinsBase: number | null;
+  perProductCoinsIncrement: number;
+  maxProductsAllowed: number;
+  clickCoinCost: number | null;
+  isActive: boolean;
+  reason: string;
+}): Promise<CoinCampaignRule> {
+  const { data, error } = await supabase.rpc('admin_upsert_coin_campaign_rule' as any, {
+    p_country_code: params.countryCode,
+    p_objective: params.objective,
+    p_geo_scope_level: params.geoScopeLevel,
+    p_min_starting_coins_base: params.minStartingCoinsBase,
+    p_per_product_coins_increment: params.perProductCoinsIncrement,
+    p_max_products_allowed: params.maxProductsAllowed,
+    p_click_coin_cost: params.clickCoinCost,
+    p_is_active: params.isActive,
+    p_reason: params.reason,
+  });
+  if (error) throw error;
+  return data as CoinCampaignRule;
 }
 
 export async function adminUpdateCoinPackage(params: {
@@ -1003,4 +1335,73 @@ export function describeCoinTransaction(
   const detail = parts.length > 0 ? parts.join(' • ') : '—';
 
   return { label, isCredit, detail };
+}
+
+export type CoinActivityGroup = 'purchases' | 'rewards' | 'gifts' | 'spent' | 'other';
+
+export function getTransactionActivityGroup(tx: Pick<CoinTransaction, 'transaction_type' | 'metadata'>): CoinActivityGroup {
+  const t = tx.transaction_type;
+  if (t === 'purchase' || t === 'coin_purchase') return 'purchases';
+  if (t === 'reward' || t === 'onboarding_reward' || t === 'referral_reward' || t === 'subscription_reward') {
+    return 'rewards';
+  }
+  if (t === 'gift_received' || t === 'gift_sent') return 'gifts';
+  if (t === 'spend' || t === 'activity_spend' || t === 'promotion_spend' || t === 'listing_promotion' || t === 'subscription_payment' || t === 'subscription_partial_payment') {
+    return 'spent';
+  }
+  return 'other';
+}
+
+export function getPurchaseOrderCustomerStatusMeta(ord: Pick<CoinPurchaseOrder, 'status' | 'discrepancy_review_required' | 'rejection_reason'>): {
+  label: string;
+  hint: string;
+  tone: 'emerald' | 'amber' | 'purple' | 'destructive' | 'slate';
+} {
+  switch (ord.status) {
+    case 'pending':
+      return {
+        label: 'Awaiting Payment',
+        hint: 'Transfer the exact order amount and upload your receipt to submit for verification.',
+        tone: 'slate',
+      };
+    case 'proof_submitted':
+      return {
+        label: 'Receipt Submitted',
+        hint: 'Your payment receipt has been received and is queued for bank settlement verification.',
+        tone: 'amber',
+      };
+    case 'under_review':
+    case 'processing':
+      return {
+        label: 'Under Review',
+        hint: 'An authorized payment reviewer is confirming receipt in the bank settlement account.',
+        tone: 'amber',
+      };
+    case 'awaiting_second_review':
+      return {
+        label: 'Verification in Progress',
+        hint: 'This order requires final dual confirmation before coins are credited.',
+        tone: 'purple',
+      };
+    case 'completed':
+      return {
+        label: 'Credited',
+        hint: ord.discrepancy_review_required
+          ? 'Verified against settled bank amount and credited to your wallet.'
+          : 'Verified and credited directly to your wallet.',
+        tone: 'emerald',
+      };
+    case 'rejected':
+      return {
+        label: 'Rejected',
+        hint: ord.rejection_reason || 'Bank deposit could not be verified. Contact support or place a new order.',
+        tone: 'destructive',
+      };
+    case 'cancelled':
+      return { label: 'Cancelled', hint: 'Order was cancelled before completion.', tone: 'slate' };
+    case 'expired':
+      return { label: 'Expired', hint: 'Payment window expired before proof submission.', tone: 'slate' };
+    default:
+      return { label: String(ord.status), hint: '', tone: 'slate' };
+  }
 }

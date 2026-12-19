@@ -81,6 +81,14 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
   const [policyReason, setPolicyReason] = useState('');
   const [statusReason, setStatusReason] = useState('Admin account governance');
 
+  // Form states for Existing Customer Protection (Keep Showroom Active)
+  const [protectionEnabled, setProtectionEnabled] = useState(false);
+  const [protectionPlanId, setProtectionPlanId] = useState('');
+  const [protectionStdPrice, setProtectionStdPrice] = useState('');
+  const [protectionDurationDays, setProtectionDurationDays] = useState('30');
+  const [protectionUntil, setProtectionUntil] = useState('');
+  const [protectionReason, setProtectionReason] = useState('');
+
   const { data: dossier, isLoading } = useQuery<AdminAccountDetailDossier | null>({
     queryKey: ['admin-account-detail', accountId],
     enabled: Boolean(accountId && open),
@@ -148,6 +156,25 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
           : ''
       );
       setManualRefreshEnabled(dossier.refresh_policy?.manual_enabled ?? true);
+
+      setProtectionEnabled(Boolean(dossier.seller?.keep_showroom_active));
+      setProtectionPlanId(dossier.seller?.keep_showroom_active_plan_id || '');
+      setProtectionStdPrice(
+        dossier.seller?.keep_showroom_active_standard_price != null
+          ? String(dossier.seller.keep_showroom_active_standard_price)
+          : ''
+      );
+      setProtectionDurationDays(
+        dossier.seller?.keep_showroom_active_standard_duration_days != null
+          ? String(dossier.seller.keep_showroom_active_standard_duration_days)
+          : '30'
+      );
+      setProtectionUntil(
+        dossier.seller?.keep_showroom_active_until
+          ? new Date(dossier.seller.keep_showroom_active_until).toISOString().slice(0, 10)
+          : ''
+      );
+      setProtectionReason(dossier.seller?.keep_showroom_active_reason || '');
     }
   }, [dossier]);
 
@@ -307,6 +334,34 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
       if (error) throw error;
       setSuccessMsg(`Successfully refreshed ${data?.refreshed_listings_count ?? 0} listings`);
     }, 'Listings refreshed');
+  };
+
+  const handleSaveKeepShowroomActive = (nextEnabled: boolean) => {
+    if (!dossier?.seller?.id) return;
+    const cleanReason = protectionReason.trim();
+    if (cleanReason.length < 5) {
+      setErrorMsg('Enter a clear audit reason (minimum 5 characters) to update Keep Showroom Active.');
+      return;
+    }
+    const parsedPrice = protectionStdPrice.trim() ? Number(protectionStdPrice) : null;
+    const parsedDays = protectionDurationDays.trim() ? parseInt(protectionDurationDays, 10) : null;
+    const untilIso = protectionUntil.trim()
+      ? new Date(`${protectionUntil.trim()}T23:59:59Z`).toISOString()
+      : null;
+
+    void runAction(async () => {
+      const { error } = await (supabase as any).rpc('admin_set_keep_showroom_active', {
+        p_seller_id: dossier.seller!.id,
+        p_enabled: nextEnabled,
+        p_plan_id: protectionPlanId.trim() || null,
+        p_until: untilIso,
+        p_standard_price: parsedPrice,
+        p_standard_duration_days: parsedDays,
+        p_reason: cleanReason,
+      });
+      if (error) throw error;
+      setProtectionEnabled(nextEnabled);
+    }, nextEnabled ? 'Keep Showroom Active protection enabled (audited)' : 'Keep Showroom Active protection removed (audited)');
   };
 
   const eligibleCategoriesForRepair = categories.filter((c: any) =>
@@ -819,6 +874,114 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
             {/* TAB 3: SUBSCRIPTION & REFRESH */}
             {activeTab === 'subscription_refresh' && (
               <div className="space-y-6">
+                {/* Existing Customer Protection: Keep Showroom Active */}
+                {dossier.seller && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <Label className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                          Existing Customer Protection — Keep Showroom Active
+                        </Label>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          Maintains storefront visibility and listing capacity without crediting coins or granting free billable clicks.
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          dossier.seller.keep_showroom_active
+                            ? 'bg-emerald-500/15 text-emerald-700 border border-emerald-500/30'
+                            : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        {dossier.seller.keep_showroom_active ? 'Protection Active' : 'Inactive'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <Label className="text-xs">Protected Entitlement Tier (Optional)</Label>
+                        <select
+                          value={protectionPlanId}
+                          onChange={(e) => setProtectionPlanId(e.target.value)}
+                          className="w-full rounded border bg-background px-2.5 py-1.5 text-xs mt-1"
+                        >
+                          <option value="">Use seller registered plan ({dossier.seller.plan_id ? 'Current' : 'Default'})</option>
+                          {plans
+                            .filter((p: any) => !p.target_mode || p.target_mode === dossier.seller?.mode)
+                            .map((p: any) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({formatMoney(p.amount_monthly || 0, p.currency_code || 'NGN')})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div>
+                        <Label className="text-xs">Valid Until Date (Optional)</Label>
+                        <Input
+                          type="date"
+                          value={protectionUntil}
+                          onChange={(e) => setProtectionUntil(e.target.value)}
+                          className="h-8 text-xs mt-1"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs">Standard Maintenance Reference (NGN)</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          placeholder="e.g. 16400"
+                          value={protectionStdPrice}
+                          onChange={(e) => setProtectionStdPrice(e.target.value)}
+                          className="h-8 text-xs mt-1"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs">Standard Duration (Days)</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          placeholder="e.g. 30"
+                          value={protectionDurationDays}
+                          onChange={(e) => setProtectionDurationDays(e.target.value)}
+                          className="h-8 text-xs mt-1"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label className="text-xs">Mandatory Audit Reason</Label>
+                      <Input
+                        value={protectionReason}
+                        onChange={(e) => setProtectionReason(e.target.value)}
+                        placeholder="e.g. Preserving paid storefront continuity during Zitro Coin transition"
+                        className="h-8 text-xs mt-1"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      {dossier.seller.keep_showroom_active && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => handleSaveKeepShowroomActive(false)}
+                          className="text-xs text-destructive border-destructive/40"
+                        >
+                          Remove Protection
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => handleSaveKeepShowroomActive(true)}
+                        className="text-xs bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+                      >
+                        {protectionEnabled ? 'Update Keep Showroom Active' : 'Enable Keep Showroom Active'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Active Subscription Dossier */}
                 <div className="rounded-xl border bg-card p-4 space-y-3">
                   <div className="flex items-center justify-between">

@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -27,6 +27,8 @@ import {
   Clock,
   Ban,
   ExternalLink,
+  Sparkles,
+  Megaphone,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,6 +38,7 @@ import { pageHead } from '@/lib/seo';
 import { formatMoney } from '@/lib/format';
 import { supabase } from '@/integrations/supabase/client';
 import { getReceiptPreviewUrlFn } from '@/lib/coins.functions';
+import { PROMOTIONAL_RING_STYLES, getRingStyle } from '@/components/MetallicPromotionRing';
 import {
   fetchCoinAdminAccess,
   fetchCoinEmergencyFlags,
@@ -49,9 +52,16 @@ import {
   adminResolveOrderDiscrepancy,
   adminRejectCoinPurchaseOrder,
   adminClearPurchaseHold,
+  adminFetchAllCurrencyRates,
   adminUpsertCoinRate,
   adminUpdateCoinPackage,
   adminUpdateCoinActivityRule,
+  adminFetchClickPricing,
+  adminUpsertCoinClickPricing,
+  adminFetchPromotionTiers,
+  adminUpsertCoinPromotionTier,
+  adminFetchCampaignRules,
+  adminUpsertCoinCampaignRule,
   adminSetCoinEmergencyFlag,
   adminSetWalletStatus,
   adminManageStaffRole,
@@ -63,6 +73,9 @@ import {
   CoinCurrencyRate,
   CoinActivityRule,
   CoinTransaction,
+  CoinClickPricingRule,
+  CoinPromotionTier,
+  CoinCampaignRule,
 } from '@/lib/coins';
 
 export const Route = createFileRoute('/admin/coins')({
@@ -76,6 +89,7 @@ type AdminCoinsTab =
   | 'rates'
   | 'packages'
   | 'rules'
+  | 'promo_config'
   | 'transactions'
   | 'reconciliation'
   | 'controls'
@@ -131,7 +145,7 @@ function AdminCoinsPage() {
     if (userPickedTab) return;
     if (typeof window !== 'undefined') {
       const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam && ['overview', 'orders', 'rates', 'packages', 'rules', 'transactions', 'reconciliation', 'controls', 'audit'].includes(tabParam)) {
+      if (tabParam && ['overview', 'orders', 'rates', 'packages', 'rules', 'promo_config', 'transactions', 'reconciliation', 'controls', 'audit'].includes(tabParam)) {
         setActiveTab(tabParam as AdminCoinsTab);
         return;
       }
@@ -153,10 +167,37 @@ function AdminCoinsPage() {
 
   const { data: rates = [], refetch: refetchRates } = useQuery({
     queryKey: ['admin-coin-rates'],
+    queryFn: () => adminFetchAllCurrencyRates(),
+  });
+
+  const { data: clickPricing = [], refetch: refetchClickPricing } = useQuery({
+    queryKey: ['admin-coin-click-pricing'],
+    enabled: isOwner || Boolean(access?.is_support),
+    queryFn: () => adminFetchClickPricing(),
+  });
+
+  const { data: promoTiers = [], refetch: refetchPromoTiers } = useQuery({
+    queryKey: ['admin-coin-promo-tiers'],
+    enabled: isOwner || Boolean(access?.is_support),
+    queryFn: () => adminFetchPromotionTiers('NG'),
+  });
+
+  const { data: campaignRules = [], refetch: refetchCampaignRules } = useQuery({
+    queryKey: ['admin-coin-campaign-rules'],
+    enabled: isOwner || Boolean(access?.is_support),
+    queryFn: () => adminFetchCampaignRules(),
+  });
+
+  const { data: protectedShowrooms = [] } = useQuery({
+    queryKey: ['admin-protected-showrooms'],
+    enabled: isOwner || Boolean(access?.is_support),
     queryFn: async () => {
-      const { data, error } = await supabase.from('coin_currency_rates' as any).select('*').order('country_code');
-      if (error) throw error;
-      return (data || []) as unknown as CoinCurrencyRate[];
+      const { data, error } = await (supabase.from('sellers') as any)
+        .select('id, owner_id, mode, status, keep_showroom_active, keep_showroom_active_until, keep_showroom_active_standard_price, keep_showroom_active_standard_duration_days, keep_showroom_active_reason, storefronts(display_name, slug)')
+        .eq('keep_showroom_active', true)
+        .order('updated_at', { ascending: false });
+      if (error) return [];
+      return (data || []) as any[];
     },
   });
 
@@ -245,9 +286,37 @@ function AdminCoinsPage() {
   const [editingRate, setEditingRate] = useState<CoinCurrencyRate | null>(null);
   const [ratePriceInput, setRatePriceInput] = useState('');
   const [rateMinInput, setRateMinInput] = useState('');
+  const [rateMaxInput, setRateMaxInput] = useState('');
   const [rateActiveInput, setRateActiveInput] = useState(true);
+  const [ratePurchasesInput, setRatePurchasesInput] = useState(true);
+  const [ratePromotionsInput, setRatePromotionsInput] = useState(true);
   const [rateReason, setRateReason] = useState('');
   const [isSavingRate, setIsSavingRate] = useState(false);
+
+  // Promotion Configuration Modals (Owner Only)
+  const [editingClickPrice, setEditingClickPrice] = useState<CoinClickPricingRule | null>(null);
+  const [clickCoinCostInput, setClickCoinCostInput] = useState('');
+  const [clickActiveInput, setClickActiveInput] = useState(false);
+  const [clickReasonInput, setClickReasonInput] = useState('');
+  const [isSavingClickPrice, setIsSavingClickPrice] = useState(false);
+
+  const [editingPromoTier, setEditingPromoTier] = useState<CoinPromotionTier | null>(null);
+  const [tierCoinCostInput, setTierCoinCostInput] = useState('');
+  const [tierRefreshHoursInput, setTierRefreshHoursInput] = useState('');
+  const [tierRingInput, setTierRingInput] = useState('classic_gold');
+  const [tierBannerInput, setTierBannerInput] = useState('');
+  const [tierActiveInput, setTierActiveInput] = useState(false);
+  const [tierReasonInput, setTierReasonInput] = useState('');
+  const [isSavingTier, setIsSavingTier] = useState(false);
+
+  const [editingCampaignRule, setEditingCampaignRule] = useState<CoinCampaignRule | null>(null);
+  const [campMinBaseInput, setCampMinBaseInput] = useState('');
+  const [campIncrementInput, setCampIncrementInput] = useState('0');
+  const [campMaxProdInput, setCampMaxProdInput] = useState('25');
+  const [campClickCostInput, setCampClickCostInput] = useState('');
+  const [campActiveInput, setCampActiveInput] = useState(false);
+  const [campReasonInput, setCampReasonInput] = useState('');
+  const [isSavingCampRule, setIsSavingCampRule] = useState(false);
 
   const [editingPackage, setEditingPackage] = useState<CoinPackage | null>(null);
   const [pkgPriceInput, setPkgPriceInput] = useState('');
@@ -410,7 +479,10 @@ function AdminCoinsPage() {
         currencySymbol: editingRate.currency_symbol,
         pricePerCoin: parseFloat(ratePriceInput),
         minCoinsPurchase: parseInt(rateMinInput, 10),
+        maxCoinsPurchase: rateMaxInput.trim() ? parseInt(rateMaxInput, 10) : null,
         isActive: rateActiveInput,
+        purchasesEnabled: rateActiveInput && ratePurchasesInput,
+        promotionsEnabled: rateActiveInput && ratePromotionsInput,
         reason: rateReason.trim(),
       });
       setEditingRate(null);
@@ -421,6 +493,82 @@ function AdminCoinsPage() {
       setActionBanner({ type: 'error', text: err.message || 'Error updating rate.' });
     } finally {
       setIsSavingRate(false);
+    }
+  };
+
+  const handleSaveClickPricing = async () => {
+    if (!editingClickPrice || clickReasonInput.trim().length < 5) return;
+    setIsSavingClickPrice(true);
+    try {
+      await adminUpsertCoinClickPricing({
+        countryCode: editingClickPrice.country_code,
+        actionKey: editingClickPrice.action_key,
+        coinCost: clickCoinCostInput.trim() ? parseInt(clickCoinCostInput, 10) : null,
+        isActive: clickActiveInput,
+        reason: clickReasonInput.trim(),
+      });
+      setEditingClickPrice(null);
+      setClickReasonInput('');
+      setActionBanner({ type: 'success', text: `Updated click pricing for ${editingClickPrice.display_name}.` });
+      await Promise.all([refetchClickPricing(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to update click pricing.' });
+    } finally {
+      setIsSavingClickPrice(false);
+    }
+  };
+
+  const handleSavePromotionTier = async () => {
+    if (!editingPromoTier || tierReasonInput.trim().length < 5) return;
+    setIsSavingTier(true);
+    try {
+      await adminUpsertCoinPromotionTier({
+        countryCode: editingPromoTier.country_code,
+        clickPriceFiat: editingPromoTier.click_price_fiat,
+        tunerStepOrder: editingPromoTier.tuner_step_order,
+        clickCoinCost: tierCoinCostInput.trim() ? parseInt(tierCoinCostInput, 10) : null,
+        refreshIntervalHours: tierRefreshHoursInput.trim() ? parseInt(tierRefreshHoursInput, 10) : null,
+        tierCode: editingPromoTier.tier_code,
+        tierLabel: editingPromoTier.tier_label,
+        ringKey: tierRingInput,
+        bannerLabel: tierBannerInput.trim() || editingPromoTier.banner_label,
+        isActive: tierActiveInput,
+        reason: tierReasonInput.trim(),
+      });
+      setEditingPromoTier(null);
+      setTierReasonInput('');
+      setActionBanner({ type: 'success', text: `Updated promotion tuner step ₦${editingPromoTier.click_price_fiat}.` });
+      await Promise.all([refetchPromoTiers(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to save promotion tier.' });
+    } finally {
+      setIsSavingTier(false);
+    }
+  };
+
+  const handleSaveCampaignRule = async () => {
+    if (!editingCampaignRule || campReasonInput.trim().length < 5) return;
+    setIsSavingCampRule(true);
+    try {
+      await adminUpsertCoinCampaignRule({
+        countryCode: editingCampaignRule.country_code,
+        objective: editingCampaignRule.objective,
+        geoScopeLevel: editingCampaignRule.geo_scope_level,
+        minStartingCoinsBase: campMinBaseInput.trim() ? parseInt(campMinBaseInput, 10) : null,
+        perProductCoinsIncrement: parseInt(campIncrementInput || '0', 10),
+        maxProductsAllowed: parseInt(campMaxProdInput || '25', 10),
+        clickCoinCost: campClickCostInput.trim() ? parseInt(campClickCostInput, 10) : null,
+        isActive: campActiveInput,
+        reason: campReasonInput.trim(),
+      });
+      setEditingCampaignRule(null);
+      setCampReasonInput('');
+      setActionBanner({ type: 'success', text: 'Updated campaign pricing rule & audited.' });
+      await Promise.all([refetchCampaignRules(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to update campaign rule.' });
+    } finally {
+      setIsSavingCampRule(false);
     }
   };
 
@@ -649,6 +797,14 @@ function AdminCoinsPage() {
                 className="gap-1.5 text-xs"
               >
                 <Sliders className="h-4 w-4" /> Activity Rules
+              </Button>
+              <Button
+                variant={activeTab === 'promo_config' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => selectTab('promo_config')}
+                className="gap-1.5 text-xs"
+              >
+                <Sparkles className="h-4 w-4" /> Promotion Configuration
               </Button>
             </>
           )}
@@ -1052,9 +1208,9 @@ function AdminCoinsPage() {
         <div className="space-y-4">
           <div className="rounded-xl border bg-card overflow-hidden">
             <div className="border-b px-4 py-3 bg-muted/20">
-              <h3 className="font-semibold text-sm">Effective-Dated Country Coin Pricing</h3>
+              <h3 className="font-semibold text-sm">Effective-Dated Country Eligibility &amp; Coin Rates</h3>
               <p className="text-xs text-muted-foreground">
-                Nigeria (₦50/coin) is active with min 20 coins and no maximum cap. United States ($0.10/coin) stays inactive until payment readiness.
+                Nigeria (₦50/coin) is active for 20–4,000 coins (₦1,000–₦200,000). Other countries remain inactive until enabled by Owner.
               </p>
             </div>
             <div className="overflow-x-auto">
@@ -1062,42 +1218,66 @@ function AdminCoinsPage() {
                 <thead className="border-b bg-muted/30 text-muted-foreground">
                   <tr>
                     <th className="p-3">Country</th>
-                    <th className="p-3">Currency</th>
                     <th className="p-3">Rate per Coin</th>
-                    <th className="p-3">Min Coins</th>
-                    <th className="p-3">Max Limit</th>
-                    <th className="p-3">Status</th>
+                    <th className="p-3">Limits (Coins)</th>
+                    <th className="p-3">Capabilities</th>
+                    <th className="p-3">Effective Window</th>
                     <th className="p-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {rates.map((r) => (
-                    <tr key={r.id} className="hover:bg-muted/10">
-                      <td className="p-3 font-semibold">{r.country_code}</td>
-                      <td className="p-3">{r.currency_code} ({r.currency_symbol})</td>
+                    <tr key={r.id} className={`hover:bg-muted/10 ${r.effective_to ? 'opacity-55' : ''}`}>
+                      <td className="p-3 font-semibold">
+                        {r.country_code} <span className="text-muted-foreground font-normal">({r.currency_code})</span>
+                      </td>
                       <td className="p-3 font-mono font-medium">{formatMoney(Number(r.price_per_coin), r.currency_code)}</td>
-                      <td className="p-3">{r.min_coins_purchase} coins</td>
-                      <td className="p-3">{r.max_coins_purchase == null ? 'No limit' : `${r.max_coins_purchase.toLocaleString()} coins`}</td>
                       <td className="p-3">
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${r.is_active ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
-                          {r.is_active ? 'Active' : 'Inactive'}
+                        {r.min_coins_purchase.toLocaleString()} – {r.max_coins_purchase == null ? 'No cap' : r.max_coins_purchase.toLocaleString()}
+                      </td>
+                      <td className="p-3 space-x-1">
+                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${r.is_active && !r.effective_to ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
+                          {r.is_active && !r.effective_to ? 'Active' : r.effective_to ? 'Historical' : 'Inactive'}
                         </span>
+                        {r.is_active && !r.effective_to && (
+                          <>
+                            {r.purchases_enabled && (
+                              <span className="inline-flex items-center rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-600">
+                                Purchases On
+                              </span>
+                            )}
+                            {r.promotions_enabled && (
+                              <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                                Promotions On
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </td>
+                      <td className="p-3 text-[11px] text-muted-foreground">
+                        From {new Date(r.effective_from).toLocaleDateString()}
+                        {r.effective_to ? ` → Closed ${new Date(r.effective_to).toLocaleDateString()}` : ' → Open'}
                       </td>
                       <td className="p-3 text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setEditingRate(r);
-                            setRatePriceInput(String(r.price_per_coin));
-                            setRateMinInput(String(r.min_coins_purchase));
-                            setRateActiveInput(r.is_active);
-                            setRateReason('');
-                          }}
-                          className="h-7 text-xs"
-                        >
-                          <Edit2 className="h-3.5 w-3.5 mr-1" /> Edit
-                        </Button>
+                        {!r.effective_to && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setEditingRate(r);
+                              setRatePriceInput(String(r.price_per_coin));
+                              setRateMinInput(String(r.min_coins_purchase));
+                              setRateMaxInput(r.max_coins_purchase != null ? String(r.max_coins_purchase) : '');
+                              setRateActiveInput(r.is_active);
+                              setRatePurchasesInput(Boolean(r.purchases_enabled ?? r.is_active));
+                              setRatePromotionsInput(Boolean(r.promotions_enabled ?? r.is_active));
+                              setRateReason('');
+                            }}
+                            className="h-7 text-xs"
+                          >
+                            <Edit2 className="h-3.5 w-3.5 mr-1" /> Edit
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -1120,13 +1300,29 @@ function AdminCoinsPage() {
                     <Label className="text-xs">Price per Coin ({editingRate.currency_code})</Label>
                     <Input type="number" step="0.01" value={ratePriceInput} onChange={(e) => setRatePriceInput(e.target.value)} className="mt-1" />
                   </div>
-                  <div>
-                    <Label className="text-xs">Minimum Coins Purchase</Label>
-                    <Input type="number" value={rateMinInput} onChange={(e) => setRateMinInput(e.target.value)} className="mt-1" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label className="text-xs">Min Coins Purchase</Label>
+                      <Input type="number" value={rateMinInput} onChange={(e) => setRateMinInput(e.target.value)} className="mt-1" />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Max Coins Purchase</Label>
+                      <Input type="number" placeholder="Blank = no cap" value={rateMaxInput} onChange={(e) => setRateMaxInput(e.target.value)} className="mt-1" />
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 pt-1">
-                    <input type="checkbox" id="rate-active" checked={rateActiveInput} onChange={(e) => setRateActiveInput(e.target.checked)} />
-                    <Label htmlFor="rate-active" className="text-xs cursor-pointer">Country Market Active</Label>
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center gap-2">
+                      <input type="checkbox" id="rate-active" checked={rateActiveInput} onChange={(e) => setRateActiveInput(e.target.checked)} />
+                      <Label htmlFor="rate-active" className="text-xs cursor-pointer">Country Market Active</Label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input type="checkbox" id="rate-purch" checked={ratePurchasesInput} onChange={(e) => setRatePurchasesInput(e.target.checked)} disabled={!rateActiveInput} />
+                      <Label htmlFor="rate-purch" className="text-xs cursor-pointer">Allow Coin Purchases</Label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input type="checkbox" id="rate-promo" checked={ratePromotionsInput} onChange={(e) => setRatePromotionsInput(e.target.checked)} disabled={!rateActiveInput} />
+                      <Label htmlFor="rate-promo" className="text-xs cursor-pointer">Allow Listing Promotions &amp; Campaigns</Label>
+                    </div>
                   </div>
                   <div>
                     <Label className="text-xs">Mandatory Audit Reason (≥5 chars)</Label>
@@ -1307,6 +1503,356 @@ function AdminCoinsPage() {
                   <Button size="sm" onClick={handleSaveRule} disabled={isSavingRule || ruleReason.trim().length < 5}>
                     <Save className="h-4 w-4 mr-1" /> Save &amp; Audit
                   </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: PROMOTION CONFIGURATION (OWNER ONLY) */}
+      {activeTab === 'promo_config' && isOwner && (
+        <div className="space-y-6">
+          {/* 1. Click Pricing */}
+          <div className="rounded-xl border bg-card overflow-hidden">
+            <div className="border-b px-4 py-3 bg-muted/20">
+              <h3 className="font-semibold text-sm flex items-center gap-2">
+                <Coins className="h-4 w-4 text-amber-500" />
+                1. Pay-Per-Click Action Pricing (Country-Specific)
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Configure coin costs for qualifying WhatsApp, Website, and Social clicks. Unapproved rules remain inactive until activated with an explicit positive coin cost.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-muted/30 text-muted-foreground">
+                  <tr>
+                    <th className="p-3">Country</th>
+                    <th className="p-3">Action</th>
+                    <th className="p-3">Coins per Click</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {clickPricing.map((cp) => (
+                    <tr key={cp.id} className="hover:bg-muted/10">
+                      <td className="p-3 font-semibold">{cp.country_code}</td>
+                      <td className="p-3">
+                        <span className="font-semibold block">{cp.display_name}</span>
+                        <span className="text-[11px] text-muted-foreground font-mono">{cp.action_key}</span>
+                      </td>
+                      <td className="p-3 font-display font-bold">
+                        {cp.coin_cost != null ? `${cp.coin_cost} Coins` : 'Not set'}
+                      </td>
+                      <td className="p-3">
+                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${cp.is_active ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-700'}`}>
+                          {cp.is_active ? 'Active' : 'Pending Approval'}
+                        </span>
+                      </td>
+                      <td className="p-3 text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => {
+                            setEditingClickPrice(cp);
+                            setClickCoinCostInput(cp.coin_cost != null ? String(cp.coin_cost) : '');
+                            setClickActiveInput(cp.is_active);
+                            setClickReasonInput('');
+                          }}
+                        >
+                          <Edit2 className="h-3.5 w-3.5 mr-1" /> Configure
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 2. Listing Promotion Tiers */}
+          <div className="rounded-xl border bg-card overflow-hidden">
+            <div className="border-b px-4 py-3 bg-muted/20">
+              <h3 className="font-semibold text-sm flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" />
+                2. Listing Promotion Tuner Tiers (Nigeria ₦50–₦1,000 Steps)
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Step ₦50 maps to 48h and Step ₦1,000 maps to 1h. Refreshes are never billed directly; only qualifying clicks charge configured coins.
+              </p>
+            </div>
+            <div className="overflow-x-auto max-h-96 overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-muted/30 text-muted-foreground sticky top-0">
+                  <tr>
+                    <th className="p-3">Step</th>
+                    <th className="p-3">Fiat Click Price</th>
+                    <th className="p-3">Click Coins</th>
+                    <th className="p-3">Refresh Interval</th>
+                    <th className="p-3">Ring &amp; Banner Preview</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {promoTiers.map((tier) => {
+                    const ringMeta = getRingStyle(tier.ring_key);
+                    return (
+                      <tr key={tier.id} className="hover:bg-muted/10">
+                        <td className="p-3 font-mono">#{tier.tuner_step_order}</td>
+                        <td className="p-3 font-display font-bold">{formatMoney(tier.click_price_fiat, 'NGN')}</td>
+                        <td className="p-3 font-semibold">{tier.click_coin_cost != null ? `${tier.click_coin_cost} Coins` : 'Pending'}</td>
+                        <td className="p-3">{tier.refresh_interval_hours != null ? `${tier.refresh_interval_hours}h` : 'Pending Owner Interval'}</td>
+                        <td className="p-3">
+                          <span className="font-semibold">{ringMeta?.name ?? tier.ring_key}</span>
+                          <span className="block text-[10px] text-muted-foreground">{tier.banner_label}</span>
+                        </td>
+                        <td className="p-3">
+                          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${tier.is_active ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
+                            {tier.is_active ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                        <td className="p-3 text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => {
+                              setEditingPromoTier(tier);
+                              setTierCoinCostInput(tier.click_coin_cost != null ? String(tier.click_coin_cost) : '');
+                              setTierRefreshHoursInput(tier.refresh_interval_hours != null ? String(tier.refresh_interval_hours) : '');
+                              setTierRingInput(tier.ring_key);
+                              setTierBannerInput(tier.banner_label);
+                              setTierActiveInput(tier.is_active);
+                              setTierReasonInput('');
+                            }}
+                          >
+                            <Edit2 className="h-3.5 w-3.5 mr-1" /> Edit
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 3. Campaign Studio Rules */}
+          <div className="rounded-xl border bg-card overflow-hidden">
+            <div className="border-b px-4 py-3 bg-muted/20">
+              <h3 className="font-semibold text-sm flex items-center gap-2">
+                <Megaphone className="h-4 w-4 text-primary" />
+                3. Campaign Studio Starting Balances &amp; Rules
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Server-enforced minimum starting balances and per-product increments across objectives and geographic targeting scopes.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-muted/30 text-muted-foreground">
+                  <tr>
+                    <th className="p-3">Objective</th>
+                    <th className="p-3">Geo Scope</th>
+                    <th className="p-3">Min Starting Base</th>
+                    <th className="p-3">Per-Product Increment</th>
+                    <th className="p-3">Click Cost</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {campaignRules.map((cr) => (
+                    <tr key={cr.id} className="hover:bg-muted/10">
+                      <td className="p-3 font-semibold">{cr.objective.replace(/_/g, ' ')}</td>
+                      <td className="p-3 uppercase font-mono text-[11px]">{cr.geo_scope_level}</td>
+                      <td className="p-3 font-bold">{cr.min_starting_coins_base != null ? `${cr.min_starting_coins_base} Coins` : 'Pending'}</td>
+                      <td className="p-3">+{cr.per_product_coins_increment} Coins/item (Max {cr.max_products_allowed})</td>
+                      <td className="p-3">{cr.click_coin_cost != null ? `${cr.click_coin_cost} Coins` : 'Pending'}</td>
+                      <td className="p-3">
+                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${cr.is_active ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
+                          {cr.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                      <td className="p-3 text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => {
+                            setEditingCampaignRule(cr);
+                            setCampMinBaseInput(cr.min_starting_coins_base != null ? String(cr.min_starting_coins_base) : '');
+                            setCampIncrementInput(String(cr.per_product_coins_increment));
+                            setCampMaxProdInput(String(cr.max_products_allowed));
+                            setCampClickCostInput(cr.click_coin_cost != null ? String(cr.click_coin_cost) : '');
+                            setCampActiveInput(cr.is_active);
+                            setCampReasonInput('');
+                          }}
+                        >
+                          <Edit2 className="h-3.5 w-3.5 mr-1" /> Edit
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 4. Existing Customer Protection (Keep Showroom Active) */}
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-semibold text-sm flex items-center gap-2 text-amber-800 dark:text-amber-200">
+                  <ShieldCheck className="h-4 w-4 text-amber-600" />
+                  4. Existing Customer Protection — Keep Showroom Active ({protectedShowrooms.length})
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Owner-granted continuity keeps existing sellers&apos; showrooms active during transition without crediting coins or granting free billable clicks. Manage individual sellers in Users &amp; Sellers.
+                </p>
+              </div>
+              <Link to="/admin/users" className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted">
+                Open Seller Dossiers <ExternalLink className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+            {protectedShowrooms.length > 0 ? (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {protectedShowrooms.map((ps: any) => (
+                  <div key={ps.id} className="rounded-lg border bg-card p-3 text-xs space-y-1">
+                    <p className="font-bold truncate">{ps.storefronts?.display_name || ps.id}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Mode: {ps.mode} · Until: {ps.keep_showroom_active_until ? new Date(ps.keep_showroom_active_until).toLocaleDateString() : 'Indefinite'}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground truncate">{ps.keep_showroom_active_reason}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">No sellers currently have Keep Showroom Active protection assigned.</p>
+            )}
+          </div>
+
+          {/* Modals for Promotion Config */}
+          {editingClickPrice && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+              <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
+                <div className="flex items-center justify-between border-b pb-3">
+                  <h3 className="font-bold text-sm">Configure Click Pricing: {editingClickPrice.display_name}</h3>
+                  <button onClick={() => setEditingClickPrice(null)}><X className="h-5 w-5" /></button>
+                </div>
+                <div className="space-y-3">
+                  <div>
+                    <Label className="text-xs">Coin Cost per Qualifying Click (Integer)</Label>
+                    <Input type="number" min={1} value={clickCoinCostInput} onChange={(e) => setClickCoinCostInput(e.target.value)} className="mt-1" />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input type="checkbox" id="cp-active" checked={clickActiveInput} onChange={(e) => setClickActiveInput(e.target.checked)} />
+                    <Label htmlFor="cp-active" className="text-xs cursor-pointer">Rule Active (Requires positive coin cost)</Label>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Audit Reason (≥5 chars)</Label>
+                    <Input value={clickReasonInput} onChange={(e) => setClickReasonInput(e.target.value)} placeholder="Owner approval reason..." className="mt-1" />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t">
+                  <Button variant="outline" size="sm" onClick={() => setEditingClickPrice(null)}>Cancel</Button>
+                  <Button size="sm" onClick={handleSaveClickPricing} disabled={isSavingClickPrice || clickReasonInput.trim().length < 5}>Save Rule</Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {editingPromoTier && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+              <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
+                <div className="flex items-center justify-between border-b pb-3">
+                  <h3 className="font-bold text-sm">Edit Tier: {formatMoney(editingPromoTier.click_price_fiat, 'NGN')} (Step #{editingPromoTier.tuner_step_order})</h3>
+                  <button onClick={() => setEditingPromoTier(null)}><X className="h-5 w-5" /></button>
+                </div>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label className="text-xs">Click Coin Cost</Label>
+                      <Input type="number" min={1} value={tierCoinCostInput} onChange={(e) => setTierCoinCostInput(e.target.value)} className="mt-1" />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Refresh Interval (Hours)</Label>
+                      <Input type="number" min={1} max={720} value={tierRefreshHoursInput} onChange={(e) => setTierRefreshHoursInput(e.target.value)} className="mt-1" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label className="text-xs">Visual Ring Asset</Label>
+                      <select value={tierRingInput} onChange={(e) => setTierRingInput(e.target.value)} className="w-full rounded border bg-background px-2 py-1.5 text-xs mt-1">
+                        {PROMOTIONAL_RING_STYLES.map((style) => (
+                          <option key={style.key} value={style.key}>{style.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <Label className="text-xs">Banner Label</Label>
+                      <Input value={tierBannerInput} onChange={(e) => setTierBannerInput(e.target.value)} className="mt-1 h-8 text-xs" />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input type="checkbox" id="tier-active" checked={tierActiveInput} onChange={(e) => setTierActiveInput(e.target.checked)} />
+                    <Label htmlFor="tier-active" className="text-xs cursor-pointer">Tier Active (Requires coin cost &amp; refresh hours)</Label>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Audit Reason (≥5 chars)</Label>
+                    <Input value={tierReasonInput} onChange={(e) => setTierReasonInput(e.target.value)} placeholder="Owner promotion tier approval..." className="mt-1" />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t">
+                  <Button variant="outline" size="sm" onClick={() => setEditingPromoTier(null)}>Cancel</Button>
+                  <Button size="sm" onClick={handleSavePromotionTier} disabled={isSavingTier || tierReasonInput.trim().length < 5}>Save Tier</Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {editingCampaignRule && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+              <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl space-y-4">
+                <div className="flex items-center justify-between border-b pb-3">
+                  <h3 className="font-bold text-sm">Edit Campaign Rule: {editingCampaignRule.objective} ({editingCampaignRule.geo_scope_level})</h3>
+                  <button onClick={() => setEditingCampaignRule(null)}><X className="h-5 w-5" /></button>
+                </div>
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <Label className="text-xs">Min Starting Base (Coins)</Label>
+                      <Input type="number" min={1} value={campMinBaseInput} onChange={(e) => setCampMinBaseInput(e.target.value)} className="mt-1" />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Click Cost (Coins)</Label>
+                      <Input type="number" min={1} value={campClickCostInput} onChange={(e) => setCampClickCostInput(e.target.value)} className="mt-1" />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Per-Product Increment</Label>
+                      <Input type="number" min={0} value={campIncrementInput} onChange={(e) => setCampIncrementInput(e.target.value)} className="mt-1" />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Max Products</Label>
+                      <Input type="number" min={1} max={200} value={campMaxProdInput} onChange={(e) => setCampMaxProdInput(e.target.value)} className="mt-1" />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input type="checkbox" id="camp-active" checked={campActiveInput} onChange={(e) => setCampActiveInput(e.target.checked)} />
+                    <Label htmlFor="camp-active" className="text-xs cursor-pointer">Campaign Rule Active</Label>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Audit Reason (≥5 chars)</Label>
+                    <Input value={campReasonInput} onChange={(e) => setCampReasonInput(e.target.value)} placeholder="Owner campaign pricing approval..." className="mt-1" />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t">
+                  <Button variant="outline" size="sm" onClick={() => setEditingCampaignRule(null)}>Cancel</Button>
+                  <Button size="sm" onClick={handleSaveCampaignRule} disabled={isSavingCampRule || campReasonInput.trim().length < 5}>Save Campaign Rule</Button>
                 </div>
               </div>
             </div>
