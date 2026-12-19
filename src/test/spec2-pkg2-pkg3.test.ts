@@ -145,9 +145,9 @@ describe('Zitro Economy Spec 2 — Hardened Package 2 + Package 3 Contracts', ()
       expect(purchaseSrc).toContain('Coins are credited only after verified bank settlement');
     });
 
-    it('migrations 0113 & 0114 preserve Keep Showroom Active with zero automatic expiry and expired coin visibility', () => {
+    it('migrations 0113 & 0115 preserve Keep Showroom Active with zero automatic expiry and expired coin visibility', () => {
       const sql113 = readProjectFile('drizzle/migrations/0113_spec2_pkg3_promotion_tiers_campaigns_and_showroom_protection.sql');
-      const sql114 = readProjectFile('drizzle/migrations/0114_spec2_pkg2_pkg3_hardening.sql');
+      const sql114 = readProjectFile('drizzle/migrations/0115_spec2_pkg2_pkg3_hardening.sql');
       const activitySrc = readProjectFile('src/routes/activity.tsx');
 
       expect(sql113).toContain('coin_promotion_tiers');
