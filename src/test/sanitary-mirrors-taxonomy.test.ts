@@ -121,4 +121,22 @@ describe('Global Sanitary Ware & Mirrors Taxonomy + Edit Round-Trip (0109)', () 
       value_bool: null,
     });
   });
+
+  it('defines global taps, bath hardware, and built-in kitchen taxonomy without location lock-in in migration 0111', () => {
+    const m111 = fs.readFileSync(
+      path.resolve('drizzle/migrations/0111_global_taps_bath_accessories_and_builtin_kitchen.sql'),
+      'utf8'
+    );
+    expect(m111).toContain("'Basin Mixers & Concealed Taps'");
+    expect(m111).toContain("'Bathtub Fillers & Bath Mixers'");
+    expect(m111).toContain("'Kitchen Faucets & Sink Dispensers'");
+    expect(m111).toContain("'Bidet Sprayers & Shattaf Valves'");
+    expect(m111).toContain("'Towel Rails, Paper Holders & Bath Hardware'");
+    expect(m111).toContain("'Built-In Kitchen Appliances & Cabinet Hardware'");
+    expect(m111).toContain("'built-in-gas-electric-cooktops'");
+    expect(m111).toContain("'built-in-ovens-microwaves'");
+    expect(m111).toContain("'chimney-under-cabinet-range-hoods'");
+    expect(m111).toContain("'pull-out-baskets-cabinet-hardware'");
+    expect(m111).not.toMatch(/\b(Abuja|Lagos|Dei-Dei|Nigeria)\b/i);
+  });
 });
