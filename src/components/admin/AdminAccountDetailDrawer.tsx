@@ -85,9 +85,9 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
   const [protectionEnabled, setProtectionEnabled] = useState(false);
   const [protectionPlanId, setProtectionPlanId] = useState('');
   const [protectionStdPrice, setProtectionStdPrice] = useState('');
-  const [protectionDurationDays, setProtectionDurationDays] = useState('30');
+  const [protectionDurationDays, setProtectionDurationDays] = useState('');
   const [protectionUntil, setProtectionUntil] = useState('');
-  const [protectionReason, setProtectionReason] = useState('');
+  const [protectionReason, setProtectionReason] = useState('Existing customer protection — owner-approved showroom continuity arrangement.');
 
   const { data: dossier, isLoading } = useQuery<AdminAccountDetailDossier | null>({
     queryKey: ['admin-account-detail', accountId],
@@ -167,14 +167,17 @@ export function AdminAccountDetailDrawer({ accountId, open, onOpenChange, onUpda
       setProtectionDurationDays(
         dossier.seller?.keep_showroom_active_standard_duration_days != null
           ? String(dossier.seller.keep_showroom_active_standard_duration_days)
-          : '30'
+          : ''
       );
       setProtectionUntil(
         dossier.seller?.keep_showroom_active_until
           ? new Date(dossier.seller.keep_showroom_active_until).toISOString().slice(0, 10)
           : ''
       );
-      setProtectionReason(dossier.seller?.keep_showroom_active_reason || '');
+      setProtectionReason(
+        dossier.seller?.keep_showroom_active_reason ||
+          'Existing customer protection — owner-approved showroom continuity arrangement.'
+      );
     }
   }, [dossier]);
 

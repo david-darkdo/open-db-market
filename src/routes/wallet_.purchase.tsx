@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Coins,
   Copy,
-  Edit3,
   Globe2,
   History,
   Info,
@@ -26,14 +25,12 @@ import {
   cancelCoinPurchaseOrder,
   confirmWalletBillingCountry,
   createCoinPurchaseOrder,
-  fetchActiveCoinPackages,
   fetchCoinEmergencyFlags,
   fetchMyCoinEligibility,
   fetchUserCoinOrders,
   fetchWalletSummary,
   getPurchaseOrderCustomerStatusMeta,
   submitCoinPurchasePaymentProof,
-  CoinPackage,
 } from '@/lib/coins';
 
 export const Route = createFileRoute('/wallet_/purchase')({
@@ -46,13 +43,11 @@ export const Route = createFileRoute('/wallet_/purchase')({
 
 function WalletPurchasePage() {
   const [selectedCoins, setSelectedCoins] = useState<number>(150);
-  const [showCustomInput, setShowCustomInput] = useState(false);
-  const [customInputMode, setCustomInputMode] = useState<'coins' | 'amount'>('coins');
-  const [customRawInput, setCustomRawInput] = useState<string>('150');
+  const [customInputMode, setCustomInputMode] = useState<'coins' | 'amount'>('amount');
+  const [customRawInput, setCustomRawInput] = useState<string>('7500');
   const [selectedCountryPick, setSelectedCountryPick] = useState<string>('');
   const [isConfirmingCountry, setIsConfirmingCountry] = useState(false);
 
-  const [selectedPkg, setSelectedPkg] = useState<CoinPackage | null>(null);
   const [activeOrder, setActiveOrder] = useState<any | null>(null);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
@@ -89,13 +84,9 @@ function WalletPurchasePage() {
   });
 
   const { data: emergencyFlags } = useQuery({
-    queryKey: ['coin-emergency-flags'],
+    queryKey: ['coin-emergency-flags', userId],
+    enabled: !!userId,
     queryFn: () => fetchCoinEmergencyFlags(),
-  });
-
-  const { data: packages = [] } = useQuery({
-    queryKey: ['active-coin-packages'],
-    queryFn: () => fetchActiveCoinPackages(),
   });
 
   const { data: orders = [], refetch: refetchOrders } = useQuery({
@@ -105,7 +96,8 @@ function WalletPurchasePage() {
   });
 
   const { data: fallbackReceivingAccounts = [] } = useQuery({
-    queryKey: ['receiving-bank-accounts'],
+    queryKey: ['receiving-bank-accounts', userId],
+    enabled: !!userId,
     queryFn: () => getReceivingAccountsFn(),
   });
 
@@ -135,6 +127,18 @@ function WalletPurchasePage() {
   }, [minCoins, maxCoins, pricePerCoin]);
 
   const currentCalculation = useMemo(() => {
+    const parsedRaw = Number(customRawInput);
+    const hasCustomText = customRawInput.trim().length > 0;
+    if (hasCustomText) {
+      return calculateCustomCoinPurchase({
+        mode: customInputMode === 'coins' ? 'by_coins' : 'by_amount',
+        inputValue: parsedRaw,
+        pricePerCoin,
+        minCoins,
+        maxCoins,
+        currencySymbol: activeRate?.currency_symbol ?? '₦',
+      });
+    }
     return calculateCustomCoinPurchase({
       mode: 'by_coins',
       inputValue: selectedCoins,
@@ -143,7 +147,7 @@ function WalletPurchasePage() {
       maxCoins,
       currencySymbol: activeRate?.currency_symbol ?? '₦',
     });
-  }, [selectedCoins, pricePerCoin, minCoins, maxCoins, activeRate?.currency_symbol]);
+  }, [customRawInput, customInputMode, selectedCoins, pricePerCoin, minCoins, maxCoins, activeRate?.currency_symbol]);
 
   const sliderPercent = maxCoins > minCoins
     ? Math.min(100, Math.max(0, ((selectedCoins - minCoins) / (maxCoins - minCoins)) * 100))
@@ -152,11 +156,6 @@ function WalletPurchasePage() {
   const activeOpenOrder = useMemo(
     () => orders.find((o) => ['pending', 'processing', 'proof_submitted', 'under_review', 'awaiting_second_review'].includes(o.status)),
     [orders]
-  );
-
-  const matchingPackages = useMemo(
-    () => packages.filter((p) => p.is_active && Number(p.bonus_coins || 0) === 0 && p.currency_code === currencyCode),
-    [packages, currencyCode]
   );
 
   const openBankModalFromOrder = (order: any) => {
@@ -192,7 +191,6 @@ function WalletPurchasePage() {
     const clamped = Math.max(minCoins, Math.min(maxCoins, Math.round(coins)));
     setSelectedCoins(clamped);
     setCustomRawInput(String(customInputMode === 'coins' ? clamped : clamped * pricePerCoin));
-    setSelectedPkg(null);
   };
 
   const handleCustomRawChange = (val: string) => {
@@ -202,21 +200,19 @@ function WalletPurchasePage() {
     if (customInputMode === 'coins') {
       if (Number.isInteger(parsed) && parsed >= minCoins && parsed <= maxCoins) {
         setSelectedCoins(parsed);
-        setSelectedPkg(null);
       }
     } else {
       if (parsed % pricePerCoin === 0) {
         const computedCoins = parsed / pricePerCoin;
         if (computedCoins >= minCoins && computedCoins <= maxCoins) {
           setSelectedCoins(computedCoins);
-          setSelectedPkg(null);
         }
       }
     }
   };
 
-  const handleStartOrder = async (pkgOverride?: CoinPackage) => {
-    if (!userId || !eligibility?.purchases_enabled) return;
+  const handleStartOrder = async () => {
+    if (!userId || !eligibility?.purchases_enabled || !currentCalculation.valid) return;
     setErrorBanner(null);
     setSuccessBanner(null);
     setIsCreatingOrder(true);
@@ -225,11 +221,11 @@ function WalletPurchasePage() {
     setPaymentNarration('');
 
     try {
-      const targetPkg = pkgOverride || selectedPkg;
-      const order = await createCoinPurchaseOrder(userId, targetPkg
-        ? { packageId: targetPkg.id, channel: 'bank_transfer' }
-        : { customAmount: currentCalculation.amount, customCoins: currentCalculation.coins, channel: 'bank_transfer' }
-      );
+      const order = await createCoinPurchaseOrder(userId, {
+        customAmount: currentCalculation.amount,
+        customCoins: currentCalculation.coins,
+        channel: 'bank_transfer',
+      });
       openBankModalFromOrder(order);
       await refetchOrders();
     } catch (err: any) {
@@ -478,81 +474,98 @@ function WalletPurchasePage() {
             </div>
           )}
 
-          {/* Primary Interactive Volume-Style Coin Tuner */}
+          {/* Primary Purchase Card — Stable Layout + Immediate Amount Editor */}
           <div className="rounded-2xl border bg-card p-6 shadow-sm space-y-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-1">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                  <Building2 className="size-3.5" />
-                  {activeRate.country_code} Verified Rate · {formatMoney(pricePerCoin, currencyCode)} / Coin
-                </span>
-                <div className="flex items-baseline gap-3 pt-1">
-                  <span className="font-display text-3xl sm:text-4xl font-extrabold text-foreground">
-                    {currentCalculation.coins.toLocaleString()} Coins
-                  </span>
-                  <span className="font-display text-xl sm:text-2xl font-bold text-amber-600">
-                    {formatMoney(currentCalculation.amount, currencyCode)}
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Toggle exact coin or amount entry"
-                title="Enter exact whole coins or amount"
-                onClick={() => {
-                  setShowCustomInput((v) => !v);
-                  setCustomRawInput(String(customInputMode === 'coins' ? selectedCoins : selectedCoins * pricePerCoin));
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                  showCustomInput ? 'border-amber-500 bg-amber-500/10 text-amber-700' : 'border-border hover:bg-muted text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <Edit3 className="size-3.5" />
-                <span>Exact Amount</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 px-2.5 py-0.5 text-[11px] font-bold text-orange-400">
+                <Building2 className="size-3.5" />
+                {activeRate.country_code} Rate · {formatMoney(pricePerCoin, currencyCode)} / Coin
+              </span>
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                {minCoins.toLocaleString()} – {maxCoins.toLocaleString()} Coins
+              </span>
             </div>
 
-            {showCustomInput && (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/30 p-3 text-xs">
-                <div className="flex rounded-lg border bg-background p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomInputMode('coins');
-                      setCustomRawInput(String(selectedCoins));
-                    }}
-                    className={`rounded-md px-2.5 py-1 font-semibold ${customInputMode === 'coins' ? 'bg-amber-600 text-white' : 'text-muted-foreground'}`}
-                  >
-                    Coins
-                  </button>
+            {/* Locked two-column amount readout: never shifts/wraps between ₦1,000 and ₦200,000 */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border bg-background/60 p-4">
+              <div className="min-w-0">
+                <span className="text-[11px] font-medium text-muted-foreground block">Coin Quantity</span>
+                <div className="flex items-baseline gap-2 mt-1 whitespace-nowrap">
+                  <span className="font-display text-3xl font-extrabold tabular-nums text-foreground">
+                    {currentCalculation.valid
+                      ? currentCalculation.coins.toLocaleString()
+                      : selectedCoins.toLocaleString()}
+                  </span>
+                  <span className="font-display text-base font-bold text-muted-foreground">Coins</span>
+                </div>
+              </div>
+              <div className="min-w-0 sm:text-right">
+                <span className="text-[11px] font-medium text-muted-foreground block">Amount Payable</span>
+                <p className="font-display text-3xl font-extrabold tabular-nums text-orange-500 whitespace-nowrap mt-1">
+                  {formatMoney(
+                    currentCalculation.valid ? currentCalculation.amount : selectedCoins * pricePerCoin,
+                    currencyCode
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {/* Immediate Amount Editor (visible on load, zero toggle required) */}
+            <div className="space-y-2 rounded-xl border bg-muted/25 p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="buy-coins-amount-input" className="font-semibold text-foreground">
+                  Enter Amount
+                </label>
+                <div className="flex rounded-lg border bg-background p-0.5" role="group" aria-label="Entry mode">
                   <button
                     type="button"
                     onClick={() => {
                       setCustomInputMode('amount');
                       setCustomRawInput(String(selectedCoins * pricePerCoin));
                     }}
-                    className={`rounded-md px-2.5 py-1 font-semibold ${customInputMode === 'amount' ? 'bg-amber-600 text-white' : 'text-muted-foreground'}`}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                      customInputMode === 'amount' ? 'bg-orange-500 text-white' : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
-                    {currencyCode}
+                    {currencyCode} (₦)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomInputMode('coins');
+                      setCustomRawInput(String(selectedCoins));
+                    }}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                      customInputMode === 'coins' ? 'bg-orange-500 text-white' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Coins
                   </button>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
                 <input
+                  id="buy-coins-amount-input"
                   type="number"
                   min={customInputMode === 'coins' ? minCoins : minAmount}
                   max={customInputMode === 'coins' ? maxCoins : maxAmount}
                   step={customInputMode === 'coins' ? 1 : pricePerCoin}
                   value={customRawInput}
                   onChange={(e) => handleCustomRawChange(e.target.value)}
-                  className="w-40 rounded-lg border bg-background px-3 py-1.5 font-mono text-sm font-bold outline-none focus:border-amber-500"
+                  className="w-44 rounded-lg border bg-background px-3 py-2 font-mono text-sm font-bold tabular-nums outline-none focus:border-orange-500"
                 />
                 <span className="text-[11px] text-muted-foreground">
-                  Whole coins only ({formatMoney(pricePerCoin, currencyCode)} multiples)
+                  Whole coins only ({formatMoney(pricePerCoin, currencyCode)} per coin)
                 </span>
               </div>
-            )}
 
-            {/* Draggable / Scrollable Volume-Style Tuner Bar */}
+              {!currentCalculation.valid && currentCalculation.error && (
+                <p className="text-[11px] font-medium text-destructive">{currentCalculation.error}</p>
+              )}
+            </div>
+
+            {/* Draggable / Scrollable Range Selector */}
             <div className="space-y-2.5 pt-1">
               <input
                 type="range"
@@ -563,26 +576,26 @@ function WalletPurchasePage() {
                 value={selectedCoins}
                 onChange={(e) => applyCoinQuantity(Number(e.target.value))}
                 style={{
-                  background: `linear-gradient(to right, rgb(217 119 6) 0%, rgb(245 158 11) ${sliderPercent}%, hsl(var(--muted)) ${sliderPercent}%, hsl(var(--muted)) 100%)`,
+                  background: `linear-gradient(to right, rgb(249 115 22) 0%, rgb(245 158 11) ${sliderPercent}%, hsl(var(--muted)) ${sliderPercent}%, hsl(var(--muted)) 100%)`,
                 }}
-                className="h-3.5 w-full cursor-pointer appearance-none rounded-full outline-none accent-amber-500"
+                className="h-3 w-full cursor-pointer appearance-none rounded-full outline-none accent-orange-500"
               />
-              <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <div className="flex items-center justify-between text-xs font-semibold tabular-nums text-muted-foreground">
                 <span>Min: {formatMoney(minAmount, currencyCode)}</span>
                 <span>Max: {formatMoney(maxAmount, currencyCode)}</span>
               </div>
             </div>
 
-            {currentCalculation.amount >= 100000 && (
-              <div className="flex items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/5 px-3 py-2 text-[11px] text-purple-700 dark:text-purple-300">
+            {currentCalculation.valid && currentCalculation.amount >= 100000 && (
+              <div className="flex items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/5 px-3 py-2 text-[11px] text-purple-300">
                 <Info className="size-3.5 shrink-0" />
                 <span>Orders of {formatMoney(100000, currencyCode)} or more require independent dual verification before coins are credited.</span>
               </div>
             )}
 
-            <div className="pt-2">
+            <div className="pt-1">
               <Button
-                className="w-full h-11 bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm shadow-sm"
+                className="w-full h-11 bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm shadow-sm"
                 disabled={isCreatingOrder || purchasesHeld || Boolean(activeOpenOrder) || !currentCalculation.valid}
                 onClick={() => handleStartOrder()}
               >
@@ -590,55 +603,10 @@ function WalletPurchasePage() {
                   ? 'Creating Purchase Order...'
                   : activeOpenOrder
                     ? `Complete or Cancel Open Order (${activeOpenOrder.payment_reference})`
-                    : `Continue to Bank Transfer · ${formatMoney(currentCalculation.amount, currencyCode)}`}
+                    : 'Continue to Checkout'}
               </Button>
             </div>
           </div>
-
-          {/* Secondary Quick-Purchase Shortcuts in Footer */}
-          {matchingPackages.length > 0 && (
-            <div className="rounded-2xl border bg-card/70 p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Quick-Purchase Shortcuts
-                </h2>
-                <span className="text-[11px] text-muted-foreground">Zero bonus · Direct 1:1 coin rate</span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {matchingPackages.map((pkg) => {
-                  const isActive = selectedCoins === pkg.coin_amount;
-                  return (
-                    <button
-                      key={pkg.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedCoins(pkg.coin_amount);
-                        setCustomRawInput(String(customInputMode === 'coins' ? pkg.coin_amount : pkg.price_amount));
-                        setSelectedPkg(pkg);
-                      }}
-                      className={`rounded-xl border p-3 text-left transition ${
-                        isActive ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/40' : 'border-border bg-background hover:border-amber-500/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-display text-sm font-extrabold text-foreground">
-                          {pkg.coin_amount.toLocaleString()} Coins
-                        </span>
-                        {pkg.badge_text && (
-                          <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-700">
-                            {pkg.badge_text}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs font-semibold text-amber-600 mt-0.5">
-                        {formatMoney(Number(pkg.price_amount), pkg.currency_code)}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </>
       )}
 

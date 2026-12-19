@@ -14,6 +14,7 @@ export interface WalletSummary {
   spendable_balance: number;
   purchased_balance: number;
   free_balance: number;
+  expired_coins?: number;
   next_expiring_at?: string | null;
   next_expiring_coins?: number;
   total_purchased: number;
@@ -1124,6 +1125,59 @@ export async function adminFetchCampaignRules(): Promise<CoinCampaignRule[]> {
     .order('geo_scope_level', { ascending: true });
   if (error) throw error;
   return (data || []) as unknown as CoinCampaignRule[];
+}
+
+export interface AdminProtectionSellerRow {
+  seller_id: string;
+  owner_id: string;
+  email: string | null;
+  storefront_name: string | null;
+  storefront_slug: string | null;
+  mode: 'product' | 'service';
+  status: string;
+  country_code: string | null;
+  base_plan_id: string | null;
+  base_plan_name: string | null;
+  products_total: number;
+  products_published: number;
+  services_total: number;
+  services_published: number;
+  latest_subscription_status: string | null;
+  latest_subscription_plan: string | null;
+  latest_subscription_expires_at: string | null;
+  keep_showroom_active: boolean;
+  keep_showroom_active_until: string | null;
+  keep_showroom_active_reason: string | null;
+  keep_showroom_active_updated_at: string | null;
+  effective_quota: number;
+}
+
+export async function adminListSellersForProtection(): Promise<AdminProtectionSellerRow[]> {
+  const { data, error } = await supabase.rpc('admin_list_sellers_for_protection' as any);
+  if (error) throw error;
+  return (Array.isArray(data) ? data : []) as AdminProtectionSellerRow[];
+}
+
+export async function adminSetKeepShowroomActive(params: {
+  sellerId: string;
+  enabled: boolean;
+  planId?: string | null;
+  until?: string | null;
+  standardPrice?: number | null;
+  standardDurationDays?: number | null;
+  reason: string;
+}): Promise<any> {
+  const { data, error } = await supabase.rpc('admin_set_keep_showroom_active' as any, {
+    p_seller_id: params.sellerId,
+    p_enabled: params.enabled,
+    p_plan_id: params.planId ?? null,
+    p_until: params.until ?? null,
+    p_standard_price: params.standardPrice ?? null,
+    p_standard_duration_days: params.standardDurationDays ?? null,
+    p_reason: params.reason,
+  });
+  if (error) throw error;
+  return data;
 }
 
 export async function adminUpsertCoinCampaignRule(params: {

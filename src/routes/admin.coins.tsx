@@ -62,6 +62,8 @@ import {
   adminUpsertCoinPromotionTier,
   adminFetchCampaignRules,
   adminUpsertCoinCampaignRule,
+  adminListSellersForProtection,
+  adminSetKeepShowroomActive,
   adminSetCoinEmergencyFlag,
   adminSetWalletStatus,
   adminManageStaffRole,
@@ -76,6 +78,7 @@ import {
   CoinClickPricingRule,
   CoinPromotionTier,
   CoinCampaignRule,
+  AdminProtectionSellerRow,
 } from '@/lib/coins';
 
 export const Route = createFileRoute('/admin/coins')({
@@ -188,18 +191,13 @@ function AdminCoinsPage() {
     queryFn: () => adminFetchCampaignRules(),
   });
 
-  const { data: protectedShowrooms = [] } = useQuery({
-    queryKey: ['admin-protected-showrooms'],
-    enabled: isOwner || Boolean(access?.is_support),
-    queryFn: async () => {
-      const { data, error } = await (supabase.from('sellers') as any)
-        .select('id, owner_id, mode, status, keep_showroom_active, keep_showroom_active_until, keep_showroom_active_standard_price, keep_showroom_active_standard_duration_days, keep_showroom_active_reason, storefronts(display_name, slug)')
-        .eq('keep_showroom_active', true)
-        .order('updated_at', { ascending: false });
-      if (error) return [];
-      return (data || []) as any[];
-    },
+  const { data: protectionSellers = [], refetch: refetchProtectionSellers } = useQuery<AdminProtectionSellerRow[]>({
+    queryKey: ['admin-protection-sellers'],
+    enabled: isOwner,
+    queryFn: () => adminListSellersForProtection(),
   });
+  const [protectionFilter, setProtectionFilter] = useState<'with_inventory' | 'expired_sub' | 'protected' | 'all'>('with_inventory');
+  const [protectionBusySellerId, setProtectionBusySellerId] = useState<string | null>(null);
 
   const { data: packages = [], refetch: refetchPackages } = useQuery({
     queryKey: ['admin-coin-packages'],
@@ -543,6 +541,35 @@ function AdminCoinsPage() {
       setActionBanner({ type: 'error', text: err.message || 'Failed to save promotion tier.' });
     } finally {
       setIsSavingTier(false);
+    }
+  };
+
+  const handleToggleSellerProtection = async (seller: AdminProtectionSellerRow, enable: boolean) => {
+    const defaultReason = enable
+      ? 'Existing customer protection — owner-approved showroom continuity arrangement.'
+      : 'Owner explicitly removed Keep Showroom Active protection.';
+    const reason = prompt(
+      `${enable ? 'Enable' : 'Disable'} Keep Showroom Active for ${seller.storefront_name || seller.email || seller.seller_id}? Enter audit reason:`,
+      defaultReason
+    );
+    if (!reason || reason.trim().length < 5) return;
+    setProtectionBusySellerId(seller.seller_id);
+    try {
+      await adminSetKeepShowroomActive({
+        sellerId: seller.seller_id,
+        enabled: enable,
+        until: null,
+        reason: reason.trim(),
+      });
+      setActionBanner({
+        type: 'success',
+        text: `${enable ? 'Enabled' : 'Disabled'} Keep Showroom Active for ${seller.storefront_name || seller.seller_id} (no automatic expiry).`,
+      });
+      await Promise.all([refetchProtectionSellers(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to update Keep Showroom Active protection.' });
+    } finally {
+      setProtectionBusySellerId(null);
     }
   };
 
@@ -1704,36 +1731,118 @@ function AdminCoinsPage() {
           </div>
 
           {/* 4. Existing Customer Protection (Keep Showroom Active) */}
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-3">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-semibold text-sm flex items-center gap-2 text-amber-800 dark:text-amber-200">
                   <ShieldCheck className="h-4 w-4 text-amber-600" />
-                  4. Existing Customer Protection — Keep Showroom Active ({protectedShowrooms.length})
+                  4. Existing Customer Protection — Keep Showroom Active ({protectionSellers.filter((s) => s.keep_showroom_active).length} protected of {protectionSellers.length} sellers)
                 </h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Owner-granted continuity keeps existing sellers&apos; showrooms active during transition without crediting coins or granting free billable clicks. Manage individual sellers in Users &amp; Sellers.
+                  Indefinite owner-approved continuity keeps selected sellers&apos; showrooms active until explicitly disabled. Never auto-expires and never grants free coins or clicks.
                 </p>
               </div>
-              <Link to="/admin/users" className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted">
-                Open Seller Dossiers <ExternalLink className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-            {protectedShowrooms.length > 0 ? (
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {protectedShowrooms.map((ps: any) => (
-                  <div key={ps.id} className="rounded-lg border bg-card p-3 text-xs space-y-1">
-                    <p className="font-bold truncate">{ps.storefronts?.display_name || ps.id}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Mode: {ps.mode} · Until: {ps.keep_showroom_active_until ? new Date(ps.keep_showroom_active_until).toLocaleDateString() : 'Indefinite'}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground truncate">{ps.keep_showroom_active_reason}</p>
-                  </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'with_inventory', label: 'With Inventory' },
+                    { id: 'expired_sub', label: 'Expired Plans' },
+                    { id: 'protected', label: 'Protected Only' },
+                    { id: 'all', label: 'All Sellers' },
+                  ] as const
+                ).map((f) => (
+                  <Button
+                    key={f.id}
+                    size="sm"
+                    variant={protectionFilter === f.id ? 'default' : 'outline'}
+                    onClick={() => setProtectionFilter(f.id)}
+                    className="h-7 text-[11px]"
+                  >
+                    {f.label}
+                  </Button>
                 ))}
+                <Link to="/admin/users" className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-muted">
+                  Dossiers <ExternalLink className="h-3 w-3" />
+                </Link>
               </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">No sellers currently have Keep Showroom Active protection assigned.</p>
-            )}
+            </div>
+
+            <div className="overflow-x-auto max-h-96 overflow-y-auto rounded-lg border bg-card">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b bg-muted/30 text-muted-foreground sticky top-0">
+                  <tr>
+                    <th className="p-3">Showroom / Seller</th>
+                    <th className="p-3">Inventory</th>
+                    <th className="p-3">Latest Plan / Status</th>
+                    <th className="p-3">Protection Status</th>
+                    <th className="p-3 text-right">Owner Control</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {protectionSellers
+                    .filter((s) => {
+                      if (protectionFilter === 'protected') return s.keep_showroom_active;
+                      if (protectionFilter === 'expired_sub') return s.latest_subscription_status === 'expired';
+                      if (protectionFilter === 'with_inventory') return s.products_total > 0 || s.services_total > 0;
+                      return true;
+                    })
+                    .map((s) => (
+                      <tr key={s.seller_id} className="hover:bg-muted/10">
+                        <td className="p-3">
+                          <p className="font-bold text-foreground">{s.storefront_name || '(No Storefront)'}</p>
+                          <p className="text-[11px] text-muted-foreground">{s.email || s.seller_id}</p>
+                        </td>
+                        <td className="p-3">
+                          {s.mode === 'service'
+                            ? `${s.services_published}/${s.services_total} services`
+                            : `${s.products_published}/${s.products_total} products`}
+                        </td>
+                        <td className="p-3">
+                          <span className="font-medium block">{s.latest_subscription_plan || s.base_plan_name || 'Starter'}</span>
+                          <span className="text-[11px] text-muted-foreground">
+                            {s.latest_subscription_status || 'no sub'} · Quota: {s.effective_quota}
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              s.keep_showroom_active
+                                ? 'bg-emerald-500/15 text-emerald-700'
+                                : 'bg-muted text-muted-foreground'
+                            }`}
+                          >
+                            {s.keep_showroom_active
+                              ? s.keep_showroom_active_until
+                                ? `Protected until ${new Date(s.keep_showroom_active_until).toLocaleDateString()}`
+                                : 'Protected (No Expiry)'
+                              : 'Inactive'}
+                          </span>
+                          {s.keep_showroom_active_updated_at && s.keep_showroom_active && (
+                            <span className="block text-[10px] text-muted-foreground mt-0.5">
+                              Enabled {new Date(s.keep_showroom_active_updated_at).toLocaleDateString()}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3 text-right">
+                          <Button
+                            size="sm"
+                            variant={s.keep_showroom_active ? 'outline' : 'default'}
+                            disabled={protectionBusySellerId === s.seller_id}
+                            onClick={() => handleToggleSellerProtection(s, !s.keep_showroom_active)}
+                            className={s.keep_showroom_active ? 'h-7 text-xs text-destructive border-destructive/40' : 'h-7 text-xs bg-amber-600 hover:bg-amber-700 text-white'}
+                          >
+                            {protectionBusySellerId === s.seller_id
+                              ? 'Saving...'
+                              : s.keep_showroom_active
+                                ? 'Disable Protection'
+                                : 'Enable Keep Active'}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* Modals for Promotion Config */}
