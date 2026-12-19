@@ -40,7 +40,7 @@ export const Route = createFileRoute('/wallet')({
   component: WalletPage,
 });
 
-// Reuse exact existing PlanIcon asset keys for the four configured promotion zones
+// Reuse the three established PlanIcon assets; the entry-level ₦50–₦250 range has no icon.
 const PROMOTION_ZONE_ICON_MAP: Record<string, string> = {
   engraved_gold_priority: 'boxes',
   rose_gold_featured: 'package-check',
@@ -233,9 +233,9 @@ function WalletPage() {
   }, [tunerTiers.length, tunerStepIndex]);
 
   const selectedTier: CoinPromotionTier | null = tunerTiers[tunerStepIndex] || null;
-  const selectedStepCoins = selectedTier
-    ? (selectedTier.click_coin_cost ?? selectedTier.tuner_step_order)
-    : 1;
+  // Tuner position represents the selected 1–20 coin promotion level.
+  // click_coin_cost is a separate commercial charge and must never change this display.
+  const selectedStepCoins = selectedTier ? selectedTier.tuner_step_order : 1;
   const tunerThumbPercent =
     tunerTiers.length > 1 ? (tunerStepIndex / (tunerTiers.length - 1)) * 100 : 0;
 
