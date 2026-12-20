@@ -134,7 +134,7 @@ export function SiteHeader() {
             {user && seller?.store?.slug && (
               <button type="button" onClick={() => void copyShowroomLink()} className="flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold hover:bg-secondary">
                 {showroomLinkCopied ? <Check className="size-5 text-emerald-500" /> : <Copy className="size-5 text-primary" />}
-                {seller?.mode === 'service' ? (showroomLinkCopied ? 'Profile Link Copied' : 'Copy Profile Link') : (showroomLinkCopied ? 'Showroom Link Copied' : 'Copy Showroom Link')}
+                {showroomLinkCopied ? (seller?.mode === 'service' ? 'Profile Link Copied' : 'Showroom Link Copied') : 'Share Store'}
               </button>
             )}
 
