@@ -580,27 +580,6 @@ function WalletPage() {
               )}
             </div>
 
-            {/* Selected Tier display: Entry promotion (₦50–₦250) renders NO banner or icon */}
-            {selectedTier && (
-              selectedZoneIconKey ? (
-                <div
-                  data-testid="selected-tier-banner"
-                  className="flex items-center justify-between gap-3 rounded-xl border border-orange-500/30 bg-orange-500/10 px-3.5 py-2"
-                >
-                  <p className="text-xs font-bold text-foreground truncate">{selectedTier.tier_label}</p>
-                  {selectedTier.banner_label && (
-                    <span className="text-[11px] text-orange-400 font-medium truncate">
-                      {selectedTier.banner_label}
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <p data-testid="entry-tier-label" className="text-xs font-semibold text-muted-foreground">
-                  {selectedTier.tier_label}
-                </p>
-              )
-            )}
-
             {/* Retained 4 non-starter promotion logos grouped cleanly in one section (₦300–₦1,000) */}
             {distinctIconZones.length > 0 && (
               <div className="rounded-xl border border-border/70 bg-zinc-950/40 p-2.5">
@@ -641,32 +620,6 @@ function WalletPage() {
                 trackClassName="bg-white/15"
               />
 
-              <div
-                className="grid grid-cols-10 sm:grid-cols-[repeat(20,minmax(0,1fr))] gap-1 pt-1"
-                role="group"
-                aria-label="All 20 promotion steps"
-              >
-                {tunerTiers.map((tier, idx) => {
-                  const active = idx === tunerStepIndex;
-                  const stepCoins = tier.click_coin_cost ?? tier.tuner_step_order;
-                  return (
-                    <button
-                      key={tier.id || tier.tuner_step_order}
-                      type="button"
-                      aria-label={`Step ${tier.tuner_step_order}: ${stepCoins} ${stepCoins === 1 ? 'Coin' : 'Coins'}, ${formatMoney(tier.click_price_fiat, tunerConfig.currency_code || 'NGN')}`}
-                      aria-pressed={active}
-                      onClick={() => setTunerStepIndex(idx)}
-                      className={`h-7 rounded-md text-[10px] font-bold tabular-nums transition ${
-                        active
-                          ? 'bg-orange-500 text-white shadow-sm'
-                          : 'bg-white/5 text-muted-foreground hover:bg-white/10 hover:text-foreground'
-                      }`}
-                    >
-                      {stepCoins}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
             {/* Compact refresh / promotion status line directly beneath tuner */}
