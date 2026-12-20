@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Coins,
-  Globe2,
   History,
   Info,
   Layers,
@@ -231,9 +230,7 @@ function WalletPage() {
   }, [tunerTiers.length, tunerStepIndex]);
 
   const selectedTier: CoinPromotionTier | null = tunerTiers[tunerStepIndex] || null;
-  const selectedStepCoins = selectedTier
-    ? (selectedTier.click_coin_cost ?? selectedTier.tuner_step_order)
-    : 1;
+  const selectedStepCoins = selectedTier ? selectedTier.tuner_step_order : 1;
   const selectedZoneIconKey = resolvePromotionTierIconKey(selectedTier?.tier_code);
 
   // Derive distinct icon zones directly from backend tuner configuration (excludes entry_promotion which has no icon/banner)
@@ -413,12 +410,6 @@ function WalletPage() {
           <h1 id="wallet-overview-heading" className="font-display text-lg font-bold tracking-tight text-foreground">
             Zitro Wallet
           </h1>
-          {billingCountry && (
-            <span className="inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
-              <Globe2 className="size-3 text-orange-500" />
-              {billingCountry}
-            </span>
-          )}
         </div>
 
         <div className="space-y-1">
