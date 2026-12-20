@@ -123,6 +123,108 @@ export interface CoinPromotionTier {
   effective_to?: string | null;
 }
 
+export const NIGERIA_PROMOTION_REFRESH_HOURS: readonly number[] = [
+  48, 46, 43, 41, 38, 36, 33, 31, 28, 26,
+  23, 21, 18, 16, 13, 11, 8, 6, 3, 1,
+] as const;
+
+export const PROMOTION_ZONE_ICON_MAP: Record<string, string | null> = {
+  entry_promotion: null,
+  engraved_gold_priority: 'boxes',
+  rose_gold_featured: 'package-check',
+  imperial_gold_spotlight: 'gem',
+  imperial_crown_sovereign: 'crown',
+};
+
+export function resolvePromotionTierIconKey(tierCode?: string | null): string | null {
+  if (!tierCode) return null;
+  return Object.prototype.hasOwnProperty.call(PROMOTION_ZONE_ICON_MAP, tierCode)
+    ? PROMOTION_ZONE_ICON_MAP[tierCode]
+    : null;
+}
+
+export interface PromotionTunerStepSpec {
+  tuner_step_order: number;
+  click_price_fiat: number;
+  click_coin_cost: number;
+  refresh_interval_hours: number;
+  tier_code: string;
+  tier_label: string;
+  ring_key: string;
+  banner_label: string;
+  is_active: boolean;
+}
+
+export function buildNigeriaPromotionTunerSpec(): PromotionTunerStepSpec[] {
+  return NIGERIA_PROMOTION_REFRESH_HOURS.map((refreshHours, index) => {
+    const step = index + 1;
+    const clickPriceFiat = step * 50;
+    if (step <= 5) {
+      return {
+        tuner_step_order: step,
+        click_price_fiat: clickPriceFiat,
+        click_coin_cost: step,
+        refresh_interval_hours: refreshHours,
+        tier_code: 'entry_promotion',
+        tier_label: 'Entry Promotion',
+        ring_key: 'none',
+        banner_label: '',
+        is_active: true,
+      };
+    }
+    if (step <= 10) {
+      return {
+        tuner_step_order: step,
+        click_price_fiat: clickPriceFiat,
+        click_coin_cost: step,
+        refresh_interval_hours: refreshHours,
+        tier_code: 'engraved_gold_priority',
+        tier_label: 'Engraved Gold Priority',
+        ring_key: 'engraved_gold',
+        banner_label: 'Priority Discovery',
+        is_active: true,
+      };
+    }
+    if (step <= 15) {
+      return {
+        tuner_step_order: step,
+        click_price_fiat: clickPriceFiat,
+        click_coin_cost: step,
+        refresh_interval_hours: refreshHours,
+        tier_code: 'rose_gold_featured',
+        tier_label: 'Rose Gold Featured',
+        ring_key: 'rose_gold',
+        banner_label: 'Featured Placement',
+        is_active: true,
+      };
+    }
+    if (step <= 19) {
+      return {
+        tuner_step_order: step,
+        click_price_fiat: clickPriceFiat,
+        click_coin_cost: step,
+        refresh_interval_hours: refreshHours,
+        tier_code: 'imperial_gold_spotlight',
+        tier_label: 'Imperial Gold Spotlight',
+        ring_key: 'gold_dark',
+        banner_label: 'Top Discovery Spotlight',
+        is_active: true,
+      };
+    }
+    return {
+      tuner_step_order: step,
+      click_price_fiat: clickPriceFiat,
+      click_coin_cost: step,
+      refresh_interval_hours: refreshHours,
+      tier_code: 'imperial_crown_sovereign',
+      tier_label: 'Imperial Crown Sovereign',
+      ring_key: 'double_gold',
+      banner_label: 'Imperial Crown Sovereign',
+      is_active: true,
+    };
+  });
+}
+
 export interface CoinPromotionTunerConfig {
   country_code: string | null;
   currency_code?: string | null;

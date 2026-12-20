@@ -1,20 +1,23 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Building2,
   CheckCircle2,
+  Clock,
   Coins,
   Copy,
   Globe2,
   History,
-  Info,
   ShieldAlert,
+  Upload,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { FileDropzone } from '@/components/FileDropzone';
+import { TunerSlider } from '@/components/TunerSlider';
 import { pageHead } from '@/lib/seo';
 import { formatMoney } from '@/lib/format';
 import { supabase } from '@/integrations/supabase/client';
@@ -42,14 +45,16 @@ export const Route = createFileRoute('/wallet_/purchase')({
 });
 
 function WalletPurchasePage() {
+  const queryClient = useQueryClient();
   const [selectedCoins, setSelectedCoins] = useState<number>(150);
-  const [customInputMode, setCustomInputMode] = useState<'coins' | 'amount'>('amount');
-  const [customRawInput, setCustomRawInput] = useState<string>('7500');
+  const [customInputMode, setCustomInputMode] = useState<'coins' | 'amount'>('coins');
+  const [customRawInput, setCustomRawInput] = useState<string>('150');
   const [selectedCountryPick, setSelectedCountryPick] = useState<string>('');
   const [isConfirmingCountry, setIsConfirmingCountry] = useState(false);
 
   const [activeOrder, setActiveOrder] = useState<any | null>(null);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [checkoutStep, setCheckoutStep] = useState<'bank_details' | 'upload_receipt'>('bank_details');
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
@@ -149,10 +154,6 @@ function WalletPurchasePage() {
     });
   }, [customRawInput, customInputMode, selectedCoins, pricePerCoin, minCoins, maxCoins, activeRate?.currency_symbol]);
 
-  const sliderPercent = maxCoins > minCoins
-    ? Math.min(100, Math.max(0, ((selectedCoins - minCoins) / (maxCoins - minCoins)) * 100))
-    : 0;
-
   const activeOpenOrder = useMemo(
     () => orders.find((o) => ['pending', 'processing', 'proof_submitted', 'under_review', 'awaiting_second_review'].includes(o.status)),
     [orders]
@@ -160,16 +161,20 @@ function WalletPurchasePage() {
 
   const openBankModalFromOrder = (order: any) => {
     setActiveOrder({
-      orderId: order.order_id ?? order.id,
+      orderId: order.orderId ?? order.order_id ?? order.id,
       reference: order.reference ?? order.payment_reference,
-      coinsPurchased: order.coins_purchased,
-      totalCoins: order.total_coins,
-      priceAmount: order.price_amount,
-      currencyCode: order.currency_code,
-      packageTitle: order.package_title || 'Zitro Coins',
-      receivingAccounts: order.receiving_accounts || fallbackReceivingAccounts,
+      coinsPurchased: order.coinsPurchased ?? order.coins_purchased ?? order.totalCoins ?? order.total_coins,
+      totalCoins: order.totalCoins ?? order.total_coins,
+      priceAmount: order.amount ?? order.priceAmount ?? order.price_amount,
+      currencyCode: order.currency ?? order.currencyCode ?? order.currency_code,
+      packageTitle: order.packageTitle ?? order.package_title ?? 'Zitro Coins',
+      receivingAccounts: order.receivingAccounts ?? order.receiving_accounts ?? fallbackReceivingAccounts,
     });
+    setCheckoutStep('bank_details');
     setOrderModalOpen(true);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const handleConfirmCountry = async () => {
@@ -254,13 +259,26 @@ function WalletPurchasePage() {
     setUploadingReceipt(true);
     setErrorBanner(null);
     try {
+      const submittedRef = activeOrder.reference;
+      const submittedCoins = Number(activeOrder.totalCoins);
+      const submittedAmount = Number(activeOrder.priceAmount);
+      const submittedCurrency = activeOrder.currencyCode;
+
       await submitCoinPurchasePaymentProof(activeOrder.orderId, receiptProofId, paymentNarration);
       setOrderModalOpen(false);
+      setCheckoutStep('bank_details');
       setActiveOrder(null);
       setSuccessBanner(
-        `Your payment proof has been submitted for verification (${activeOrder.reference}). Bank verification is in progress. Coins are credited only after verified bank settlement.`
+        `Your payment is now in process (${submittedRef}) for ${submittedCoins.toLocaleString()} Coins (${formatMoney(submittedAmount, submittedCurrency)}). Verification notification has been sent—coins will be credited after bank settlement is confirmed.`
       );
-      await Promise.all([refetchOrders(), refetchWallet()]);
+      toast.info('Payment checkout is now in process', {
+        description: `Order ${submittedRef} receipt submitted. You will be notified once verified.`,
+      });
+      await Promise.all([
+        refetchOrders(),
+        refetchWallet(),
+        queryClient.invalidateQueries({ queryKey: ['notifications-feed'] }),
+      ]);
     } catch (err: any) {
       setErrorBanner(err.message || 'Failed to submit payment verification proof.');
     } finally {
@@ -358,12 +376,13 @@ function WalletPurchasePage() {
       )}
 
       {successBanner && (
-        <div className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-800 dark:text-emerald-200">
-          <CheckCircle2 className="size-4 shrink-0 mt-0.5 text-emerald-600" />
+        <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-200">
+          <Clock className="size-4 shrink-0 mt-0.5 text-amber-500" />
           <div className="flex-1 space-y-2">
+            <p className="font-bold">Payment Processing Notice</p>
             <p className="font-medium leading-relaxed">{successBanner}</p>
             <Link to="/activity" search={{ section: 'orders' } as any} className="inline-block font-bold underline">
-              View Verification Status in Activity →
+              View Processing Status in Activity →
             </Link>
           </div>
           <button onClick={() => setSuccessBanner(null)}><X className="size-4" /></button>
@@ -431,6 +450,247 @@ function WalletPurchasePage() {
             Coin checkout is currently inactive for your confirmed country pending local settlement readiness.
           </p>
         </div>
+      ) : orderModalOpen && activeOrder ? (
+        /* Two-Page Sequential Checkout Flow */
+        checkoutStep === 'bank_details' ? (
+          /* Checkout Page 1: Bank Settlement Details */
+          <section aria-labelledby="checkout-bank-heading" className="rounded-2xl border bg-card p-6 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
+              <div>
+                <span className="inline-flex items-center rounded-full bg-orange-500/15 px-2.5 py-0.5 text-[11px] font-bold text-orange-500 mb-1.5">
+                  Checkout Step 1 of 2 · Bank Transfer Details
+                </span>
+                <h2 id="checkout-bank-heading" className="font-display text-xl font-bold text-foreground">
+                  Bank Settlement Details
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Order Reference: <strong className="font-mono text-foreground">{activeOrder.reference}</strong>
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setOrderModalOpen(false)}
+                className="text-xs"
+              >
+                Pay Later
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border bg-muted/30 p-4 text-xs">
+              <div>
+                <span className="text-muted-foreground block">Coins You Are Purchasing</span>
+                <span className="font-display text-2xl font-extrabold tabular-nums text-foreground">
+                  {Number(activeOrder.totalCoins).toLocaleString()} Coins
+                </span>
+              </div>
+              <div className="sm:text-right">
+                <span className="text-muted-foreground block">Exact Amount to Transfer</span>
+                <span className="font-display text-2xl font-extrabold tabular-nums text-orange-500">
+                  {formatMoney(Number(activeOrder.priceAmount), activeOrder.currencyCode)}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border bg-muted/20 p-4 space-y-3 text-xs">
+              {modalBankAccount ? (
+                <div className="space-y-2 font-mono">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground font-sans">Bank Name:</span>
+                    <span className="font-bold text-right">{modalBankAccount.bank_name}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground font-sans">Account Name:</span>
+                    <span className="font-bold text-right">{modalBankAccount.account_name}</span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border bg-card p-2.5">
+                    <span className="text-muted-foreground font-sans">Account Number:</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm tracking-wider tabular-nums">{modalBankAccount.account_number}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs gap-1"
+                        onClick={() => handleCopyText(modalBankAccount.account_number, 'account')}
+                      >
+                        {copiedAccount ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+                        {copiedAccount ? 'Copied' : 'Copy'}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border bg-card p-2.5">
+                    <span className="text-muted-foreground font-sans">Narration / Ref:</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-xs">{activeOrder.reference}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs gap-1"
+                        onClick={() => handleCopyText(activeOrder.reference, 'ref')}
+                      >
+                        {copiedRef ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+                        {copiedRef ? 'Copied' : 'Copy'}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-center text-muted-foreground">No active receiving bank account found for {activeOrder.currencyCode}.</p>
+              )}
+
+              <p className="text-[11px] text-muted-foreground">
+                Transfer the exact amount above using your order reference. Coins are credited only after verified bank settlement.
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row gap-3 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                className="sm:w-1/3 h-11 text-xs"
+                onClick={() => setOrderModalOpen(false)}
+              >
+                Pay Later
+              </Button>
+              <Button
+                type="button"
+                className="sm:w-2/3 h-11 bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm shadow-sm"
+                onClick={() => {
+                  setCheckoutStep('upload_receipt');
+                  if (typeof window !== 'undefined') {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+              >
+                I have made the payment
+              </Button>
+            </div>
+          </section>
+        ) : (
+          /* Checkout Page 2: Upload Payment Receipt */
+          <section aria-labelledby="checkout-receipt-heading" className="rounded-2xl border bg-card p-6 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
+              <div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/15 px-2.5 py-0.5 text-[11px] font-bold text-orange-500 mb-1.5">
+                  <Upload className="size-3" />
+                  Checkout Step 2 of 2 · Receipt Submission
+                </span>
+                <h2 id="checkout-receipt-heading" className="font-display text-xl font-bold text-foreground">
+                  Upload Payment Receipt
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Screenshot your payment receipt and upload it here.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setCheckoutStep('bank_details')}
+                className="text-xs gap-1"
+              >
+                <ArrowLeft className="size-3.5" />
+                Back to Bank Details
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-4 py-3 text-xs">
+              <span>
+                Order <strong className="font-mono text-foreground">{activeOrder.reference}</strong>
+              </span>
+              <span className="font-bold tabular-nums text-foreground">
+                {Number(activeOrder.totalCoins).toLocaleString()} Coins · {formatMoney(Number(activeOrder.priceAmount), activeOrder.currencyCode)}
+              </span>
+            </div>
+
+            <div className="space-y-4">
+              {receiptPreview ? (
+                <div className="flex items-center gap-3 rounded-xl border bg-muted/20 p-3">
+                  <img src={receiptPreview} alt="Receipt preview" className="size-16 rounded object-cover border" />
+                  <div className="flex-1 text-xs">
+                    <p className="font-bold text-emerald-600 flex items-center gap-1">
+                      <CheckCircle2 className="size-3.5" /> Receipt Uploaded
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">Ready to submit for verification</p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="text-xs"
+                    onClick={() => {
+                      setReceiptProofId(null);
+                      setReceiptPreview(null);
+                    }}
+                  >
+                    Change
+                  </Button>
+                </div>
+              ) : (
+                <FileDropzone
+                  title="Screenshot your payment receipt and upload it here"
+                  mobileTitle="Tap to upload payment receipt screenshot"
+                  guidance="PNG, JPG, JPEG or WebP up to 10 MB"
+                  accept={IMAGE_ACCEPT}
+                  disabled={uploadingReceipt}
+                  validate={validateImage}
+                  onFiles={async (files, report) => {
+                    const file = files[0];
+                    if (!file || !userId) return;
+                    setUploadingReceipt(true);
+                    setErrorBanner(null);
+                    report(file, { state: 'uploading' });
+                    try {
+                      const res = await uploadMedia({ target: { kind: 'receipt', id: userId }, file });
+                      if (!res.ok) throw new Error((res as any).message ?? 'Failed to upload receipt');
+                      setReceiptProofId((res as any).mediaId);
+                      setReceiptPreview(URL.createObjectURL(file));
+                      report(file, { state: 'completed' });
+                    } catch (err: any) {
+                      report(file, { state: 'failed', message: err.message || 'Receipt upload failed.' });
+                      setErrorBanner(err.message || 'Receipt upload failed.');
+                    } finally {
+                      setUploadingReceipt(false);
+                    }
+                  }}
+                />
+              )}
+
+              <div>
+                <label className="text-[11px] font-semibold text-muted-foreground">Optional Transfer Notes / Narration</label>
+                <input
+                  type="text"
+                  value={paymentNarration}
+                  onChange={(e) => setPaymentNarration(e.target.value)}
+                  placeholder="Sender name or bank session ID..."
+                  className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-xs outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row gap-3 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="sm:w-1/3 h-11 text-xs"
+                  onClick={() => setCheckoutStep('bank_details')}
+                >
+                  Back
+                </Button>
+                <Button
+                  type="button"
+                  className="sm:w-2/3 h-11 bg-orange-500 hover:bg-orange-600 text-white font-bold text-sm shadow-sm"
+                  disabled={!receiptProofId || uploadingReceipt}
+                  onClick={handleSubmitProof}
+                >
+                  {uploadingReceipt ? 'Processing Checkout...' : 'Done'}
+                </Button>
+              </div>
+            </div>
+          </section>
+        )
       ) : (
         <>
           {/* Active Open Order Notice */}
@@ -520,18 +780,6 @@ function WalletPurchasePage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setCustomInputMode('amount');
-                      setCustomRawInput(String(selectedCoins * pricePerCoin));
-                    }}
-                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
-                      customInputMode === 'amount' ? 'bg-orange-500 text-white' : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {currencyCode} (₦)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
                       setCustomInputMode('coins');
                       setCustomRawInput(String(selectedCoins));
                     }}
@@ -540,6 +788,18 @@ function WalletPurchasePage() {
                     }`}
                   >
                     Coins
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomInputMode('amount');
+                      setCustomRawInput(String(selectedCoins * pricePerCoin));
+                    }}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                      customInputMode === 'amount' ? 'bg-orange-500 text-white' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {currencyCode} (₦)
                   </button>
                 </div>
               </div>
@@ -565,33 +825,22 @@ function WalletPurchasePage() {
               )}
             </div>
 
-            {/* Draggable / Scrollable Range Selector */}
+            {/* Draggable / Scrollable Range Selector with orange progress track */}
             <div className="space-y-2.5 pt-1">
-              <input
-                type="range"
-                aria-label="Select coin quantity"
+              <TunerSlider
+                ariaLabel="Select coin quantity"
                 min={minCoins}
                 max={maxCoins}
                 step={1}
                 value={selectedCoins}
-                onChange={(e) => applyCoinQuantity(Number(e.target.value))}
-                style={{
-                  background: `linear-gradient(to right, rgb(249 115 22) 0%, rgb(245 158 11) ${sliderPercent}%, hsl(var(--muted)) ${sliderPercent}%, hsl(var(--muted)) 100%)`,
-                }}
-                className="h-3 w-full cursor-pointer appearance-none rounded-full outline-none accent-orange-500"
+                onValueChange={applyCoinQuantity}
+                trackClassName="bg-muted"
               />
               <div className="flex items-center justify-between text-xs font-semibold tabular-nums text-muted-foreground">
                 <span>Min: {formatMoney(minAmount, currencyCode)}</span>
                 <span>Max: {formatMoney(maxAmount, currencyCode)}</span>
               </div>
             </div>
-
-            {currentCalculation.valid && currentCalculation.amount >= 100000 && (
-              <div className="flex items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/5 px-3 py-2 text-[11px] text-purple-300">
-                <Info className="size-3.5 shrink-0" />
-                <span>Orders of {formatMoney(100000, currencyCode)} or more require independent dual verification before coins are credited.</span>
-              </div>
-            )}
 
             <div className="pt-1">
               <Button
@@ -608,168 +857,6 @@ function WalletPurchasePage() {
             </div>
           </div>
         </>
-      )}
-
-      {/* Bank Transfer & Receipt Proof Modal */}
-      {orderModalOpen && activeOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl border bg-card p-6 shadow-2xl space-y-4 my-auto">
-            <div className="flex items-start justify-between border-b pb-3">
-              <div>
-                <h3 className="font-display text-lg font-bold text-foreground">Bank Settlement Verification</h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Order Reference: <strong className="font-mono text-foreground">{activeOrder.reference}</strong>
-                </p>
-              </div>
-              <button onClick={() => setOrderModalOpen(false)} className="text-muted-foreground hover:text-foreground">
-                <X className="size-5" />
-              </button>
-            </div>
-
-            <div className="rounded-xl border bg-muted/30 p-4 space-y-3 text-xs">
-              <div className="flex items-center justify-between border-b pb-2.5">
-                <div>
-                  <span className="text-muted-foreground block">Exact Amount to Transfer</span>
-                  <span className="font-display text-xl font-extrabold text-amber-600">
-                    {formatMoney(Number(activeOrder.priceAmount), activeOrder.currencyCode)}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="text-muted-foreground block">Coins to Credit</span>
-                  <span className="font-display text-lg font-bold text-foreground">
-                    {Number(activeOrder.totalCoins).toLocaleString()} Coins
-                  </span>
-                </div>
-              </div>
-
-              {modalBankAccount ? (
-                <div className="space-y-1.5 font-mono">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground font-sans">Bank Name:</span>
-                    <span className="font-bold">{modalBankAccount.bank_name}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground font-sans">Account Name:</span>
-                    <span className="font-bold">{modalBankAccount.account_name}</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border bg-card p-2">
-                    <span className="text-muted-foreground font-sans">Account Number:</span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm tracking-wider">{modalBankAccount.account_number}</span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs gap-1"
-                        onClick={() => handleCopyText(modalBankAccount.account_number, 'account')}
-                      >
-                        {copiedAccount ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
-                        {copiedAccount ? 'Copied' : 'Copy'}
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border bg-card p-2">
-                    <span className="text-muted-foreground font-sans">Narration / Ref:</span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-xs">{activeOrder.reference}</span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs gap-1"
-                        onClick={() => handleCopyText(activeOrder.reference, 'ref')}
-                      >
-                        {copiedRef ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
-                        {copiedRef ? 'Copied' : 'Copy'}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-center text-muted-foreground">No active receiving bank account found for {activeOrder.currencyCode}.</p>
-              )}
-
-              <p className="text-[11px] text-muted-foreground">
-                Coins are credited only after verified bank settlement using your locked exchange rate.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              {receiptPreview ? (
-                <div className="flex items-center gap-3 rounded-xl border bg-muted/20 p-3">
-                  <img src={receiptPreview} alt="Receipt preview" className="size-16 rounded object-cover border" />
-                  <div className="flex-1 text-xs">
-                    <p className="font-bold text-emerald-600 flex items-center gap-1">
-                      <CheckCircle2 className="size-3.5" /> Receipt Uploaded
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">Ready for payment review submission</p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-xs"
-                    onClick={() => {
-                      setReceiptProofId(null);
-                      setReceiptPreview(null);
-                    }}
-                  >
-                    Change
-                  </Button>
-                </div>
-              ) : (
-                <FileDropzone
-                  title="Drag & drop transfer receipt screenshot"
-                  mobileTitle="Tap to upload payment receipt"
-                  guidance="PNG, JPG, JPEG or WebP up to 10 MB"
-                  accept={IMAGE_ACCEPT}
-                  disabled={uploadingReceipt}
-                  validate={validateImage}
-                  onFiles={async (files, report) => {
-                    const file = files[0];
-                    if (!file || !userId) return;
-                    setUploadingReceipt(true);
-                    setErrorBanner(null);
-                    report(file, { state: 'uploading' });
-                    try {
-                      const res = await uploadMedia({ target: { kind: 'receipt', id: userId }, file });
-                      if (!res.ok) throw new Error((res as any).message ?? 'Failed to upload receipt');
-                      setReceiptProofId((res as any).mediaId);
-                      setReceiptPreview(URL.createObjectURL(file));
-                      report(file, { state: 'completed' });
-                    } catch (err: any) {
-                      report(file, { state: 'failed', message: err.message || 'Receipt upload failed.' });
-                      setErrorBanner(err.message || 'Receipt upload failed.');
-                    } finally {
-                      setUploadingReceipt(false);
-                    }
-                  }}
-                />
-              )}
-
-              <div>
-                <label className="text-[11px] font-semibold text-muted-foreground">Optional Transfer Notes / Narration</label>
-                <input
-                  type="text"
-                  value={paymentNarration}
-                  onChange={(e) => setPaymentNarration(e.target.value)}
-                  placeholder="Sender name or bank session ID..."
-                  className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-xs outline-none focus:border-amber-500"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <Button variant="outline" className="w-1/2 text-xs" onClick={() => setOrderModalOpen(false)}>
-                  Pay Later
-                </Button>
-                <Button
-                  className="w-1/2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs"
-                  disabled={!receiptProofId || uploadingReceipt}
-                  onClick={handleSubmitProof}
-                >
-                  {uploadingReceipt ? 'Submitting...' : 'Submit Payment Proof'}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );

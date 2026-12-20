@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PlanIcon } from '@/components/PlanIcon';
+import { TunerSlider } from '@/components/TunerSlider';
 import { pageHead } from '@/lib/seo';
 import { formatMoney } from '@/lib/format';
 import { supabase } from '@/integrations/supabase/client';
@@ -30,6 +31,7 @@ import {
   fetchPromotionTunerConfig,
   fetchWalletSummary,
   launchCoinCampaign,
+  resolvePromotionTierIconKey,
 } from '@/lib/coins';
 
 export const Route = createFileRoute('/wallet')({
@@ -39,18 +41,6 @@ export const Route = createFileRoute('/wallet')({
     }),
   component: WalletPage,
 });
-
-// Reuse exact existing PlanIcon asset keys for the four configured promotion zones
-const PROMOTION_ZONE_ICON_MAP: Record<string, string> = {
-  classic_gold_boost: 'package',
-  engraved_gold_priority: 'boxes',
-  rose_gold_featured: 'package-check',
-  imperial_gold_spotlight: 'gem',
-};
-
-function resolveZoneIconKey(tierCode: string): string {
-  return PROMOTION_ZONE_ICON_MAP[tierCode] || 'package';
-}
 
 function WalletPage() {
   const [breakdownOpen, setBreakdownOpen] = useState(false);
@@ -101,7 +91,13 @@ function WalletPage() {
 
   const billingCountry = eligibility?.billing_country_code ?? wallet?.billing_country_code ?? null;
 
-  const { data: tunerConfig } = useQuery({
+  const {
+    data: tunerConfig,
+    isLoading: isLoadingTuner,
+    isError: isErrorTuner,
+    error: tunerError,
+    refetch: refetchTuner,
+  } = useQuery({
     queryKey: ['promotion-tuner-config', userId, billingCountry],
     enabled: !!userId,
     queryFn: () => fetchPromotionTunerConfig(billingCountry),
@@ -126,7 +122,7 @@ function WalletPage() {
     },
   });
 
-  const { data: sellerListings = [] } = useQuery({
+  const { data: sellerListingsData } = useQuery({
     queryKey: ['wallet-campaign-listings', sellerRecord?.id],
     enabled: !!sellerRecord?.id && studioOpen,
     queryFn: async () => {
@@ -146,6 +142,7 @@ function WalletPage() {
       }>;
     },
   });
+  const sellerListings = useMemo(() => sellerListingsData ?? [], [sellerListingsData]);
 
   const { data: countries = [] } = useQuery({
     queryKey: ['campaign-countries'],
@@ -237,18 +234,19 @@ function WalletPage() {
   const selectedStepCoins = selectedTier
     ? (selectedTier.click_coin_cost ?? selectedTier.tuner_step_order)
     : 1;
-  const tunerThumbPercent =
-    tunerTiers.length > 1 ? (tunerStepIndex / (tunerTiers.length - 1)) * 100 : 0;
+  const selectedZoneIconKey = resolvePromotionTierIconKey(selectedTier?.tier_code);
 
-  // Derive distinct zones directly from backend tuner configuration
-  const distinctZones = useMemo(() => {
-    const seen = new Map<string, { tierCode: string; firstStepIdx: number; iconKey: string }>();
+  // Derive distinct icon zones directly from backend tuner configuration (excludes entry_promotion which has no icon/banner)
+  const distinctIconZones = useMemo(() => {
+    const seen = new Map<string, { tierCode: string; tierLabel: string; firstStepIdx: number; iconKey: string }>();
     tunerTiers.forEach((tier, idx) => {
-      if (!seen.has(tier.tier_code)) {
+      const iconKey = resolvePromotionTierIconKey(tier.tier_code);
+      if (iconKey && !seen.has(tier.tier_code)) {
         seen.set(tier.tier_code, {
           tierCode: tier.tier_code,
+          tierLabel: tier.tier_label,
           firstStepIdx: idx,
-          iconKey: resolveZoneIconKey(tier.tier_code),
+          iconKey,
         });
       }
     });
@@ -261,10 +259,14 @@ function WalletPage() {
   }, [sellerListings, targetCategoryId]);
 
   useEffect(() => {
-    setSelectedListingIds((prev) =>
-      prev.filter((id) => categoryListings.some((l) => l.id === id)).slice(0, productQuantity)
-    );
-    setCampaignQuote(null);
+    setSelectedListingIds((prev) => {
+      const next = prev.filter((id) => categoryListings.some((l) => l.id === id)).slice(0, productQuantity);
+      if (next.length === prev.length && next.every((id, idx) => id === prev[idx])) {
+        return prev;
+      }
+      return next;
+    });
+    setCampaignQuote((prev) => (prev === null ? prev : null));
   }, [targetCategoryId, productQuantity, categoryListings]);
 
   const handleConfirmCountry = async () => {
@@ -539,7 +541,22 @@ function WalletPage() {
           )}
         </div>
 
-        {tunerConfig?.requires_country_confirmation ? (
+        {isLoadingTuner ? (
+          <div className="space-y-3" aria-label="Loading promotion tuner">
+            <div className="h-10 animate-pulse rounded-xl bg-muted" />
+            <div className="h-24 animate-pulse rounded-xl bg-muted" />
+          </div>
+        ) : isErrorTuner ? (
+          <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-xs text-destructive space-y-2">
+            <p className="font-semibold">
+              Could not load promotion tuner configuration
+              {tunerError instanceof Error && tunerError.message ? `: ${tunerError.message}` : '.'}
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={() => refetchTuner()}>
+              Retry
+            </Button>
+          </div>
+        ) : tunerConfig?.requires_country_confirmation ? (
           <div className="rounded-xl border border-dashed p-5 text-center text-xs text-muted-foreground">
             Confirm your wallet billing country above to preview promotion levels.
           </div>
@@ -553,60 +570,111 @@ function WalletPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Selected coin amount visible prominently ABOVE zone logos & tuner */}
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="font-display text-2xl font-extrabold tabular-nums text-foreground">
-                {selectedStepCoins} {selectedStepCoins === 1 ? 'Coin' : 'Coins'} Selected
-              </p>
+            {/* Selected coin amount & price visible prominently ABOVE zone logos & tuner */}
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <p className="font-display text-2xl font-extrabold tabular-nums text-foreground">
+                  {selectedStepCoins} {selectedStepCoins === 1 ? 'Coin' : 'Coins'} Selected
+                </p>
+                {selectedTier && (
+                  <p className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                    Step {selectedTier.tuner_step_order} of {tunerTiers.length}
+                  </p>
+                )}
+              </div>
               {selectedTier && (
-                <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                  {formatMoney(selectedTier.click_price_fiat, tunerConfig.currency_code || 'NGN')} / click tier
+                <span className="text-xs font-semibold text-foreground tabular-nums">
+                  {formatMoney(selectedTier.click_price_fiat, tunerConfig.currency_code || 'NGN')} / click
                 </span>
               )}
             </div>
 
-            {/* Existing promotion-zone logos only (no extra text badges/titles) */}
-            <div className="grid grid-cols-4 gap-2.5" role="group" aria-label="Promotion zones">
-              {distinctZones.map((zone) => {
-                const isSelectedZone = selectedTier?.tier_code === zone.tierCode;
-                return (
-                  <button
-                    key={zone.tierCode}
-                    type="button"
-                    aria-label={`Select promotion zone ${zone.tierCode.replace(/_/g, ' ')}`}
-                    aria-pressed={isSelectedZone}
-                    onClick={() => setTunerStepIndex(zone.firstStepIdx)}
-                    className={`flex h-14 items-center justify-center rounded-xl border transition ${
-                      isSelectedZone
-                        ? 'border-orange-500 bg-orange-500/12 shadow-[0_0_16px_rgba(249,115,22,0.18)]'
-                        : 'border-border bg-zinc-950/60 opacity-75 hover:opacity-100 hover:border-orange-500/40'
-                    }`}
-                  >
-                    <PlanIcon iconKey={zone.iconKey} className="size-7" />
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Minimal circular-thumb tuner over a quiet subtle track */}
-            <div className="rounded-xl border border-white/10 bg-zinc-950/90 px-4 py-4">
-              <div className="relative flex h-10 items-center">
-                <div className="h-[2px] w-full rounded-full bg-white/15" aria-hidden="true" />
+            {/* Selected Tier display: Entry promotion (₦50–₦250) renders NO banner or icon */}
+            {selectedTier && (
+              selectedZoneIconKey ? (
                 <div
-                  aria-hidden="true"
-                  style={{ left: `calc(${tunerThumbPercent}% - 10px)` }}
-                  className="pointer-events-none absolute size-5 rounded-full bg-orange-500 ring-4 ring-orange-500/20 shadow-md transition-[left] duration-75"
-                />
-                <input
-                  type="range"
-                  aria-label="Select promotion coin level"
-                  min={0}
-                  max={Math.max(0, tunerTiers.length - 1)}
-                  step={1}
-                  value={tunerStepIndex}
-                  onChange={(e) => setTunerStepIndex(Number(e.target.value))}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                />
+                  data-testid="selected-tier-banner"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-orange-500/30 bg-orange-500/10 px-3.5 py-2"
+                >
+                  <p className="text-xs font-bold text-foreground truncate">{selectedTier.tier_label}</p>
+                  {selectedTier.banner_label && (
+                    <span className="text-[11px] text-orange-400 font-medium truncate">
+                      {selectedTier.banner_label}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p data-testid="entry-tier-label" className="text-xs font-semibold text-muted-foreground">
+                  {selectedTier.tier_label}
+                </p>
+              )
+            )}
+
+            {/* Retained 4 non-starter promotion logos grouped cleanly in one section (₦300–₦1,000) */}
+            {distinctIconZones.length > 0 && (
+              <div className="rounded-xl border border-border/70 bg-zinc-950/40 p-2.5">
+                <div className="grid grid-cols-4 gap-2.5" role="group" aria-label="Promotion zones">
+                {distinctIconZones.map((zone) => {
+                  const isSelectedZone = selectedTier?.tier_code === zone.tierCode;
+                  return (
+                    <button
+                      key={zone.tierCode}
+                      type="button"
+                      title={zone.tierLabel}
+                      aria-label={`Select promotion zone ${zone.tierLabel}`}
+                      aria-pressed={isSelectedZone}
+                      onClick={() => setTunerStepIndex(zone.firstStepIdx)}
+                      className={`flex h-14 items-center justify-center rounded-xl border transition ${
+                        isSelectedZone
+                          ? 'border-orange-500 bg-orange-500/12 shadow-[0_0_16px_rgba(249,115,22,0.18)]'
+                          : 'border-border bg-zinc-950/60 opacity-75 hover:opacity-100 hover:border-orange-500/40'
+                      }`}
+                    >
+                      <PlanIcon iconKey={zone.iconKey} className="size-7" />
+                    </button>
+                  );
+                })}
+                </div>
+              </div>
+            )}
+
+            {/* Orange progress slider + all 20 selectable tuner steps */}
+            <div className="rounded-xl border border-white/10 bg-zinc-950/90 px-4 py-4 space-y-3">
+              <TunerSlider
+                ariaLabel="Select promotion coin level"
+                min={0}
+                max={Math.max(0, tunerTiers.length - 1)}
+                step={1}
+                value={tunerStepIndex}
+                onValueChange={setTunerStepIndex}
+                trackClassName="bg-white/15"
+              />
+
+              <div
+                className="grid grid-cols-10 sm:grid-cols-[repeat(20,minmax(0,1fr))] gap-1 pt-1"
+                role="group"
+                aria-label="All 20 promotion steps"
+              >
+                {tunerTiers.map((tier, idx) => {
+                  const active = idx === tunerStepIndex;
+                  const stepCoins = tier.click_coin_cost ?? tier.tuner_step_order;
+                  return (
+                    <button
+                      key={tier.id || tier.tuner_step_order}
+                      type="button"
+                      aria-label={`Step ${tier.tuner_step_order}: ${stepCoins} ${stepCoins === 1 ? 'Coin' : 'Coins'}, ${formatMoney(tier.click_price_fiat, tunerConfig.currency_code || 'NGN')}`}
+                      aria-pressed={active}
+                      onClick={() => setTunerStepIndex(idx)}
+                      className={`h-7 rounded-md text-[10px] font-bold tabular-nums transition ${
+                        active
+                          ? 'bg-orange-500 text-white shadow-sm'
+                          : 'bg-white/5 text-muted-foreground hover:bg-white/10 hover:text-foreground'
+                      }`}
+                    >
+                      {stepCoins}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -614,17 +682,17 @@ function WalletPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-muted-foreground">
                 Refresh In:{' '}
-                <strong className="text-foreground">
+                <strong className="text-foreground tabular-nums">
                   {selectedTier?.refresh_interval_hours != null
-                    ? `${selectedTier.refresh_interval_hours} Hours`
+                    ? `${selectedTier.refresh_interval_hours} ${selectedTier.refresh_interval_hours === 1 ? 'Hour' : 'Hours'}`
                     : 'Pending Owner Config'}
                 </strong>
               </span>
               <span className="text-muted-foreground">
                 Cost:{' '}
-                <strong className="text-foreground">
+                <strong className="text-foreground tabular-nums">
                   {selectedTier?.is_active && selectedTier.click_coin_cost != null
-                    ? `${selectedTier.click_coin_cost} Coins / click`
+                    ? `${selectedTier.click_coin_cost} ${selectedTier.click_coin_cost === 1 ? 'Coin' : 'Coins'} / click`
                     : 'Inactive until approved'}
                 </strong>
               </span>

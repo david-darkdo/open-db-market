@@ -79,3 +79,83 @@ export const getReceiptPreviewUrlFn = createServerFn({ method: 'POST' })
 
     throw new Error('Receipt preview URL could not be resolved.');
   });
+
+const promotionTunerStepSchema = z.object({
+  tuner_step_order: z.number().int().min(1).max(20),
+  click_price_fiat: z.number().positive(),
+  click_coin_cost: z.number().int().positive(),
+  refresh_interval_hours: z.number().int().min(1).max(720),
+  tier_code: z.string().trim().min(1),
+  tier_label: z.string().trim().min(1),
+  ring_key: z.enum([
+    'none',
+    'classic_gold',
+    'brushed_gold',
+    'champagne_gold',
+    'rose_gold',
+    'platinum',
+    'gold_dark',
+    'double_gold',
+    'engraved_gold',
+  ]),
+  banner_label: z.string().trim(),
+  is_active: z.boolean(),
+});
+
+/**
+ * Owner-only server function to validate and atomically configure all 20
+ * promotion tuner steps via `admin_configure_promotion_tuner_tiers`.
+ * Always verifies authenticated platform-owner identity on the server and never
+ * bypasses the database OWNER_REQUIRED guard.
+ */
+export const configurePromotionTunerTiersFn = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z
+      .object({
+        countryCode: z.string().trim().min(2).max(4).default('NG'),
+        reason: z.string().trim().min(5, 'Provide an audit reason of at least 5 characters'),
+        tiers: z.array(promotionTunerStepSchema).length(20).optional(),
+      })
+      .parse(input)
+  )
+  .handler(async ({ data, context }) => {
+    const { data: coinAccess, error: accessErr } = await (context.supabase as any).rpc('get_my_coin_admin_access');
+    if (accessErr || !coinAccess?.is_owner) {
+      throw new Error('OWNER_REQUIRED: Only the platform owner can configure listing promotion tiers.');
+    }
+
+    const { buildNigeriaPromotionTunerSpec } = await import('@/lib/coins');
+    const country = data.countryCode.trim().toUpperCase();
+    const tiers = data.tiers ?? (country === 'NG' ? buildNigeriaPromotionTunerSpec() : null);
+
+    if (!tiers || tiers.length !== 20) {
+      throw new Error(`No default 20-step configuration is defined for ${country}.`);
+    }
+
+    const stepSet = new Set(tiers.map((t) => t.tuner_step_order));
+    if (stepSet.size !== 20) {
+      throw new Error('Promotion tuner configuration must cover unique steps 1 through 20.');
+    }
+
+    const { data: rpcResult, error: rpcErr } = await (context.supabase as any).rpc(
+      'admin_configure_promotion_tuner_tiers',
+      {
+        p_country_code: country,
+        p_tiers: tiers,
+        p_reason: data.reason.trim(),
+      }
+    );
+
+    if (rpcErr) {
+      throw new Error(rpcErr.message || 'Failed to configure promotion tuner tiers.');
+    }
+
+    return rpcResult as {
+      success: boolean;
+      country_code: string;
+      total_steps: number;
+      updated_count: number;
+      unchanged_count: number;
+    };
+  });

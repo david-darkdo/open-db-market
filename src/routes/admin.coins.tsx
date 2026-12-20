@@ -37,7 +37,7 @@ import { AdminHeader } from '@/components/AdminUI';
 import { pageHead } from '@/lib/seo';
 import { formatMoney } from '@/lib/format';
 import { supabase } from '@/integrations/supabase/client';
-import { getReceiptPreviewUrlFn } from '@/lib/coins.functions';
+import { configurePromotionTunerTiersFn, getReceiptPreviewUrlFn } from '@/lib/coins.functions';
 import { PROMOTIONAL_RING_STYLES, getRingStyle } from '@/components/MetallicPromotionRing';
 import {
   fetchCoinAdminAccess,
@@ -306,6 +306,7 @@ function AdminCoinsPage() {
   const [tierActiveInput, setTierActiveInput] = useState(false);
   const [tierReasonInput, setTierReasonInput] = useState('');
   const [isSavingTier, setIsSavingTier] = useState(false);
+  const [isBatchConfiguringTiers, setIsBatchConfiguringTiers] = useState(false);
 
   const [editingCampaignRule, setEditingCampaignRule] = useState<CoinCampaignRule | null>(null);
   const [campMinBaseInput, setCampMinBaseInput] = useState('');
@@ -529,7 +530,9 @@ function AdminCoinsPage() {
         tierCode: editingPromoTier.tier_code,
         tierLabel: editingPromoTier.tier_label,
         ringKey: tierRingInput,
-        bannerLabel: tierBannerInput.trim() || editingPromoTier.banner_label,
+        bannerLabel: editingPromoTier.tier_code === 'entry_promotion' && tierRingInput === 'none'
+          ? tierBannerInput.trim()
+          : (tierBannerInput.trim() || editingPromoTier.banner_label),
         isActive: tierActiveInput,
         reason: tierReasonInput.trim(),
       });
@@ -541,6 +544,29 @@ function AdminCoinsPage() {
       setActionBanner({ type: 'error', text: err.message || 'Failed to save promotion tier.' });
     } finally {
       setIsSavingTier(false);
+    }
+  };
+
+  const handleConfigureAllNigeriaTuner = async () => {
+    const reason = prompt(
+      'Apply the approved 20-step Nigeria Promote Listing tuner (1–20 Coins, ₦50–₦1,000, 48h–1h, Crown at ₦1,000)? Enter audit reason:',
+      'Owner approved 20-step Nigeria Promote Listing tuner (1–20 Coins, 48h–1h, Crown at ₦1,000).'
+    );
+    if (!reason || reason.trim().length < 5) return;
+    setIsBatchConfiguringTiers(true);
+    try {
+      const res = await configurePromotionTunerTiersFn({
+        data: { countryCode: 'NG', reason: reason.trim() },
+      });
+      setActionBanner({
+        type: 'success',
+        text: `Nigeria 20-step tuner active (${res.updated_count} updated, ${res.unchanged_count} unchanged).`,
+      });
+      await Promise.all([refetchPromoTiers(), refetchAudit()]);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err.message || 'Failed to apply 20-step promotion tuner.' });
+    } finally {
+      setIsBatchConfiguringTiers(false);
     }
   };
 
@@ -1602,14 +1628,24 @@ function AdminCoinsPage() {
 
           {/* 2. Listing Promotion Tiers */}
           <div className="rounded-xl border bg-card overflow-hidden">
-            <div className="border-b px-4 py-3 bg-muted/20">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" />
-                2. Listing Promotion Tuner Tiers (Nigeria ₦50–₦1,000 Steps)
-              </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Step ₦50 maps to 48h and Step ₦1,000 maps to 1h. Refreshes are never billed directly; only qualifying clicks charge configured coins.
-              </p>
+            <div className="border-b px-4 py-3 bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-sm flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  2. Listing Promotion Tuner Tiers (Nigeria ₦50–₦1,000 Steps)
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Step 1 (₦50) maps to 1 Coin / 48h and Step 20 (₦1,000) maps to 20 Coins / 1h (Imperial Crown Sovereign).
+                </p>
+              </div>
+              <Button
+                size="sm"
+                onClick={handleConfigureAllNigeriaTuner}
+                disabled={isBatchConfiguringTiers}
+                className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white"
+              >
+                {isBatchConfiguringTiers ? 'Applying 20 Steps...' : 'Configure All 20 NG Steps'}
+              </Button>
             </div>
             <div className="overflow-x-auto max-h-96 overflow-y-auto">
               <table className="w-full text-left text-xs">
@@ -1634,8 +1670,12 @@ function AdminCoinsPage() {
                         <td className="p-3 font-semibold">{tier.click_coin_cost != null ? `${tier.click_coin_cost} Coins` : 'Pending'}</td>
                         <td className="p-3">{tier.refresh_interval_hours != null ? `${tier.refresh_interval_hours}h` : 'Pending Owner Interval'}</td>
                         <td className="p-3">
-                          <span className="font-semibold">{ringMeta?.name ?? tier.ring_key}</span>
-                          <span className="block text-[10px] text-muted-foreground">{tier.banner_label}</span>
+                          <span className="font-semibold">
+                            {tier.ring_key === 'none' ? 'No Ring / Entry' : (ringMeta?.name ?? tier.ring_key)}
+                          </span>
+                          <span className="block text-[10px] text-muted-foreground">
+                            {tier.banner_label || 'No banner / icon'}
+                          </span>
                         </td>
                         <td className="p-3">
                           <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${tier.is_active ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground'}`}>
@@ -1897,6 +1937,7 @@ function AdminCoinsPage() {
                     <div>
                       <Label className="text-xs">Visual Ring Asset</Label>
                       <select value={tierRingInput} onChange={(e) => setTierRingInput(e.target.value)} className="w-full rounded border bg-background px-2 py-1.5 text-xs mt-1">
+                        <option value="none">No Ring / Banner (Entry Tier)</option>
                         {PROMOTIONAL_RING_STYLES.map((style) => (
                           <option key={style.key} value={style.key}>{style.name}</option>
                         ))}
