@@ -13,6 +13,7 @@ import { useMySeller } from '@/lib/seller';
 import { ListingMediaGallery, type MediaGalleryItem } from '@/components/ListingMediaGallery';
 import { ListingCommentsSection } from '@/components/ListingCommentsSection';
 import { ShareListingButton } from '@/components/ShareListingButton';
+import { PlanIcon } from '@/components/PlanIcon';
 
 const serviceQuery = (slug: string) =>
   queryOptions({
@@ -272,6 +273,15 @@ function ActiveServiceView({ data, slug }: { data: ActiveServiceData; slug: stri
                   )}
                 </span>
                 <span className="truncate">{store.display_name}</span>
+                {(data as any).sellerPlanMark?.icon_key && (
+                  <span
+                    title={`${(data as any).sellerPlanMark?.plan_name ?? 'Promoted'} active`}
+                    aria-label={`${(data as any).sellerPlanMark?.plan_name ?? 'Promoted'} active`}
+                    className="inline-flex shrink-0 items-center"
+                  >
+                    <PlanIcon iconKey={(data as any).sellerPlanMark.icon_key} className="size-4" />
+                  </span>
+                )}
                 {s.seller?.is_verified && (
                   <BadgeCheck className="size-4 shrink-0 text-primary" aria-label="Verified provider" />
                 )}

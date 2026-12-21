@@ -1718,6 +1718,92 @@ export interface MyListingPromotionsPayload {
   promotions: ListingPromotionRecord[];
 }
 
+export type AccountPromotionStatus = 'saved' | 'active' | 'paused';
+
+export interface AccountPromotionRecord {
+  id: string;
+  seller_id: string;
+  user_id: string;
+  tier_id: string;
+  country_code: string;
+  tuner_step_order: number;
+  click_price_fiat: number;
+  click_coin_cost: number;
+  refresh_interval_hours: number;
+  tier_code: string;
+  tier_label: string;
+  ring_key: string;
+  icon_key: string | null;
+  banner_label: string;
+  status: AccountPromotionStatus;
+  pause_reason?: string | null;
+  budget_coins: number;
+  spent_coins: number;
+  clicks_charged_count: number;
+  last_saved_at?: string | null;
+  activated_at?: string | null;
+  paused_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface MyAccountPromotionPayload {
+  has_seller: boolean;
+  seller_id?: string | null;
+  mode?: string | null;
+  wallet_spendable: number;
+  promotion: AccountPromotionRecord | null;
+  counts: {
+    published_products: number;
+    active_products: number;
+    paused_products: number;
+    published_services: number;
+    active_services: number;
+    paused_services: number;
+  };
+}
+
+export async function fetchMyAccountPromotion(): Promise<MyAccountPromotionPayload> {
+  const { data, error } = await (supabase as any).rpc('get_my_account_promotion');
+  if (error) throw error;
+  return (data || {
+    has_seller: false,
+    wallet_spendable: 0,
+    promotion: null,
+    counts: {
+      published_products: 0,
+      active_products: 0,
+      paused_products: 0,
+      published_services: 0,
+      active_services: 0,
+      paused_services: 0,
+    },
+  }) as MyAccountPromotionPayload;
+}
+
+export async function saveAndActivateAccountPromotion(input: {
+  tunerStepOrder: number;
+  countryCode?: string;
+}): Promise<{ success: boolean; coins_deducted: number; promotion: AccountPromotionRecord; reconciliation?: any }> {
+  const { data, error } = await (supabase as any).rpc('save_and_activate_account_promotion', {
+    p_tuner_step_order: input.tunerStepOrder,
+    p_country_code: input.countryCode ?? 'NG',
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function pauseAccountPromotion(): Promise<{ success: boolean; promotion: AccountPromotionRecord; reconciliation?: any }> {
+  const { data, error } = await (supabase as any).rpc('pause_account_promotion');
+  if (error) throw error;
+  return data;
+}
+
+export async function resumeAccountPromotion(): Promise<{ success: boolean; coins_deducted: number; promotion: AccountPromotionRecord; reconciliation?: any }> {
+  const { data, error } = await (supabase as any).rpc('resume_account_promotion');
+  if (error) throw error;
+  return data;
+}
+
 export async function fetchMyListingPromotions(): Promise<MyListingPromotionsPayload> {
   const { data, error } = await (supabase as any).rpc('get_my_listing_promotions');
   if (error) throw error;
@@ -1763,18 +1849,20 @@ export async function pauseListingPromotion(
 }
 
 export async function recordQualifyingPromotionClick(input: {
-  listingId: string;
+  listingId?: string | null;
+  serviceId?: string | null;
   sessionId: string;
   clickKind?: string;
   idempotencyKey?: string;
   isBot?: boolean;
-}): Promise<{ charged: boolean; status: string; coins_charged?: number; promotion_exhausted?: boolean }> {
+}): Promise<{ charged: boolean; status: string; coins_charged?: number; promotion_paused?: boolean; promotion_exhausted?: boolean }> {
   const { data, error } = await (supabase as any).rpc('record_qualifying_promotion_click', {
-    p_listing_id: input.listingId,
+    p_listing_id: input.listingId ?? null,
     p_session_id: input.sessionId,
     p_click_kind: input.clickKind ?? 'card_click',
     p_idempotency_key: input.idempotencyKey ?? null,
     p_is_bot: input.isBot ?? false,
+    p_service_id: input.serviceId ?? null,
   });
   if (error) throw error;
   return data;

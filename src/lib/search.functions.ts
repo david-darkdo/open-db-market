@@ -6,6 +6,50 @@ async function db() {
   return publicDb();
 }
 
+async function attachSearchBadgeMarks<T extends { seller_slug?: string | null }>(
+  sb: any,
+  items: T[],
+): Promise<Array<T & { seller_id?: string | null; seller_avatar_path?: string | null; seller_plan_name?: string | null; seller_plan_icon_key?: string | null }>> {
+  const slugs = [...new Set(items.map((i) => i.seller_slug).filter((s): s is string => Boolean(s)))];
+  if (!slugs.length) return items as any;
+  const { data: stores } = await sb
+    .from("storefronts")
+    .select("slug,seller_id,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
+    .in("slug", slugs);
+  const storeBySlug = new Map<string, { seller_id: string; avatar_path: string | null }>();
+  const sellerIds: string[] = [];
+  for (const st of (stores ?? []) as any[]) {
+    if (st?.slug && st?.seller_id) {
+      storeBySlug.set(st.slug, {
+        seller_id: st.seller_id,
+        avatar_path: st.avatar?.storage_path ?? null,
+      });
+      sellerIds.push(st.seller_id);
+    }
+  }
+  const uniqueIds = [...new Set(sellerIds)];
+  const { data: activeMarks } = uniqueIds.length
+    ? await (sb as any).rpc("public_active_seller_plan_marks", { p_seller_ids: uniqueIds })
+    : { data: [] };
+  const markBySeller = new Map<string, { plan_name: string; icon_key: string | null }>();
+  for (const m of (activeMarks ?? []) as any[]) {
+    if (m?.seller_id && !markBySeller.has(m.seller_id)) {
+      markBySeller.set(m.seller_id, { plan_name: m.plan_name, icon_key: m.icon_key ?? null });
+    }
+  }
+  return items.map((item) => {
+    const st = item.seller_slug ? storeBySlug.get(item.seller_slug) : undefined;
+    const mark = st ? markBySeller.get(st.seller_id) : undefined;
+    return {
+      ...item,
+      seller_id: (item as any).seller_id ?? st?.seller_id ?? null,
+      seller_avatar_path: (item as any).seller_avatar_path ?? st?.avatar_path ?? null,
+      seller_plan_name: mark?.plan_name ?? null,
+      seller_plan_icon_key: mark?.icon_key ?? null,
+    };
+  });
+}
+
 export type ProductV2Item = {
   id: string;
   slug: string;
@@ -23,6 +67,10 @@ export type ProductV2Item = {
   subcategory_slug: string | null;
   seller_name: string | null;
   seller_slug: string | null;
+  seller_id?: string | null;
+  seller_avatar_path?: string | null;
+  seller_plan_name?: string | null;
+  seller_plan_icon_key?: string | null;
   seller_verified: boolean;
   primary_path: string | null;
   score: number;
@@ -48,6 +96,10 @@ export type ServiceV2Item = {
   category_slug: string | null;
   seller_name: string | null;
   seller_slug: string | null;
+  seller_id?: string | null;
+  seller_avatar_path?: string | null;
+  seller_plan_name?: string | null;
+  seller_plan_icon_key?: string | null;
   seller_verified: boolean;
   media_path: string | null;
   score: number;
@@ -118,6 +170,10 @@ export type LocationFeedV2Item = {
   primary_media_path: string | null;
   seller_name: string | null;
   seller_slug: string | null;
+  seller_id?: string | null;
+  seller_avatar_path?: string | null;
+  seller_plan_name?: string | null;
+  seller_plan_icon_key?: string | null;
   seller_verified: boolean;
   score: number;
   total_count: number;
@@ -331,7 +387,7 @@ export const searchProductsV2Fn = createServerFn({ method: "GET" })
         return { items: [] as ProductV2Item[], total: 0, hasMore: false };
       }
 
-      const items = (rows ?? []) as ProductV2Item[];
+      const items = await attachSearchBadgeMarks(sb, (rows ?? []) as ProductV2Item[]);
       const total = items.length > 0 ? Number(items[0].total_count) : 0;
       const hasMore = offset + items.length < total;
 
@@ -376,7 +432,7 @@ export const searchServicesV2Fn = createServerFn({ method: "GET" })
         return { items: [] as ServiceV2Item[], total: 0, hasMore: false };
       }
 
-      const items = (rows ?? []) as ServiceV2Item[];
+      const items = await attachSearchBadgeMarks(sb, (rows ?? []) as ServiceV2Item[]);
       const total = items.length > 0 ? Number(items[0].total_count) : 0;
       const hasMore = offset + items.length < total;
 
@@ -508,7 +564,7 @@ export const searchLocationFeedV2Fn = createServerFn({ method: "GET" })
         return { items: [] as LocationFeedV2Item[], total: 0, hasMore: false };
       }
 
-      const items = (rows ?? []) as LocationFeedV2Item[];
+      const items = await attachSearchBadgeMarks(sb, (rows ?? []) as LocationFeedV2Item[]);
       const total = items.length > 0 ? Number(items[0].total_count) : 0;
       const hasMore = offset + items.length < total;
 

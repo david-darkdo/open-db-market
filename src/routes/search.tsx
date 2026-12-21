@@ -1083,6 +1083,8 @@ function SearchPage() {
                       seller_avatar_path: item.data.store?.avatar?.storage_path ?? null,
                       seller_verified: item.data.seller?.is_verified ?? null,
                       seller_whatsapp: item.data.seller?.whatsapp_e164 ?? null,
+                      seller_plan_name: item.data.seller_plan_name ?? null,
+                      seller_plan_icon_key: item.data.seller_plan_icon_key ?? null,
                     }}
                     onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: item.data.id, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_mixed' })}
                   />
@@ -1123,9 +1125,13 @@ function SearchPage() {
                           city: p.city,
                           state: p.state,
                           primary_path: p.primary_path,
+                          seller_id: (p as any).seller_id ?? null,
                           seller_name: p.seller_name,
                           seller_slug: p.seller_slug,
+                          seller_avatar_path: (p as any).seller_avatar_path ?? null,
                           seller_verified: p.seller_verified,
+                          seller_plan_name: p.seller_plan_name ?? null,
+                          seller_plan_icon_key: p.seller_plan_icon_key ?? null,
                         }}
                         onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: p.id, entityType: 'product', rankPosition: idx + 1, sourceComponent: 'search_products_tab' })}
                       />
@@ -1191,7 +1197,10 @@ function SearchPage() {
                           seller_id: (s as any).seller_id,
                           seller_name: s.seller_name,
                           seller_slug: s.seller_slug,
+                          seller_avatar_path: (s as any).seller_avatar_path ?? null,
                           seller_verified: s.seller_verified,
+                          seller_plan_name: s.seller_plan_name ?? null,
+                          seller_plan_icon_key: s.seller_plan_icon_key ?? null,
                         }}
                         onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: s.id, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_services_tab' })}
                       />
@@ -1359,9 +1368,13 @@ function SearchPage() {
                               state: item.data.state,
                               primary_path: item.data.primary_media_path ?? (item.data as any).primary_path,
                               primary_media_path: item.data.primary_media_path ?? (item.data as any).primary_path,
+                              seller_id: (item.data as any).seller_id ?? null,
                               seller_name: item.data.seller_name,
                               seller_slug: item.data.seller_slug,
+                              seller_avatar_path: (item.data as any).seller_avatar_path ?? null,
                               seller_verified: item.data.seller_verified,
+                              seller_plan_name: item.data.seller_plan_name ?? null,
+                              seller_plan_icon_key: item.data.seller_plan_icon_key ?? null,
                             }}
                             onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: item.data.id, entityType: item.kind === 'product' ? 'product' : 'service', rankPosition: idx + 1, sourceComponent: 'search_location_feed' })}
                           />
@@ -1396,9 +1409,13 @@ function SearchPage() {
                               state: item.data.state,
                               primary_media_path: item.data.primary_media_path,
                               primary_media_kind: 'image',
+                              seller_id: (item.data as any).seller_id ?? null,
                               seller_name: item.data.seller_name,
                               seller_slug: item.data.seller_slug,
+                              seller_avatar_path: (item.data as any).seller_avatar_path ?? null,
                               seller_verified: item.data.seller_verified,
+                              seller_plan_name: item.data.seller_plan_name ?? null,
+                              seller_plan_icon_key: item.data.seller_plan_icon_key ?? null,
                             }}
                             onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: item.data.id, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_location_feed' })}
                           />

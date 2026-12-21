@@ -1135,34 +1135,12 @@ export function ListingWizard({
       {step === 1 && (
         <section aria-label="Step 2: Select Category" className="space-y-3">
           {enrichment && (
-            <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2.5 text-xs space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-foreground">
-                  Catalogue Enrichment: <span className="font-bold text-primary">{enrichment.active_categories_count}</span> active {enrichment.active_categories_count === 1 ? 'category' : 'categories'} (6 published products to unlock next category)
-                </span>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                    enrichment.can_activate_new_category
-                      ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600'
-                      : 'border border-amber-500/30 bg-amber-500/10 text-amber-600'
-                  }`}
-                >
-                  {enrichment.can_activate_new_category
-                    ? 'New Category Unlocked'
-                    : `${incompleteCats[0]?.remaining_to_unlock ?? 6} more needed in ${incompleteCats[0]?.name ?? 'active category'}`}
-                </span>
-              </div>
-              {enrichment.categories.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {enrichment.categories.map(c => (
-                    <span key={c.category_id} className={`rounded-full px-2 py-0.5 text-[10px] font-medium border ${c.is_complete ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700' : 'border-border bg-background text-muted-foreground'}`}>
-                      {c.name}: {c.published_count}/6
-                    </span>
-                  ))}
-                </div>
-              )}
-              <p className="text-[11px] text-muted-foreground">Drafts can always be saved in any category; publishing a new category unlocks once active categories reach 6 items.</p>
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Categories: {enrichment.active_categories_count} active ·{' '}
+              {enrichment.can_activate_new_category
+                ? 'New category unlocked'
+                : `${incompleteCats[0]?.remaining_to_unlock ?? 6} more needed in ${incompleteCats[0]?.name ?? 'active category'}`}
+            </p>
           )}
           <div>
             <Label htmlFor="w-category">Category</Label>
@@ -1219,35 +1197,14 @@ export function ListingWizard({
       {step === 2 && (
         <section aria-label="Step 3: Select Subcategory" className="space-y-3">
           {enrichment && category && (
-            <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs space-y-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-foreground">
-                  Subcategory Depth: <span className="font-bold text-primary">{subsInSelectedCat.length}</span> active here (first 4 unlocked; 3 published each to unlock 5th+)
-                </span>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                    canUnlockNewSubInCat
-                      ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600'
-                      : 'border border-amber-500/30 bg-amber-500/10 text-amber-600'
-                  }`}
-                >
-                  {canUnlockNewSubInCat
-                    ? subsInSelectedCat.length < 4
-                      ? `${4 - subsInSelectedCat.length} free slot${4 - subsInSelectedCat.length === 1 ? '' : 's'} left`
-                      : 'Next Subcategory Unlocked'
-                    : `Finish 3 items in ${incompleteSubsInCat[0]?.name ?? 'subcategories'}`}
-                </span>
-              </div>
-              {subsInSelectedCat.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {subsInSelectedCat.map(s => (
-                    <span key={s.subcategory_id} className={`rounded-full px-2 py-0.5 text-[10px] font-medium border ${s.is_complete ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700' : 'border-border bg-background text-muted-foreground'}`}>
-                      {s.name}: {s.published_count}/3
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Subcategories: {subsInSelectedCat.length} active ·{' '}
+              {canUnlockNewSubInCat
+                ? subsInSelectedCat.length < 4
+                  ? `${4 - subsInSelectedCat.length} open slot${4 - subsInSelectedCat.length === 1 ? '' : 's'} remaining`
+                  : 'Next subcategory unlocked'
+                : `Reach 3 published in ${incompleteSubsInCat[0]?.name ?? 'active subcategories'}`}
+            </p>
           )}
           <div>
             <Label htmlFor="w-sub">

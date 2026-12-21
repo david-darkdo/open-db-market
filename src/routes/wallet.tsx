@@ -21,22 +21,21 @@ import { pageHead } from '@/lib/seo';
 import { formatMoney } from '@/lib/format';
 import { supabase } from '@/integrations/supabase/client';
 import {
+  AccountPromotionRecord,
   CampaignObjective,
   CoinCampaignQuoteResult,
   CoinPromotionTier,
-  ListingPromotionRecord,
-  SellerPromotionItem,
-  activateListingPromotion,
   confirmWalletBillingCountry,
   createCampaignQuote,
+  fetchMyAccountPromotion,
   fetchMyCoinEligibility,
-  fetchMyListingPromotions,
   fetchPromotionTunerConfig,
   fetchWalletSummary,
   launchCoinCampaign,
-  pauseListingPromotion,
+  pauseAccountPromotion,
   resolvePromotionTierIconKey,
-  saveListingPromotionConfig,
+  resumeAccountPromotion,
+  saveAndActivateAccountPromotion,
 } from '@/lib/coins';
 
 export const Route = createFileRoute('/wallet')({
@@ -53,11 +52,9 @@ function WalletPage() {
   const [isConfirmingCountry, setIsConfirmingCountry] = useState(false);
   const [walletNotice, setWalletNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Promote Listing Tuner state (derived from backend tiers & saved promotion record)
+  // Promote Listing Tuner state (account-wide promotion across seller inventory)
   const [tunerStepIndex, setTunerStepIndex] = useState<number>(0);
-  const [promoTargetId, setPromoTargetId] = useState<string>('');
-  const [promoBudgetInput, setPromoBudgetInput] = useState<string>('20');
-  const [promoBusy, setPromoBusy] = useState<'save' | 'activate' | 'pause' | null>(null);
+  const [promoBusy, setPromoBusy] = useState<'save' | 'pause' | 'resume' | null>(null);
   const [promoFeedback, setPromoFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [hasInitializedPromo, setHasInitializedPromo] = useState(false);
 
@@ -114,12 +111,12 @@ function WalletPage() {
   });
 
   const {
-    data: myPromotionsData,
-    refetch: refetchMyPromotions,
+    data: accountPromoData,
+    refetch: refetchAccountPromo,
   } = useQuery({
-    queryKey: ['my-listing-promotions', userId],
+    queryKey: ['my-account-promotion', userId],
     enabled: !!userId,
-    queryFn: () => fetchMyListingPromotions(),
+    queryFn: () => fetchMyAccountPromotion(),
   });
 
   // Seller + published listings queried only when needed inside Campaign Studio creation modal
@@ -249,76 +246,39 @@ function WalletPage() {
     }
   }, [tunerTiers.length, tunerStepIndex]);
 
-  const promoItems: SellerPromotionItem[] = myPromotionsData?.items || [];
-  const promoRecords: ListingPromotionRecord[] = myPromotionsData?.promotions || [];
-
-  const selectedPromoItem = useMemo(
-    () => promoItems.find((item) => item.id === promoTargetId) || null,
-    [promoItems, promoTargetId]
-  );
-
-  const selectedPromoRecord = useMemo(
-    () =>
-      promoRecords.find(
-        (p) => (promoTargetId ? (p.listing_id === promoTargetId || p.service_id === promoTargetId) : false)
-      ) || null,
-    [promoRecords, promoTargetId]
-  );
+  const accountPromo: AccountPromotionRecord | null = accountPromoData?.promotion ?? null;
+  const savedTunerStep = accountPromo ? accountPromo.tuner_step_order : null;
 
   useEffect(() => {
-    if (hasInitializedPromo || !myPromotionsData) return;
-    const initialPromo = promoRecords[0] || null;
-    const initialTarget = initialPromo
-      ? (initialPromo.listing_id || initialPromo.service_id || '')
-      : (promoItems[0]?.id || '');
-    if (initialTarget) {
-      setPromoTargetId(initialTarget);
-    }
-    if (initialPromo && tunerTiers.length > 0) {
-      const idx = tunerTiers.findIndex((t) => t.tuner_step_order === initialPromo.tuner_step_order);
+    if (hasInitializedPromo || !accountPromoData) return;
+    if (accountPromo && tunerTiers.length > 0) {
+      const idx = tunerTiers.findIndex((t) => t.tuner_step_order === accountPromo.tuner_step_order);
       if (idx >= 0) setTunerStepIndex(idx);
-      if (initialPromo.budget_coins > 0) {
-        setPromoBudgetInput(String(initialPromo.budget_coins));
-      }
     }
-    if (myPromotionsData.has_seller || promoRecords.length > 0 || promoItems.length > 0) {
+    if (accountPromoData.has_seller || accountPromo || tunerTiers.length > 0) {
       setHasInitializedPromo(true);
     }
-  }, [hasInitializedPromo, myPromotionsData, promoRecords, promoItems, tunerTiers]);
+  }, [hasInitializedPromo, accountPromoData, accountPromo, tunerTiers]);
 
-  const handlePromoTargetChange = (nextId: string) => {
-    setPromoTargetId(nextId);
-    setPromoFeedback(null);
-    const existing = promoRecords.find((p) => p.listing_id === nextId || p.service_id === nextId);
-    if (existing && tunerTiers.length > 0) {
-      const idx = tunerTiers.findIndex((t) => t.tuner_step_order === existing.tuner_step_order);
-      if (idx >= 0) setTunerStepIndex(idx);
-      if (existing.budget_coins > 0) {
-        setPromoBudgetInput(String(existing.budget_coins));
-      }
-    }
-  };
+  const selectedTier: CoinPromotionTier | null = tunerTiers[tunerStepIndex] || null;
+  const selectedStepCoins = selectedTier ? selectedTier.tuner_step_order : 1;
+  const hasUnsavedTunerChanges =
+    Boolean(selectedTier) &&
+    (savedTunerStep === null || selectedTier!.tuner_step_order !== savedTunerStep);
 
   const handleSavePromotionConfig = async () => {
-    if (!selectedTier) return;
-    const targetItem = selectedPromoItem || promoItems[0] || null;
-    if (!targetItem) {
-      setPromoFeedback({ type: 'error', text: 'Select or publish a listing in Seller Centre before saving a promotion.' });
-      return;
-    }
+    if (!selectedTier || !hasUnsavedTunerChanges) return;
     setPromoBusy('save');
     setPromoFeedback(null);
     try {
-      const res = await saveListingPromotionConfig({
-        listingId: targetItem.kind === 'product' ? targetItem.id : null,
-        serviceId: targetItem.kind === 'service' ? targetItem.id : null,
+      const res = await saveAndActivateAccountPromotion({
         tunerStepOrder: selectedTier.tuner_step_order,
         countryCode: tunerConfig?.country_code || 'NG',
       });
-      await refetchMyPromotions();
+      await Promise.all([refetchAccountPromo(), refetchWallet()]);
       setPromoFeedback({
         type: 'success',
-        text: `Promotion saved for "${targetItem.title}" (Step ${res.promotion.tuner_step_order}, ${res.promotion.click_coin_cost} Coins/click) — 0 Coins deducted.`,
+        text: `Promotion saved and activated across your account (Step ${res.promotion.tuner_step_order}, ${res.promotion.click_coin_cost} ${res.promotion.click_coin_cost === 1 ? 'Coin' : 'Coins'}/click) — 0 Coins deducted.`,
       });
     } catch (err: any) {
       setPromoFeedback({ type: 'error', text: err?.message || 'Could not save promotion settings.' });
@@ -327,53 +287,16 @@ function WalletPage() {
     }
   };
 
-  const handleActivatePromotion = async () => {
-    if (!selectedTier) return;
-    const targetItem = selectedPromoItem || promoItems[0] || null;
-    if (!targetItem) {
-      setPromoFeedback({ type: 'error', text: 'Select a listing first before activating promotion.' });
-      return;
-    }
-    const budgetCoins = Math.floor(Number(promoBudgetInput));
-    if (!Number.isFinite(budgetCoins) || budgetCoins < (selectedTier.click_coin_cost ?? selectedTier.tuner_step_order)) {
-      setPromoFeedback({
-        type: 'error',
-        text: `Enter a coin budget of at least ${selectedTier.click_coin_cost ?? selectedTier.tuner_step_order} Coins.`,
-      });
-      return;
-    }
-    setPromoBusy('activate');
-    setPromoFeedback(null);
-    try {
-      const saved = await saveListingPromotionConfig({
-        listingId: targetItem.kind === 'product' ? targetItem.id : null,
-        serviceId: targetItem.kind === 'service' ? targetItem.id : null,
-        tunerStepOrder: selectedTier.tuner_step_order,
-        countryCode: tunerConfig?.country_code || 'NG',
-      });
-      await activateListingPromotion(saved.promotion.id, budgetCoins);
-      await Promise.all([refetchMyPromotions(), refetchWallet()]);
-      setPromoFeedback({
-        type: 'success',
-        text: `Promotion is now LIVE for "${targetItem.title}" with a ${budgetCoins}-Coin budget.`,
-      });
-    } catch (err: any) {
-      setPromoFeedback({ type: 'error', text: err?.message || 'Could not activate promotion.' });
-    } finally {
-      setPromoBusy(null);
-    }
-  };
-
   const handlePausePromotion = async () => {
-    if (!selectedPromoRecord) return;
+    if (!accountPromo) return;
     setPromoBusy('pause');
     setPromoFeedback(null);
     try {
-      await pauseListingPromotion(selectedPromoRecord.id);
-      await refetchMyPromotions();
+      await pauseAccountPromotion();
+      await Promise.all([refetchAccountPromo(), refetchWallet()]);
       setPromoFeedback({
         type: 'success',
-        text: 'Promotion paused cleanly.',
+        text: 'Account promotion paused cleanly.',
       });
     } catch (err: any) {
       setPromoFeedback({ type: 'error', text: err?.message || 'Could not pause promotion.' });
@@ -382,8 +305,24 @@ function WalletPage() {
     }
   };
 
-  const selectedTier: CoinPromotionTier | null = tunerTiers[tunerStepIndex] || null;
-  const selectedStepCoins = selectedTier ? selectedTier.tuner_step_order : 1;
+  const handleResumePromotion = async () => {
+    if (!accountPromo) return;
+    setPromoBusy('resume');
+    setPromoFeedback(null);
+    try {
+      await resumeAccountPromotion();
+      await Promise.all([refetchAccountPromo(), refetchWallet()]);
+      setPromoFeedback({
+        type: 'success',
+        text: `Account promotion resumed cleanly (Step ${accountPromo.tuner_step_order}) — 0 Coins deducted.`,
+      });
+    } catch (err: any) {
+      setPromoFeedback({ type: 'error', text: err?.message || 'Could not resume promotion.' });
+    } finally {
+      setPromoBusy(null);
+    }
+  };
+
   const selectedZoneIconKey = resolvePromotionTierIconKey(selectedTier?.tier_code);
 
   // Derive distinct icon zones directly from backend tuner configuration (excludes entry_promotion which has no icon/banner)
@@ -714,11 +653,12 @@ function WalletPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Selected coin amount headline (green) & Step / Price (uncolored) */}
+            {/* Only the numeric coin figure is green; unit/step/price stay standard theme colors */}
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
-                <p className="font-display text-2xl font-extrabold tabular-nums text-emerald-500">
-                  {selectedStepCoins} {selectedStepCoins === 1 ? 'Coin' : 'Coins'} Selected
+                <p className="font-display text-2xl font-extrabold tabular-nums text-foreground">
+                  <span className="text-emerald-500">{selectedStepCoins}</span>{' '}
+                  {selectedStepCoins === 1 ? 'Coin' : 'Coins'} Selected
                 </p>
                 {selectedTier && (
                   <p className="text-[11px] font-medium text-muted-foreground tabular-nums">
@@ -794,106 +734,82 @@ function WalletPage() {
               </span>
             </div>
 
-            {/* Listing Selection + Save (0 Coin Deduction) + Live CPC Activation Controls */}
-            {myPromotionsData?.has_seller && (
+            {/* Account-wide Save (0-Coin activation) + Pause / Resume controls */}
+            {accountPromoData?.has_seller && (
               <div className="rounded-xl border bg-background/60 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="promo-listing-select" className="text-xs font-bold text-foreground">
-                    Target Listing / Service
-                  </label>
-                  {selectedPromoRecord && (
+                  <div className="space-y-0.5">
+                    <span className="text-xs font-bold text-foreground">
+                      Account-Wide Promotion (All Qualifying Inventory)
+                    </span>
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      0 Coins deducted on Save. Pay-per-click billed from wallet only on qualifying customer clicks.
+                    </p>
+                  </div>
+                  {accountPromo && (
                     <span
                       data-testid="promo-lifecycle-status"
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
-                        selectedPromoRecord.status === 'active'
+                        accountPromo.status === 'active'
                           ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30'
-                          : selectedPromoRecord.status === 'saved'
+                          : accountPromo.status === 'saved'
                             ? 'bg-sky-500/10 text-sky-600 border-sky-500/30'
-                            : selectedPromoRecord.status === 'exhausted'
-                              ? 'bg-destructive/10 text-destructive border-destructive/30'
-                              : 'bg-muted text-muted-foreground border-border'
+                            : 'bg-muted text-muted-foreground border-border'
                       }`}
                     >
-                      {selectedPromoRecord.status}
+                      {accountPromo.status === 'paused' && accountPromo.pause_reason === 'insufficient_balance'
+                        ? 'Paused · Low Balance'
+                        : accountPromo.status}
                     </span>
                   )}
                 </div>
 
-                {promoItems.length > 0 ? (
-                  <>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        id="promo-listing-select"
-                        aria-label="Target listing for promotion"
-                        value={promoTargetId}
-                        onChange={(e) => handlePromoTargetChange(e.target.value)}
-                        className="h-9 min-w-[200px] flex-1 rounded-md border bg-card px-3 text-xs"
-                      >
-                        {promoItems.map((it) => (
-                          <option key={it.id} value={it.id}>
-                            {it.title} ({it.status === 'published' ? (it.is_promoted ? 'Promoted Live' : it.is_public_active ? 'Public Active' : 'Dimmed') : it.status})
-                          </option>
-                        ))}
-                      </select>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    disabled={promoBusy !== null || !selectedTier?.is_active || !hasUnsavedTunerChanges}
+                    onClick={handleSavePromotionConfig}
+                    className={`h-9 px-5 text-xs font-bold transition ${
+                      hasUnsavedTunerChanges && selectedTier?.is_active
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                        : 'bg-emerald-600/30 text-white/60 cursor-not-allowed hover:bg-emerald-600/30'
+                    }`}
+                  >
+                    {promoBusy === 'save' ? 'Saving...' : 'Save'}
+                  </Button>
 
-                      <Button
-                        type="button"
-                        disabled={promoBusy !== null || !selectedTier?.is_active}
-                        onClick={handleSavePromotionConfig}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs h-9 px-4"
-                      >
-                        {promoBusy === 'save' ? 'Saving...' : 'Save'}
-                      </Button>
-                    </div>
+                  {accountPromo?.status === 'active' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={promoBusy !== null}
+                      onClick={handlePausePromotion}
+                      className="h-9 text-xs font-semibold"
+                    >
+                      {promoBusy === 'pause' ? 'Pausing...' : 'Pause Promotion'}
+                    </Button>
+                  )}
 
-                    <div className="flex flex-wrap items-end gap-2 pt-1">
-                      <div className="w-36">
-                        <label htmlFor="promo-budget-coins" className="block text-[11px] text-muted-foreground mb-1">
-                          Coin Budget (min {selectedStepCoins})
-                        </label>
-                        <input
-                          id="promo-budget-coins"
-                          type="number"
-                          min={selectedStepCoins}
-                          value={promoBudgetInput}
-                          onChange={(e) => setPromoBudgetInput(e.target.value)}
-                          className="h-8 w-full rounded-md border bg-card px-2.5 text-xs tabular-nums"
-                        />
-                      </div>
-                      {selectedPromoRecord?.status === 'active' ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={promoBusy !== null}
-                          onClick={handlePausePromotion}
-                          className="h-8 text-xs font-semibold"
-                        >
-                          {promoBusy === 'pause' ? 'Pausing...' : 'Pause Promotion'}
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={promoBusy !== null || !selectedTier?.is_active}
-                          onClick={handleActivatePromotion}
-                          className="h-8 text-xs font-bold"
-                        >
-                          {promoBusy === 'activate' ? 'Activating...' : 'Activate with Budget'}
-                        </Button>
-                      )}
-                      {selectedPromoRecord && (
-                        <span className="text-[11px] text-muted-foreground tabular-nums ml-auto">
-                          Spent {selectedPromoRecord.spent_coins} / {selectedPromoRecord.budget_coins} Coins · {selectedPromoRecord.clicks_charged_count} qualifying clicks
-                        </span>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Publish a listing or service in Seller Centre to save and activate a promotion.
-                  </p>
-                )}
+                  {accountPromo?.status === 'paused' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={promoBusy !== null}
+                      onClick={handleResumePromotion}
+                      className="h-9 text-xs font-semibold"
+                    >
+                      {promoBusy === 'resume' ? 'Resuming...' : 'Resume Promotion'}
+                    </Button>
+                  )}
+
+                  {accountPromo && (
+                    <span className="text-[11px] text-muted-foreground tabular-nums ml-auto">
+                      Step {accountPromo.tuner_step_order} · Spent {accountPromo.spent_coins} Coins · {accountPromo.clicks_charged_count} qualifying clicks
+                    </span>
+                  )}
+                </div>
 
                 {promoFeedback && (
                   <p

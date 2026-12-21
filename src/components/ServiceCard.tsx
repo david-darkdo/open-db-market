@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { BadgeCheck, Briefcase, MapPin } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
+import { PlanIcon } from "@/components/PlanIcon";
 import { priceLabel, publicMediaUrl, whatsappLink } from "@/lib/format";
 import { SITE_ORIGIN } from "@/lib/seo";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
@@ -26,6 +27,8 @@ export type CardService = {
   seller_avatar_path?: string | null;
   seller_verified?: boolean | null;
   seller_whatsapp?: string | null;
+  seller_plan_name?: string | null;
+  seller_plan_icon_key?: string | null;
 };
 
 /**
@@ -157,6 +160,15 @@ export const ServiceCard = memo(function ServiceCard({
               <Briefcase className="size-5 opacity-40" />
               <span>No preview yet</span>
             </div>
+          )}
+          {s.seller_plan_icon_key && (
+            <span
+              title={(s.seller_plan_name ?? "Promoted service") + " active"}
+              aria-label={(s.seller_plan_name ?? "Promoted service") + " active"}
+              className="absolute right-2 top-2 grid size-8 place-items-center rounded-full border border-white/35 bg-black/15 text-white shadow-[0_1px_8px_rgba(0,0,0,0.35)] backdrop-blur-[2px]"
+            >
+              <PlanIcon iconKey={s.seller_plan_icon_key} className="size-[18px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]" />
+            </span>
           )}
         </div>
 

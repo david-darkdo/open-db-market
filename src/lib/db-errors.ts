@@ -18,6 +18,8 @@ export function parseDbError(err: unknown, attrLabels: Record<string, string> = 
       return { message: "Add a price before publishing.", fields: { price: "Price is required to publish" } };
     case "PLAN_LIMIT":
       return { message: detail || "Listing visibility or catalogue rule reached. Review your catalogue status.", fields: {} };
+    case "FREE_ENTITLEMENT_READONLY":
+      return { message: detail || "Dimmed free-plan items cannot be edited until promoted or covered by an active entitlement.", fields: {} };
     case "ENRICHMENT_CATEGORY_THRESHOLD":
       return { message: detail || "Publish at least 6 qualifying items in every active category before activating another category.", fields: { category: "Reach 6 published items in active categories first" } };
     case "ENRICHMENT_SUBCATEGORY_THRESHOLD":

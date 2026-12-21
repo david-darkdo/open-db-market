@@ -111,13 +111,14 @@ export function ProductStudio({
   };
 
   const requested = listingId && !dismissed ? listings.find(l => l.id === listingId) ?? null : null;
+  const requestedIsQuotaPaused = Boolean(requested && requested.status === 'published' && (requested as any).quota_paused_at);
 
   if (listingId && !dismissed && !requested && !selected) {
     return <p className="py-6 text-sm text-muted-foreground">Loading selected product…</p>;
   }
 
-  // When creating or editing, render ListingWizard directly without the hero
-  if (creating || selected || requested) {
+  // When creating or editing an active/draft item, render ListingWizard directly
+  if (creating || selected || (requested && !requestedIsQuotaPaused)) {
     return (
       <ListingWizard
         key="listing-wizard-session"
@@ -184,9 +185,15 @@ export function ProductStudio({
                   )}
                 </div>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setSelected(l)}>
-                Edit / review
-              </Button>
+              {isQuotaPaused ? (
+                <Button variant="outline" size="sm" disabled title="Dimmed items are non-editable on the free entitlement">
+                  Edit locked
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => setSelected(l)}>
+                  Edit / review
+                </Button>
+              )}
             </div>
           );
         })}

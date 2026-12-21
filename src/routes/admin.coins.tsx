@@ -1151,7 +1151,7 @@ function AdminCoinsPage() {
                     <Clock className="h-4 w-4 text-primary" /> Coin Purchase Automatic Approval
                   </h3>
                   <p className="text-[11px] text-muted-foreground">
-                    Operates independently of subscription auto-approval. Unverified screenshots and ≥₦100,000 orders are never auto-credited.
+                    Operates independently of subscription auto-approval. Unverified screenshots and ≥₦100,000 orders are never auto-credited; orders release automatically after the configured delay only once verified via authenticated settlement webhook (/api/webhooks/coin-settlement) or manual Mark Bank Verified.
                   </p>
                 </div>
                 {coinAutoCfg && (

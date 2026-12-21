@@ -247,9 +247,15 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setSelected(s)}>
-                    Edit / Manage Media
-                  </Button>
+                  {isQuotaPaused ? (
+                    <Button variant="outline" size="sm" disabled title="Dimmed items are non-editable on the free entitlement">
+                      Edit locked
+                    </Button>
+                  ) : (
+                    <Button variant="outline" size="sm" onClick={() => setSelected(s)}>
+                      Edit / Manage Media
+                    </Button>
+                  )}
                 </div>
               </div>
             );
@@ -751,25 +757,15 @@ function ServiceWizard({
           </div>
 
           {catUsage && (
-            <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
-              <span className="font-semibold text-foreground">
-                Service Categories Active: <span className="text-primary font-bold">{catUsage.used_count}</span> (6 published services per category to unlock next)
-              </span>
-              <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border border-emerald-500/30">
-                {catUsage.remaining > 0 ? 'Next Category Unlocked' : 'Reach 6 in active categories'}
-              </span>
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Categories: {catUsage.used_count} active · {catUsage.remaining > 0 ? 'New category unlocked' : '6 published items in active categories to unlock next'}
+            </p>
           )}
 
           {subcatUsage && categoryId && (
-            <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
-              <span className="font-semibold text-foreground">
-                Service Subcategories Active: <span className="text-primary font-bold">{subcatUsage.used_count}</span> (first 4 open; 3 published each for 5th+)
-              </span>
-              <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border border-emerald-500/30">
-                {subcatUsage.remaining > 0 ? 'Subcategory Slot Open' : 'Reach 3 in active subcategories'}
-              </span>
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Subcategories: {subcatUsage.used_count} active · {subcatUsage.remaining > 0 ? 'Slot open' : '3 published items per active subcategory to unlock 5th+'}
+            </p>
           )}
 
           <div className="grid gap-4 sm:grid-cols-2">

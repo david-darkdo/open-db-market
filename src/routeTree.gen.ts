@@ -63,6 +63,7 @@ import { Route as WalletPurchaseRouteImport } from './routes/wallet_.purchase'
 import { Route as AuthenticatedSellIndexRouteImport } from './routes/_authenticated/sell.index'
 import { Route as ApiCronPushDispatchRouteImport } from './routes/api.cron.push-dispatch'
 import { Route as ApiCronSeoDispatchRouteImport } from './routes/api.cron.seo-dispatch'
+import { Route as ApiWebhooksCoinSettlementRouteImport } from './routes/api.webhooks.coin-settlement'
 import { Route as CCategoryIndexRouteImport } from './routes/c.$category.index'
 import { Route as CCategorySubRouteImport } from './routes/c.$category.$sub'
 import { Route as ConversationEntityTypeSlugRouteImport } from './routes/conversation.$entityType.$slug'
@@ -342,6 +343,12 @@ const ApiCronSeoDispatchRoute = ApiCronSeoDispatchRouteImport.update({
   path: '/api/cron/seo-dispatch',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksCoinSettlementRoute =
+  ApiWebhooksCoinSettlementRouteImport.update({
+    id: '/api/webhooks/coin-settlement',
+    path: '/api/webhooks/coin-settlement',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const CCategoryIndexRoute = CCategoryIndexRouteImport.update({
   id: '/c/$category/',
   path: '/c/$category/',
@@ -429,6 +436,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AdminIndexRoute
   '/api/cron/push-dispatch': typeof ApiCronPushDispatchRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
+  '/api/webhooks/coin-settlement': typeof ApiWebhooksCoinSettlementRoute
   '/c/$category/$sub': typeof CCategorySubRoute
   '/conversation/$entityType/$slug': typeof ConversationEntityTypeSlugRoute
   '/l/$country/$category': typeof LCountryCategoryRoute
@@ -489,6 +497,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminIndexRoute
   '/api/cron/push-dispatch': typeof ApiCronPushDispatchRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
+  '/api/webhooks/coin-settlement': typeof ApiWebhooksCoinSettlementRoute
   '/c/$category/$sub': typeof CCategorySubRoute
   '/conversation/$entityType/$slug': typeof ConversationEntityTypeSlugRoute
   '/l/$country/$category': typeof LCountryCategoryRoute
@@ -552,6 +561,7 @@ export interface FileRoutesById {
   '/admin/': typeof AdminIndexRoute
   '/api/cron/push-dispatch': typeof ApiCronPushDispatchRoute
   '/api/cron/seo-dispatch': typeof ApiCronSeoDispatchRoute
+  '/api/webhooks/coin-settlement': typeof ApiWebhooksCoinSettlementRoute
   '/c/$category/$sub': typeof CCategorySubRoute
   '/conversation/$entityType/$slug': typeof ConversationEntityTypeSlugRoute
   '/l/$country/$category': typeof LCountryCategoryRoute
@@ -615,6 +625,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/api/cron/push-dispatch'
     | '/api/cron/seo-dispatch'
+    | '/api/webhooks/coin-settlement'
     | '/c/$category/$sub'
     | '/conversation/$entityType/$slug'
     | '/l/$country/$category'
@@ -675,6 +686,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/api/cron/push-dispatch'
     | '/api/cron/seo-dispatch'
+    | '/api/webhooks/coin-settlement'
     | '/c/$category/$sub'
     | '/conversation/$entityType/$slug'
     | '/l/$country/$category'
@@ -737,6 +749,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/api/cron/push-dispatch'
     | '/api/cron/seo-dispatch'
+    | '/api/webhooks/coin-settlement'
     | '/c/$category/$sub'
     | '/conversation/$entityType/$slug'
     | '/l/$country/$category'
@@ -777,6 +790,7 @@ export interface RootRouteChildren {
   WalletPurchaseRoute: typeof WalletPurchaseRoute
   ApiCronPushDispatchRoute: typeof ApiCronPushDispatchRoute
   ApiCronSeoDispatchRoute: typeof ApiCronSeoDispatchRoute
+  ApiWebhooksCoinSettlementRoute: typeof ApiWebhooksCoinSettlementRoute
   CCategorySubRoute: typeof CCategorySubRoute
   ConversationEntityTypeSlugRoute: typeof ConversationEntityTypeSlugRoute
   LCountryCategoryRoute: typeof LCountryCategoryRoute
@@ -1165,6 +1179,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronSeoDispatchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/webhooks/coin-settlement': {
+      id: '/api/webhooks/coin-settlement'
+      path: '/api/webhooks/coin-settlement'
+      fullPath: '/api/webhooks/coin-settlement'
+      preLoaderRoute: typeof ApiWebhooksCoinSettlementRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/c/$category/': {
       id: '/c/$category/'
       path: '/c/$category'
@@ -1314,6 +1335,7 @@ const rootRouteChildren: RootRouteChildren = {
   WalletPurchaseRoute: WalletPurchaseRoute,
   ApiCronPushDispatchRoute: ApiCronPushDispatchRoute,
   ApiCronSeoDispatchRoute: ApiCronSeoDispatchRoute,
+  ApiWebhooksCoinSettlementRoute: ApiWebhooksCoinSettlementRoute,
   CCategorySubRoute: CCategorySubRoute,
   ConversationEntityTypeSlugRoute: ConversationEntityTypeSlugRoute,
   LCountryCategoryRoute: LCountryCategoryRoute,

@@ -577,6 +577,8 @@ function Home() {
                           seller_avatar_path: store?.avatar?.storage_path ?? null,
                           seller_verified: seller?.is_verified ?? null,
                           seller_whatsapp: seller?.whatsapp_e164 ?? null,
+                          seller_plan_name: s.seller_plan_name ?? null,
+                          seller_plan_icon_key: s.seller_plan_icon_key ?? null,
                         }}
                       />
                     );
@@ -618,6 +620,8 @@ function Home() {
                       seller_avatar_path: store?.avatar?.storage_path ?? null,
                       seller_verified: seller?.is_verified ?? null,
                       seller_whatsapp: seller?.whatsapp_e164 ?? null,
+                      seller_plan_name: s.seller_plan_name ?? null,
+                      seller_plan_icon_key: s.seller_plan_icon_key ?? null,
                     }}
                   />
                 );

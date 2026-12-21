@@ -128,6 +128,7 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
 
   it('renders all 20 Promote Listing steps, enforces Entry vs Zone icons, and shows Crown exclusively at step 20', async () => {
     const mockTiers = buildMockDbTiers();
+    let savedPromo: any = null;
     mockRpc.mockImplementation(async (fn: string) => {
       if (fn === 'get_wallet_summary') {
         return {
@@ -188,43 +189,52 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
           error: null,
         };
       }
-      if (fn === 'get_my_listing_promotions') {
+      if (fn === 'get_my_account_promotion') {
         return {
           data: {
             has_seller: true,
             seller_id: 'seller-1',
             mode: 'product',
-            items: [
-              { id: 'listing-1', kind: 'product', title: 'Security Door', slug: 'sec-door', status: 'published', is_public_active: true, is_promoted: false },
-            ],
-            promotions: [],
+            wallet_spendable: 150,
+            promotion: savedPromo,
+            counts: {
+              published_products: 2,
+              active_products: savedPromo?.status === 'active' ? 2 : 1,
+              paused_products: savedPromo?.status === 'active' ? 0 : 1,
+              published_services: 0,
+              active_services: 0,
+              paused_services: 0,
+            },
           },
           error: null,
         };
       }
-      if (fn === 'save_listing_promotion_config') {
+      if (fn === 'save_and_activate_account_promotion') {
+        savedPromo = {
+          id: 'acct-promo-1',
+          seller_id: 'seller-1',
+          user_id: '11111111-1111-4111-8111-111111111111',
+          tier_id: 'tier-ng-20',
+          country_code: 'NG',
+          tuner_step_order: 20,
+          tier_code: 'imperial_crown_sovereign',
+          tier_label: 'Imperial Crown Sovereign',
+          ring_key: 'double_gold',
+          icon_key: 'crown',
+          banner_label: 'Sovereign Crown',
+          click_price_fiat: 1000,
+          click_coin_cost: 20,
+          refresh_interval_hours: 1,
+          status: 'active',
+          budget_coins: 0,
+          spent_coins: 0,
+          clicks_charged_count: 0,
+        };
         return {
           data: {
             success: true,
             coins_deducted: 0,
-            promotion: {
-              id: 'promo-1',
-              seller_id: 'seller-1',
-              user_id: '11111111-1111-4111-8111-111111111111',
-              item_kind: 'product',
-              listing_id: 'listing-1',
-              country_code: 'NG',
-              tuner_step_order: 20,
-              tier_code: 'imperial_crown_sovereign',
-              tier_label: 'Imperial Crown Sovereign',
-              click_price_fiat: 1000,
-              click_coin_cost: 20,
-              refresh_interval_hours: 1,
-              status: 'saved',
-              budget_coins: 0,
-              spent_coins: 0,
-              clicks_charged_count: 0,
-            },
+            promotion: savedPromo,
           },
           error: null,
         };
@@ -238,15 +248,26 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
       </QueryClientProvider>
     );
 
-    await waitFor(() => expect(screen.getByText('1 Coin Selected')).toBeInTheDocument());
+    const findCoinHeadline = (coinCount: number) =>
+      screen.getByText((_, node) => node?.tagName === 'P' && node.textContent === `${coinCount} ${coinCount === 1 ? 'Coin' : 'Coins'} Selected`);
 
-    // Part 4.1: extra banner box & 1-20 grid removed; ONLY "X Coins Selected" headline is green
-    const headline = screen.getByText('1 Coin Selected');
-    expect(headline.className).toContain('text-emerald-500');
+    await waitFor(() => expect(findCoinHeadline(1)).toBeInTheDocument());
+
+    // Account-wide tuner: ONLY numeric Coin value is green; text/step/price stay standard theme colors
+    const headline = findCoinHeadline(1);
+    expect(headline.className).toContain('text-foreground');
+    expect(headline.className).not.toContain('text-emerald-500');
+    const numericSpan = headline.querySelector('span');
+    expect(numericSpan?.textContent).toBe('1');
+    expect(numericSpan?.className).toContain('text-emerald-500');
+
     expect(screen.getByText('Step 1 of 20').className).not.toContain('text-emerald');
     expect(screen.queryByTestId('selected-tier-banner')).toBeNull();
     expect(screen.queryByTestId('entry-tier-label')).toBeNull();
     expect(screen.queryByRole('group', { name: 'All 20 promotion steps' })).toBeNull();
+    // No per-product selector or manual coin budget input
+    expect(screen.queryByLabelText('Target listing for promotion')).toBeNull();
+    expect(screen.queryByLabelText(/Coin Budget/i)).toBeNull();
     expect(screen.getByText('48 Hours')).toBeInTheDocument();
     expect(screen.getByText('1 Coin / click')).toBeInTheDocument();
 
@@ -256,8 +277,7 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
       fireEvent.change(slider, { target: { value: String(step - 1) } });
 
       const expectedHours = NIGERIA_PROMOTION_REFRESH_HOURS[step - 1];
-      const coinLabel = `${step} ${step === 1 ? 'Coin' : 'Coins'} Selected`;
-      expect(screen.getByText(coinLabel)).toBeInTheDocument();
+      expect(findCoinHeadline(step)).toBeInTheDocument();
       expect(screen.getByText(`Step ${step} of 20`)).toBeInTheDocument();
       expect(screen.getByText(`${expectedHours} ${expectedHours === 1 ? 'Hour' : 'Hours'}`)).toBeInTheDocument();
       expect(screen.getByText(`${step} ${step === 1 ? 'Coin' : 'Coins'} / click`)).toBeInTheDocument();
@@ -265,11 +285,21 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
 
     expect(screen.getByTestId('slider-progress-fill').style.width).toBe('100%');
 
-    // Green Save button persists configuration with 0 coin deduction
+    // Green Save button is active before saving, persists 0-coin account promotion, then turns dim/disabled until slider changes
     const saveBtn = screen.getByRole('button', { name: 'Save' });
+    expect(saveBtn).toBeEnabled();
     expect(saveBtn.className).toContain('bg-emerald-600');
     fireEvent.click(saveBtn);
     await waitFor(() => expect(screen.getByText(/0 Coins deducted/i)).toBeInTheDocument());
+
+    await waitFor(() => {
+      const btnAfterSave = screen.getByRole('button', { name: 'Save' });
+      expect(btnAfterSave).toBeDisabled();
+    });
+
+    // Adjusting slider to step 10 re-enables green Save cleanly
+    fireEvent.change(slider, { target: { value: '9' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it('shows genuine error state instead of silent fallback defaults when promotion config fails', async () => {

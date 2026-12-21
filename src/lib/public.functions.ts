@@ -22,6 +22,24 @@ async function db() {
   return publicDb();
 }
 
+async function fetchSellerPlanBadgeMap(
+  sb: any,
+  sellerIds: Array<string | null | undefined>,
+): Promise<Map<string, { plan_name: string; icon_key: string | null }>> {
+  const unique = [...new Set(sellerIds.filter((x): x is string => Boolean(x)))];
+  const map = new Map<string, { plan_name: string; icon_key: string | null }>();
+  if (!unique.length) return map;
+  const { data: activePlans } = await (sb as any).rpc("public_active_seller_plan_marks", {
+    p_seller_ids: unique,
+  });
+  for (const row of activePlans ?? []) {
+    if (row?.seller_id && !map.has(row.seller_id)) {
+      map.set(row.seller_id, { plan_name: row.plan_name, icon_key: row.icon_key ?? null });
+    }
+  }
+  return map;
+}
+
 export const searchListingsFn = createServerFn({ method: "GET" })
   .inputValidator((i?: SearchInput) => i ?? {})
   .handler(async ({ data }) => {
@@ -433,12 +451,13 @@ export const getListingFn = createServerFn({ method: "GET" })
       sb.from("sellers").select("id,whatsapp_e164,is_verified,mode,city_id,region_id,country_code").eq("id", l.seller_id).maybeSingle(),
       sb.from("storefronts").select("display_name,slug,city,state,tagline,logo_path,created_at,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)").eq("seller_id", l.seller_id).maybeSingle(),
       (l.catalogue_family_id || l.family_id)
-        ? sb
+        ? (sb as any)
             .from("listings")
-            .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,listing_media(role,media:media_assets(storage_path))")
+            .select("id,slug,title,seller_id,amount,currency_code,price_unit,is_starting_price,city,listing_media(role,media:media_assets(storage_path))")
             .eq("seller_id", l.seller_id)
             .eq(l.catalogue_family_id ? "catalogue_family_id" : "family_id", l.catalogue_family_id ?? l.family_id ?? "")
             .eq("status", "published")
+            .is("quota_paused_at", null)
             .neq("id", l.id)
             .limit(8)
         : Promise.resolve({ data: [] as never[], error: null }),
@@ -456,15 +475,21 @@ export const getListingFn = createServerFn({ method: "GET" })
     const recIds: string[] = (((recRpc as any)?.data ?? []) as { listing_id: string }[]).map((r) => r.listing_id);
     const recRows = recIds.length
       ? (
-          await sb
+          await (sb as any)
             .from("listings")
             .select(
               "id,slug,title,amount,currency_code,price_unit,is_starting_price,city,seller_id,category_id,subcategory_id,quality_score,last_discovery_refresh_at,published_at,listing_media(role,media:media_assets(storage_path))"
             )
             .in("id", recIds)
             .eq("status", "published")
+            .is("quota_paused_at", null)
         ).data ?? []
       : [];
+    const badgeMap = await fetchSellerPlanBadgeMap(sb, [
+      l.seller_id,
+      ...((related.data ?? []) as any[]).map((r) => r.seller_id),
+      ...(recRows as any[]).map((r) => r.seller_id),
+    ]);
     const specs = (attrs.data ?? [])
       .map((a) => {
         const def = a.attr as { key?: string; label: string; unit: string | null; data_type: string; sort_order: number } | null;
@@ -481,17 +506,23 @@ export const getListingFn = createServerFn({ method: "GET" })
       path: (x.media as { storage_path: string } | null)?.storage_path ?? "",
       kind: (x.media as { kind: string } | null)?.kind ?? "image",
     }));
-    const toCard = (r: any) => ({
-      id: r.id,
-      slug: r.slug,
-      title: r.title,
-      amount: r.amount,
-      currency_code: r.currency_code,
-      price_unit: r.price_unit,
-      is_starting_price: r.is_starting_price,
-      city: r.city,
-      primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
-    });
+    const toCard = (r: any) => {
+      const badge = r.seller_id ? badgeMap.get(r.seller_id) : undefined;
+      return {
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        seller_id: r.seller_id ?? null,
+        amount: r.amount,
+        currency_code: r.currency_code,
+        price_unit: r.price_unit,
+        is_starting_price: r.is_starting_price,
+        city: r.city,
+        primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
+        seller_plan_name: badge?.plan_name ?? null,
+        seller_plan_icon_key: badge?.icon_key ?? null,
+      };
+    };
     const rel = (related.data ?? []).map(toCard);
     const orderedRecRows = recIds
       .map((id: string, idx: number) => {
@@ -749,6 +780,7 @@ export const getListingFn = createServerFn({ method: "GET" })
       geoSeoEnabled: flags.ff_geo_product_seo_titles,
       contextualLanding: navigation.legacyContextualLanding,
       navigation,
+      sellerPlanMark: badgeMap.get(l.seller_id) ?? null,
     };
   });
 
@@ -847,8 +879,12 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       return null;
     }
     const quotaKey = sellerResult.data.mode === "service" ? "max_active_services" : "max_active_listings";
-    const { data: activeQuota, error: quotaError } = await sb.rpc("seller_entitlement", { _seller: store.seller_id, _key: quotaKey });
+    const [{ data: activeQuota, error: quotaError }, showroomBadgeMap] = await Promise.all([
+      sb.rpc("seller_entitlement", { _seller: store.seller_id, _key: quotaKey }),
+      fetchSellerPlanBadgeMap(sb, [store.seller_id]),
+    ]);
     if (quotaError) throw new Error(`SHOWROOM_SUBSCRIPTION_QUERY_FAILED: ${quotaError.message}`);
+    const showroomBadge = showroomBadgeMap.get(store.seller_id) ?? null;
     const activeQuotaCount = Number(activeQuota ?? 0);
     const activeProductCount = countResult.count ?? 0;
     const activeServiceCount = (servicesResult.data ?? []).filter((s: any) => !s.quota_paused_at).length;
@@ -867,6 +903,8 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       city: r.city as string | null,
       state: r.state as string | null,
       primary_path: (r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path as string | null) ?? null,
+      seller_plan_name: showroomBadge?.plan_name ?? null,
+      seller_plan_icon_key: showroomBadge?.icon_key ?? null,
     }));
     const famMap = new Map<string, { id: string; name: string; slug: string; category_id: string; listings: number }>();
     for (const row of ((familyResult as any)?.data ?? []) as any[]) {
@@ -894,10 +932,19 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       families: subscriptionActive ? showroomFamilies : [],
       productCount: activeProductCount,
       followerCount: Number(followersResult.data ?? 0),
-      services: subscriptionActive ? (servicesResult.data ?? []).filter((s: any) => !s.quota_paused_at) : [],
+      services: subscriptionActive
+        ? (servicesResult.data ?? [])
+            .filter((s: any) => !s.quota_paused_at)
+            .map((s: any) => ({
+              ...s,
+              seller_plan_name: showroomBadge?.plan_name ?? null,
+              seller_plan_icon_key: showroomBadge?.icon_key ?? null,
+            }))
+        : [],
       initialListings: subscriptionActive ? firstPageListings : [],
       subscriptionActive,
       isEmptyOrInactive,
+      sellerPlanMark: showroomBadge,
     };
   });
 
@@ -957,8 +1004,12 @@ export const getShowroomListingsFn = createServerFn({ method: "GET" })
     if (data.subcategory) q = q.eq("subcategory_id", data.subcategory);
     if (data.family) q = q.eq("catalogue_family_id", data.family);
     const off = Math.max(0, data.offset ?? 0);
-    const { data: rows, error } = await q.order("published_at", { ascending: false }).range(off, off + SHOWROOM_PAGE - 1);
+    const [{ data: rows, error }, badgeMap] = await Promise.all([
+      q.order("published_at", { ascending: false }).range(off, off + SHOWROOM_PAGE - 1),
+      fetchSellerPlanBadgeMap(sb, [data.sellerId]),
+    ]);
     if (error) throw new Error(error.message);
+    const sellerBadge = badgeMap.get(data.sellerId) ?? null;
     return (rows ?? []).map((r: any) => ({
       id: r.id,
       slug: r.slug,
@@ -970,6 +1021,8 @@ export const getShowroomListingsFn = createServerFn({ method: "GET" })
       city: r.city,
       state: r.state,
       primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
+      seller_plan_name: sellerBadge?.plan_name ?? null,
+      seller_plan_icon_key: sellerBadge?.icon_key ?? null,
     }));
   });
 
@@ -1007,6 +1060,36 @@ export const getOwnerInactiveShowroomListingsFn = createServerFn({ method: "GET"
       city: r.city,
       state: r.state,
       primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
+      is_draft: r.status === "draft",
+      is_quota_paused: r.status === "published" && Boolean(r.quota_paused_at),
+      quota_pause_reason: r.quota_pause_reason ?? null,
+      is_promoted: Boolean(r.is_promoted),
+    }));
+  });
+
+export const getOwnerInactiveShowroomServicesFn = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((i: { sellerId: string }) => i)
+  .handler(async ({ context, data }) => {
+    const { data: seller, error: sellerError } = await context.supabase
+      .from("sellers")
+      .select("id")
+      .eq("id", data.sellerId)
+      .eq("owner_id", context.userId)
+      .maybeSingle();
+    if (sellerError) throw new Error(sellerError.message);
+    if (!seller) throw new Error("FORBIDDEN: showroom owner only");
+
+    const { data: rows, error } = await (context.supabase as any)
+      .from("services")
+      .select("id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,status,quota_paused_at,quota_pause_reason,is_promoted,category:categories(name,slug),service_media(media:media_assets(storage_path,kind))")
+      .eq("seller_id", data.sellerId)
+      .in("status", ["published", "draft"])
+      .order("updated_at", { ascending: false })
+      .limit(100);
+    if (error) throw new Error(error.message);
+    return (rows ?? []).map((r: any) => ({
+      ...r,
       is_draft: r.status === "draft",
       is_quota_paused: r.status === "published" && Boolean(r.quota_paused_at),
       quota_pause_reason: r.quota_pause_reason ?? null,
@@ -1228,22 +1311,29 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
       }
 
       const sellerIds = [...new Set(rawItems.map((s: any) => s.seller_id).filter(Boolean))];
-      const stores = sellerIds.length
-        ? (
-            await sb
+      const [storesRes, svcBadgeMap] = await Promise.all([
+        sellerIds.length
+          ? sb
               .from("storefronts")
               .select("seller_id,display_name,slug,city,state,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
               .in("seller_id", sellerIds)
-          ).data ?? []
-        : [];
+          : Promise.resolve({ data: [] as any[] }),
+        fetchSellerPlanBadgeMap(sb, sellerIds),
+      ]);
+      const stores = storesRes.data ?? [];
 
       const storeBySeller = new Map(stores.map((st: any) => [st.seller_id, st]));
 
-      const enriched = rawItems.map((s: any) => ({
-        ...s,
-        store: storeBySeller.get(s.seller_id) ?? null,
-        _searchScore: matchedServiceScores.get(s.id) ?? 1,
-      }));
+      const enriched = rawItems.map((s: any) => {
+        const badge = s.seller_id ? svcBadgeMap.get(s.seller_id) : undefined;
+        return {
+          ...s,
+          store: storeBySeller.get(s.seller_id) ?? null,
+          seller_plan_name: badge?.plan_name ?? null,
+          seller_plan_icon_key: badge?.icon_key ?? null,
+          _searchScore: matchedServiceScores.get(s.id) ?? 1,
+        };
+      });
 
       const isSearch = Boolean(rawQ);
       const isSingleCategory = Boolean(data?.category?.trim());
@@ -1390,11 +1480,14 @@ export const getServiceFn = createServerFn({ method: "GET" })
         };
       }
 
-      const { data: store } = await sb
-        .from("storefronts")
-        .select("display_name,slug,city,state,bio,tagline,logo_path,created_at,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
-        .eq("seller_id", s.seller_id)
-        .maybeSingle();
+      const [{ data: store }, svcBadgeMap] = await Promise.all([
+        sb
+          .from("storefronts")
+          .select("display_name,slug,city,state,bio,tagline,logo_path,created_at,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
+          .eq("seller_id", s.seller_id)
+          .maybeSingle(),
+        fetchSellerPlanBadgeMap(sb, [s.seller_id]),
+      ]);
 
       safeSetHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
       safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
@@ -1403,6 +1496,7 @@ export const getServiceFn = createServerFn({ method: "GET" })
         lifecycleStatus: "active" as const,
         service: s,
         store: store ?? null,
+        sellerPlanMark: svcBadgeMap.get(s.seller_id) ?? null,
         media: (s.service_media ?? [])
           .sort((a: any, b: any) => (a.position ?? 0) - (b.position ?? 0))
           .map((m: any) => ({

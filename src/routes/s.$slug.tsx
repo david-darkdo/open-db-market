@@ -3,7 +3,13 @@ import { useEffect, useState } from 'react';
 import { trackPageView, trackWhatsAppInquiry, trackTelephoneInquiry } from '@/lib/telemetry';
 import { queryOptions, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { BadgeCheck, Calendar, Globe, MapPin, MessageCircle, Phone } from 'lucide-react';
-import { getShowroomFn, getShowroomListingsFn, getOwnerInactiveShowroomListingsFn, SHOWROOM_PAGE } from '@/lib/public.functions';
+import {
+  getShowroomFn,
+  getShowroomListingsFn,
+  getOwnerInactiveShowroomListingsFn,
+  getOwnerInactiveShowroomServicesFn,
+  SHOWROOM_PAGE,
+} from '@/lib/public.functions';
 import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildShowroomJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
 import { ListingCard } from '@/components/ListingCard';
@@ -207,7 +213,7 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
   }, [authLoading, sellerLoading, isOwner, user, seller?.id]);
 
   return (
-    <main className={`mx-auto max-w-4xl pb-24 ${subscriptionActive ? '' : 'grayscale-[0.35]'}`}>
+    <main className="mx-auto max-w-4xl pb-24">
       {/* Cover */}
       <div className="relative h-40 w-full overflow-hidden bg-secondary md:h-56">
         {cover ? (
@@ -324,44 +330,22 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
         <hr className="my-6 border-border" />
 
         {/* Showroom grid */}
-        {seller.mode === 'service' && subscriptionActive && (
-          <section aria-label="Service portfolio" className="space-y-4">
-            {data.services.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-                {data.services.map((s: any) => (
-                  <ServiceCard
-                    key={s.id}
-                    sourceSurface="showroom"
-                    s={{
-                      id: s.id,
-                      slug: s.slug,
-                      title: s.title,
-                      description: s.description,
-                      amount: s.amount,
-                      currency_code: s.currency_code,
-                      price_unit: s.price_unit,
-                      is_starting_price: s.is_starting_price,
-                      city: s.city,
-                      state: s.state,
-                      primary_media_path: s.service_media?.[0]?.media?.storage_path ?? null,
-                      primary_media_kind: s.service_media?.[0]?.media?.kind ?? 'image',
-                      category_name: s.category?.name ?? null,
-                      seller_id: seller.id,
-                      seller_name: store.display_name,
-                      seller_slug: store.slug,
-                      seller_avatar_path: store.avatar?.storage_path ?? null,
-                      seller_verified: seller.is_verified,
-                      seller_whatsapp: seller.whatsapp_e164,
-                    }}
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="py-8 text-muted-foreground">No published services yet.</p>
-            )}
-          </section>
+        {seller.mode === 'service' && (subscriptionActive || isOwner) && (
+          <ShowroomServices
+            sellerId={seller.id}
+            activeServices={data.services}
+            isOwner={isOwner}
+            card={{
+              seller_id: seller.id,
+              seller_name: store.display_name,
+              seller_slug: store.slug,
+              seller_avatar_path: store.avatar?.storage_path ?? null,
+              seller_verified: seller.is_verified,
+              seller_whatsapp: seller.whatsapp_e164,
+            }}
+          />
         )}
-        {seller.mode === 'product' && subscriptionActive && (
+        {seller.mode === 'product' && (subscriptionActive || isOwner) && (
           <ShowroomProducts
             sellerId={seller.id}
             facets={data.facets}
@@ -373,15 +357,6 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
             periodLabel={ownerAnalytics?.period_label}
             card={{ seller_id: seller.id, seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }}
             label={`${store.display_name} products`}
-          />
-        )}
-        {seller.mode === 'product' && isOwner && (
-          <OwnerDimmedProducts
-            sellerId={seller.id}
-            subscriptionActive={subscriptionActive}
-            productMetricsById={ownerAnalytics?.product_metrics_by_id}
-            periodLabel={ownerAnalytics?.period_label}
-            card={{ seller_id: seller.id, seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }}
           />
         )}
       </div>
@@ -430,6 +405,15 @@ function ShowroomProducts({
     getNextPageParam: (last, all) => (last.length === SHOWROOM_PAGE ? all.length * SHOWROOM_PAGE : undefined),
   });
   const items = q.data?.pages.flat() ?? [];
+  const { data: ownerAllListings = [] } = useQuery({
+    queryKey: ['owner-showroom-inactive-listings', sellerId],
+    enabled: isOwner,
+    queryFn: () => getOwnerInactiveShowroomListingsFn({ data: { sellerId } }),
+  });
+  const activeIds = new Set(items.map((l) => l.id));
+  const dimmedPublishedItems = isOwner && isUnfiltered
+    ? ownerAllListings.filter((l: any) => !l.is_draft && l.is_quota_paused && !activeIds.has(l.id))
+    : [];
   const chip = (on: boolean) => `shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${on ? 'bg-primary text-primary-foreground' : 'bg-secondary text-foreground hover:bg-secondary/70'}`;
   return <section aria-label={label}>
     {cats.length > 0 && <nav aria-label="Showroom categories" className="mb-2 flex gap-2 overflow-x-auto pb-1">
@@ -459,69 +443,110 @@ function ShowroomProducts({
           )}
         </div>
       ))}
+      {dimmedPublishedItems.map((l: any) => (
+        <div key={l.id} className="relative opacity-45">
+          <ListingCard
+            l={{
+              ...l,
+              ...card,
+              seller_plan_name: null,
+              seller_plan_icon_key: null,
+            }}
+            sourceSurface="showroom_dimmed"
+          />
+        </div>
+      ))}
     </div>
     {q.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}
-    {!q.isLoading && !items.length && <p className="py-12 text-center text-sm text-muted-foreground">No published products{cat ? ' in this selection' : ' yet'}.</p>}
+    {!q.isLoading && !items.length && !dimmedPublishedItems.length && <p className="py-12 text-center text-sm text-muted-foreground">No published products{cat ? ' in this selection' : ' yet'}.</p>}
     {q.hasNextPage && <div className="mt-6 text-center"><Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div>}
   </section>;
 }
 
-
-function OwnerDimmedProducts({
+function ShowroomServices({
   sellerId,
-  subscriptionActive,
-  productMetricsById,
-  periodLabel,
+  activeServices,
+  isOwner,
   card,
 }: {
   sellerId: string;
-  subscriptionActive: boolean;
-  productMetricsById?: Record<string, OwnerProductMetrics>;
-  periodLabel?: string;
-  card: { seller_id: string; seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean };
+  activeServices: any[];
+  isOwner: boolean;
+  card: {
+    seller_id: string;
+    seller_name: string;
+    seller_slug: string;
+    seller_avatar_path: string | null;
+    seller_verified: boolean;
+    seller_whatsapp: string | null;
+  };
 }) {
-  const { data = [], isLoading, error } = useQuery({
-    queryKey: ['expired-owner-showroom-preview', sellerId],
-    queryFn: () => getOwnerInactiveShowroomListingsFn({ data: { sellerId } }),
+  const { data: ownerAllServices = [] } = useQuery({
+    queryKey: ['owner-showroom-inactive-services', sellerId],
+    enabled: isOwner,
+    queryFn: () => getOwnerInactiveShowroomServicesFn({ data: { sellerId } }),
   });
-  const hiddenItems = data.filter((l: any) => l.is_quota_paused || l.is_draft || !subscriptionActive);
-  if (!isLoading && !error && hiddenItems.length === 0) return null;
+  const activeIds = new Set(activeServices.map((s: any) => s.id));
+  const dimmedServices = isOwner
+    ? ownerAllServices.filter((s: any) => !s.is_draft && s.is_quota_paused && !activeIds.has(s.id))
+    : [];
 
   return (
-    <section aria-label="Dimmed and draft inventory (owner view only)" className="mt-8 border-t pt-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-lg font-bold">
-            {subscriptionActive ? 'Inactive & Saved Products (Owner View Only)' : 'Your Saved & Dimmed Products'}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            Only you can see dimmed items here. Visitors cannot see them until you promote them with Zitro Coins or manage active slots in Seller Centre.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="sm" variant="default"><Link to="/wallet">Promote with Coins</Link></Button>
-          <Button asChild size="sm" variant="outline"><Link to="/sell">Edit products</Link></Button>
-        </div>
-      </div>
-      {isLoading ? <p className="py-6 text-sm text-muted-foreground">Loading your inventory…</p> : error ? (
-        <p role="alert" className="py-6 text-sm text-destructive">Your inventory preview could not be loaded.</p>
-      ) : (
+    <section aria-label="Service portfolio" className="space-y-4">
+      {activeServices.length > 0 || dimmedServices.length > 0 ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          {hiddenItems.map((l: any) => (
-            <div key={l.id} className="relative opacity-50 grayscale transition hover:opacity-75">
-              <ListingCard l={{ ...l, ...card }} sourceSurface="showroom_inactive" />
-              <OwnerProductMenu
-                id={l.id}
-                slug={l.slug}
-                metrics={productMetricsById?.[l.id]}
-                periodLabel={periodLabel}
+          {activeServices.map((s: any) => (
+            <ServiceCard
+              key={s.id}
+              sourceSurface="showroom"
+              s={{
+                id: s.id,
+                slug: s.slug,
+                title: s.title,
+                description: s.description,
+                amount: s.amount,
+                currency_code: s.currency_code,
+                price_unit: s.price_unit,
+                is_starting_price: s.is_starting_price,
+                city: s.city,
+                state: s.state,
+                primary_media_path: s.service_media?.[0]?.media?.storage_path ?? null,
+                primary_media_kind: s.service_media?.[0]?.media?.kind ?? 'image',
+                category_name: s.category?.name ?? null,
+                seller_plan_name: s.seller_plan_name ?? null,
+                seller_plan_icon_key: s.seller_plan_icon_key ?? null,
+                ...card,
+              }}
+            />
+          ))}
+          {dimmedServices.map((s: any) => (
+            <div key={s.id} className="opacity-45">
+              <ServiceCard
+                sourceSurface="showroom_dimmed"
+                s={{
+                  id: s.id,
+                  slug: s.slug,
+                  title: s.title,
+                  description: s.description,
+                  amount: s.amount,
+                  currency_code: s.currency_code,
+                  price_unit: s.price_unit,
+                  is_starting_price: s.is_starting_price,
+                  city: s.city,
+                  state: s.state,
+                  primary_media_path: s.service_media?.[0]?.media?.storage_path ?? null,
+                  primary_media_kind: s.service_media?.[0]?.media?.kind ?? 'image',
+                  category_name: s.category?.name ?? null,
+                  seller_plan_name: null,
+                  seller_plan_icon_key: null,
+                  ...card,
+                }}
               />
-              <span className="absolute bottom-2 left-2 rounded bg-background/95 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide border">
-                {l.is_draft ? 'DRAFT' : 'Dimmed · Inactive Publicly'}
-              </span>
             </div>
           ))}
         </div>
+      ) : (
+        <p className="py-8 text-muted-foreground">No published services yet.</p>
       )}
     </section>
   );

@@ -23,6 +23,9 @@ describe('Final Economy Activation & Entitlement Integration', () => {
 
     const budgetErr = parseDbError({ message: 'BUDGET_TOO_LOW: Budget must cover at least 1 click' });
     expect(budgetErr.message).toContain('at least 1 click');
+
+    const readonlyErr = parseDbError({ message: 'FREE_ENTITLEMENT_READONLY: Dimmed free-plan products cannot be edited' });
+    expect(readonlyErr.message).toContain('cannot be edited');
   });
 
   it('orders promoted > paid > protected > 0.10x free discovery items in ranking & 3-section allocator', () => {
@@ -70,8 +73,30 @@ describe('Final Economy Activation & Entitlement Integration', () => {
     const walletSrc = readRepoFile('src/routes/wallet.tsx');
     expect(walletSrc).not.toContain('selected-tier-banner');
     expect(walletSrc).not.toContain('All 20 promotion steps');
+    expect(walletSrc).not.toContain('promo-listing-select');
+    expect(walletSrc).not.toContain('promo-budget-coins');
     expect(walletSrc).toContain('text-emerald-500');
     expect(walletSrc).toContain('bg-emerald-600');
+    expect(walletSrc).toContain('saveAndActivateAccountPromotion');
+
+    const showroomSrc = readRepoFile('src/routes/s.$slug.tsx');
+    expect(showroomSrc).toContain('opacity-45');
+    expect(showroomSrc).not.toContain('grayscale');
+    expect(showroomSrc).not.toContain('OwnerDimmedProducts');
+
+    const productSellerSrc = readRepoFile('src/components/ProductSeller.tsx');
+    expect(productSellerSrc).toContain('Edit locked');
+
+    const svcStudioSrc = readRepoFile('src/components/ServiceStudio.tsx');
+    expect(svcStudioSrc).toContain('Edit locked');
+
+    const svcCardSrc = readRepoFile('src/components/ServiceCard.tsx');
+    expect(svcCardSrc).toContain('PlanIcon');
+    expect(svcCardSrc).toContain('seller_plan_icon_key');
+
+    const webhookSrc = readRepoFile('src/routes/api.webhooks.coin-settlement.ts');
+    expect(webhookSrc).toContain('confirm_coin_settlement_webhook');
+    expect(webhookSrc).toContain('503');
 
     const adminCoinsSrc = readRepoFile('src/routes/admin.coins.tsx');
     expect(adminCoinsSrc).toContain('Coin Purchase Automatic Approval');
@@ -83,5 +108,6 @@ describe('Final Economy Activation & Entitlement Integration', () => {
 
     const wizSrc = readRepoFile('src/components/ListingWizard.tsx');
     expect(wizSrc).not.toContain('Plan Limit Reached');
+    expect(wizSrc).not.toContain('Catalogue Enrichment:');
   });
 });
