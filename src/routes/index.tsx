@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { useEffect, useMemo, useRef } from 'react';
-import { createFileRoute, Link, stripSearchParams, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, stripSearchParams, useNavigate } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Loader2, MapPin } from 'lucide-react';
 import { ListingCard } from '@/components/ListingCard';
@@ -231,6 +231,12 @@ function Home() {
     staleTime: 30_000,
   });
 
+  // In the default product feed, do not even request services until every
+  // product page has been consumed. This keeps the service section below the
+  // true end of the product stream instead of appearing while products remain.
+  const shouldLoadAppendedServices =
+    mode === 'product' && !category && !sub && !productInfinite.hasNextPage;
+
   const serviceInfinite = useInfiniteQuery({
     queryKey: [
       'public-feed-services-infinite',
@@ -243,7 +249,7 @@ function Home() {
       viewerState ?? '',
       viewerCity ?? '',
     ],
-    enabled: mode === 'service',
+    enabled: mode === 'service' || shouldLoadAppendedServices,
     initialPageParam: 1,
     initialData: () =>
       mode === 'service' && !useLocalFirst && loaderData?.services?.items
@@ -320,10 +326,20 @@ function Home() {
     return list;
   }, [serviceInfinite.data?.pages]);
 
-  const hasNextPage = mode === 'product' ? productInfinite.hasNextPage : serviceInfinite.hasNextPage;
-  const isFetchingNextPage =
-    mode === 'product' ? productInfinite.isFetchingNextPage : serviceInfinite.isFetchingNextPage;
-  const fetchNextPage = mode === 'product' ? productInfinite.fetchNextPage : serviceInfinite.fetchNextPage;
+  const appendServicesToProducts = mode === 'product' && !category && !sub;
+  const showAppendedServices = appendServicesToProducts && !productInfinite.hasNextPage && !productInfinite.isFetchingNextPage;
+  const hasNextPage = mode === 'product'
+    ? productInfinite.hasNextPage || (appendServicesToProducts && serviceInfinite.hasNextPage)
+    : serviceInfinite.hasNextPage;
+  const isFetchingNextPage = mode === 'product'
+    ? productInfinite.isFetchingNextPage || (appendServicesToProducts && !productInfinite.hasNextPage && serviceInfinite.isFetchingNextPage)
+    : serviceInfinite.isFetchingNextPage;
+  const fetchNextPage = () => {
+    if (mode === 'service') return serviceInfinite.fetchNextPage();
+    if (productInfinite.hasNextPage) return productInfinite.fetchNextPage();
+    if (appendServicesToProducts && serviceInfinite.hasNextPage) return serviceInfinite.fetchNextPage();
+    return Promise.resolve();
+  };
 
   // Automatic infinite scroll observer: loads subsequent pages seamlessly as the user scrolls
   useEffect(() => {
@@ -348,15 +364,6 @@ function Home() {
   const niches = Array.isArray(tax?.niches) ? tax.niches : [];
   const categories = Array.isArray(tax?.categories) ? tax.categories : [];
   const subcategories = Array.isArray(tax?.subcategories) ? tax.subcategories : [];
-  const showrooms = Array.isArray((tax as any)?.showrooms) ? ((tax as any).showrooms as Array<{
-    slug: string;
-    display_name: string;
-    city: string | null;
-    state: string | null;
-    is_verified: boolean;
-    item_count: number;
-  }>) : [];
-
   const productNiches = new Set(niches.filter((n) => n && n.mode === 'product').map((n) => n.id));
   const serviceNiches = new Set(niches.filter((n) => n && n.mode === 'service').map((n) => n.id));
 
@@ -377,11 +384,6 @@ function Home() {
       image_path: c.image_path,
       active_count: (c as any).active_count ?? 0,
     }));
-
-  const populatedCategories = [...productCats, ...serviceCats].filter((c) => (c.active_count ?? 0) > 0);
-  const populatedSubcategories = subcategories.filter(
-    (s: any) => (s.active_count ?? 0) > 0 && Boolean(s.category_slug)
-  );
 
   // Resolved active category and children subcategories
   const activeCategoryObj = category ? categories.find((c) => c.slug === category) : null;
@@ -542,6 +544,46 @@ function Home() {
                   : 'No published products yet. Verified sellers can publish products from the seller studio.'}
               </p>
             )}
+            {showAppendedServices && serviceItems.length > 0 && (
+              <section aria-label="All Services" className="mt-6 border-t border-border/70 pt-4">
+                <h2 className="mb-3 text-sm font-bold text-foreground">All Services</h2>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {serviceItems.map((s: any) => {
+                    const primaryMedia = s.service_media?.[0]?.media;
+                    const primaryMediaPath = s.primary_media_path ?? s.primary_path ?? s.media_path ?? primaryMedia?.storage_path ?? null;
+                    const primaryMediaKind = s.primary_media_kind ?? primaryMedia?.kind ?? 'image';
+                    const store = s.store;
+                    const seller = s.seller;
+                    return (
+                      <ServiceCard
+                        key={s.id}
+                        s={{
+                          id: s.id,
+                          slug: s.slug,
+                          title: s.title,
+                          description: s.description,
+                          amount: s.amount,
+                          currency_code: s.currency_code,
+                          price_unit: s.price_unit,
+                          is_starting_price: s.is_starting_price,
+                          city: s.city,
+                          state: s.state,
+                          primary_media_path: primaryMediaPath,
+                          primary_media_kind: primaryMediaKind,
+                          category_name: s.category?.name ?? null,
+                          seller_id: s.seller_id,
+                          seller_name: store?.display_name ?? null,
+                          seller_slug: store?.slug ?? null,
+                          seller_avatar_path: store?.avatar?.storage_path ?? null,
+                          seller_verified: seller?.is_verified ?? null,
+                          seller_whatsapp: seller?.whatsapp_e164 ?? null,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </>
         ) : (
           <>
@@ -601,72 +643,6 @@ function Home() {
         )}
       </section>
 
-      {populatedCategories.length > 0 && (
-        <section aria-label="Browse marketplace categories" className="mt-10 border-t pt-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold text-foreground">Explore Active Categories</h2>
-            <Link to="/services" className="text-xs font-semibold text-primary hover:underline">
-              Browse Service Providers →
-            </Link>
-          </div>
-          <nav aria-label="Product and service category directory" className="mt-3 flex flex-wrap gap-1.5">
-            {populatedCategories.map((c) => (
-              <Link
-                key={c.slug}
-                to="/c/$category"
-                params={{ category: c.slug }}
-                className="rounded-lg border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-foreground"
-              >
-                {c.name}
-              </Link>
-            ))}
-          </nav>
-
-          {populatedSubcategories.length > 0 && (
-            <div className="mt-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Popular Subcategories & Specializations
-              </h3>
-              <nav aria-label="Subcategory directory" className="mt-2 flex flex-wrap gap-1.5">
-                {populatedSubcategories.map((s: any) => (
-                  <Link
-                    key={`${s.category_slug}-${s.slug}`}
-                    to="/c/$category/$sub"
-                    params={{ category: s.category_slug, sub: s.slug }}
-                    className="rounded-md border border-border/60 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition hover:border-primary hover:text-foreground"
-                  >
-                    {s.name}
-                  </Link>
-                ))}
-              </nav>
-            </div>
-          )}
-        </section>
-      )}
-
-      {showrooms.length > 0 && (
-        <section aria-label="Verified Showrooms and Sellers" className="mt-6 border-t pt-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold text-foreground">Verified Showrooms & Sellers</h2>
-            <Link to="/search" search={{ tab: 'location' }} className="text-xs font-semibold text-primary hover:underline">
-              Explore Global Map →
-            </Link>
-          </div>
-          <nav aria-label="Verified Showrooms Directory" className="mt-3 flex flex-wrap gap-1.5">
-            {showrooms.map((st) => (
-              <Link
-                key={st.slug}
-                to="/s/$slug"
-                params={{ slug: st.slug }}
-                className="rounded-lg border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary hover:text-foreground"
-              >
-                {st.display_name}
-                {st.city ? ` (${st.city})` : ''}
-              </Link>
-            ))}
-          </nav>
-        </section>
-      )}
     </main>
   );
 }
