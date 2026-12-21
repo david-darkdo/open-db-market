@@ -12,5 +12,9 @@ The managed backend currently serves both preview and any future published app; 
 
 Six countries and seven currencies are populated; region/city references remain unpopulated. No comprehensive authoritative reference source, FX, carrier, payment, customs, email or push integration is configured. New geography structure and locale/timezone fields do not imply translated UI or guaranteed fulfilment.
 
+## Implementation ownership and change control
+
+All contributors and AI agents must follow [`docs/IMPLEMENTATION_OWNERSHIP_AND_CHANGE_CONTROL.md`](docs/IMPLEMENTATION_OWNERSHIP_AND_CHANGE_CONTROL.md) before changing this repository. The policy defines task ownership, concurrent-work protection, Git and migration discipline, security requirements, validation, and deployment handoff.
+
 ## Validation
 Run `bunx vitest run` for unit/regression tests. Runtime role, concurrency, storage and replay certification requires an isolated test environment; unit tests do not certify RLS.
