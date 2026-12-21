@@ -251,26 +251,30 @@ function WalletPage() {
   const savedTunerStep = accountPromo ? accountPromo.tuner_step_order : null;
 
   useEffect(() => {
-    if (hasInitializedPromo || !accountPromoData) return;
+    // Wait for both server-authoritative records. If the promotion record
+    // arrives before the tuner tiers, initializing early would lose a saved
+    // selection when the tier query finishes later.
+    if (hasInitializedPromo || !accountPromoData || !tunerConfig) return;
     if (tunerTiers.length > 0) {
       setTunerStepIndex(
         resolveRestoredPromotionTunerIndex(
           tunerTiers,
           accountPromo,
-          tunerConfig?.country_code || billingCountry,
+          tunerConfig.country_code || billingCountry,
         ),
       );
     }
-    if (accountPromoData.has_seller || accountPromo || tunerTiers.length > 0) {
-      setHasInitializedPromo(true);
-    }
-  }, [hasInitializedPromo, accountPromoData, accountPromo, tunerTiers, tunerConfig?.country_code, billingCountry]);
+    setHasInitializedPromo(true);
+  }, [hasInitializedPromo, accountPromoData, accountPromo, tunerConfig, tunerTiers, billingCountry]);
 
   const selectedTier: CoinPromotionTier | null = tunerTiers[tunerStepIndex] || null;
   const selectedStepCoins = selectedTier ? selectedTier.tuner_step_order : 1;
   const hasUnsavedTunerChanges =
     Boolean(selectedTier) &&
-    (savedTunerStep === null || selectedTier!.tuner_step_order !== savedTunerStep);
+    (!accountPromo ||
+      accountPromo.country_code?.toUpperCase() !== (tunerConfig?.country_code || billingCountry || '').toUpperCase() ||
+      Number(selectedTier!.click_price_fiat) !== Number(accountPromo.click_price_fiat) ||
+      !selectedTier!.is_active);
 
   const handleSavePromotionConfig = async () => {
     if (!selectedTier || !hasUnsavedTunerChanges) return;
