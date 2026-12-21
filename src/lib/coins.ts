@@ -143,6 +143,41 @@ export function resolvePromotionTierIconKey(tierCode?: string | null): string | 
     : null;
 }
 
+/**
+ * Restore a seller's last saved account-wide CPC choice only when that exact
+ * click price is still active for the current billing country. Otherwise use
+ * the configured Nigerian Entry Promotion (₦50) when available, then the
+ * first active configured tier. No tier pricing is invented client-side.
+ */
+export function resolveRestoredPromotionTunerIndex(
+  tiers: CoinPromotionTier[],
+  saved: Pick<AccountPromotionRecord, 'country_code' | 'click_price_fiat'> | null,
+  countryCode?: string | null,
+): number {
+  const country = (countryCode || '').trim().toUpperCase();
+  if (saved && country && saved.country_code?.toUpperCase() === country) {
+    const savedIndex = tiers.findIndex((tier) =>
+      tier.is_active &&
+      tier.country_code?.toUpperCase() === country &&
+      Number(tier.click_price_fiat) === Number(saved.click_price_fiat)
+    );
+    if (savedIndex >= 0) return savedIndex;
+  }
+
+  const entryIndex = tiers.findIndex((tier) =>
+    tier.is_active &&
+    tier.tier_code === 'entry_promotion' &&
+    Number(tier.click_price_fiat) === 50 &&
+    (!country || tier.country_code?.toUpperCase() === country)
+  );
+  if (entryIndex >= 0) return entryIndex;
+
+  const firstActiveIndex = tiers.findIndex((tier) =>
+    tier.is_active && (!country || tier.country_code?.toUpperCase() === country)
+  );
+  return firstActiveIndex >= 0 ? firstActiveIndex : 0;
+}
+
 export interface PromotionTunerStepSpec {
   tuner_step_order: number;
   click_price_fiat: number;
