@@ -121,6 +121,20 @@
   --shadow-card: 0 1px 2px oklch(0 0 0 / 0.04), 0 8px 24px -12px oklch(0 0 0 / 0.12);
 }
 
+/* Hide browser scrollbar chrome across phone, tablet and desktop while
+   preserving native scrolling, touch gestures and wheel/trackpad behaviour. */
+html, body, * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 @layer base {
   * { border-color: var(--color-border); }
   body {
