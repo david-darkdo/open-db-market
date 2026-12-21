@@ -537,7 +537,46 @@ function Home() {
                   : 'No published products yet. Verified sellers can publish products from the seller studio.'}
               </p>
             )}
-            {serviceSection}
+            {appendServicesToProducts && serviceItems.length > 0 && (
+              <section aria-label="All Services" className="mt-6 border-t border-border/70 pt-4">
+                <h2 className="mb-3 text-sm font-bold text-foreground">All Services</h2>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {serviceItems.map((s: any) => {
+                    const primaryMedia = s.service_media?.[0]?.media;
+                    const primaryMediaPath = s.primary_media_path ?? s.primary_path ?? s.media_path ?? primaryMedia?.storage_path ?? null;
+                    const primaryMediaKind = s.primary_media_kind ?? primaryMedia?.kind ?? 'image';
+                    const store = s.store;
+                    const seller = s.seller;
+                    return (
+                      <ServiceCard
+                        key={s.id}
+                        s={{
+                          id: s.id,
+                          slug: s.slug,
+                          title: s.title,
+                          description: s.description,
+                          amount: s.amount,
+                          currency_code: s.currency_code,
+                          price_unit: s.price_unit,
+                          is_starting_price: s.is_starting_price,
+                          city: s.city,
+                          state: s.state,
+                          primary_media_path: primaryMediaPath,
+                          primary_media_kind: primaryMediaKind,
+                          category_name: s.category?.name ?? null,
+                          seller_id: s.seller_id,
+                          seller_name: store?.display_name ?? null,
+                          seller_slug: store?.slug ?? null,
+                          seller_avatar_path: store?.avatar?.storage_path ?? null,
+                          seller_verified: seller?.is_verified ?? null,
+                          seller_whatsapp: seller?.whatsapp_e164 ?? null,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </>
         ) : (
           <>
