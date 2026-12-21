@@ -319,7 +319,11 @@ function AdminCoinsPage() {
       await refetchCoinAutoCfg();
       setActionBanner({
         type: 'success',
-        text: `Coin automatic approval saved (${coinAutoEnabled ? 'ON' : 'OFF'} · ${coinAutoHours}h ${coinAutoMinutes}m ${coinAutoSeconds}s). Only bank-verified receipts <₦100,000 qualify.`,
+        text: `Coin automatic approval saved (${coinAutoEnabled ? 'ON' : 'OFF'} · ${coinAutoHours}h ${coinAutoMinutes}m ${coinAutoSeconds}s). ${
+          coinAutoEnabled
+            ? 'Incoming coin payments will now approve automatically within the selected duration.'
+            : 'Automatic approval is OFF; all incoming coin payments require manual admin approval.'
+        }`,
       });
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Failed to save coin automatic approval configuration.' });
@@ -1151,7 +1155,7 @@ function AdminCoinsPage() {
                     <Clock className="h-4 w-4 text-primary" /> Coin Purchase Automatic Approval
                   </h3>
                   <p className="text-[11px] text-muted-foreground">
-                    Operates independently of subscription auto-approval. Unverified screenshots and ≥₦100,000 orders are never auto-credited; orders release automatically after the configured delay only once verified via authenticated settlement webhook (/api/webhooks/coin-settlement) or manual Mark Bank Verified.
+                    Operates independently of subscription auto-approval. When ON, incoming coin payments approve automatically within the selected duration. When OFF, every payment requires manual admin approval.
                   </p>
                 </div>
                 {coinAutoCfg && (
@@ -1345,8 +1349,14 @@ function AdminCoinsPage() {
                             {ord.requires_second_review && (
                               <span className="block text-[10px] font-semibold text-purple-600">Dual Review (≥₦100k)</span>
                             )}
-                            <span className={`block text-[10px] font-semibold ${ord.bank_verified ? 'text-emerald-600' : 'text-amber-600'}`}>
-                              {ord.bank_verified ? 'Bank Settled Verified' : 'Awaiting Bank Settlement'} · {ord.approval_source === 'automatic' ? 'Auto Timer' : 'Manual'}
+                            <span className={`block text-[10px] font-semibold ${ord.status === 'completed' ? 'text-emerald-600' : ord.approval_source === 'automatic' ? 'text-blue-600' : 'text-amber-600'}`}>
+                              {ord.status === 'completed'
+                                ? ord.approval_source === 'automatic' && !ord.bank_verified
+                                  ? 'Auto-Approved by Timer'
+                                  : 'Bank Verified'
+                                : ord.approval_source === 'automatic'
+                                  ? 'Auto Timer Scheduled'
+                                  : 'Manual Admin Approval'}
                             </span>
                             {ord.auto_approval_eligible_at && ord.status !== 'completed' && (
                               <span className="block text-[10px] text-muted-foreground">
