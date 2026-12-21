@@ -34,6 +34,7 @@ import {
   launchCoinCampaign,
   pauseAccountPromotion,
   resolvePromotionTierIconKey,
+  resolveRestoredPromotionTunerIndex,
   resumeAccountPromotion,
   saveAndActivateAccountPromotion,
 } from '@/lib/coins';
@@ -251,14 +252,19 @@ function WalletPage() {
 
   useEffect(() => {
     if (hasInitializedPromo || !accountPromoData) return;
-    if (accountPromo && tunerTiers.length > 0) {
-      const idx = tunerTiers.findIndex((t) => t.tuner_step_order === accountPromo.tuner_step_order);
-      if (idx >= 0) setTunerStepIndex(idx);
+    if (tunerTiers.length > 0) {
+      setTunerStepIndex(
+        resolveRestoredPromotionTunerIndex(
+          tunerTiers,
+          accountPromo,
+          tunerConfig?.country_code || billingCountry,
+        ),
+      );
     }
     if (accountPromoData.has_seller || accountPromo || tunerTiers.length > 0) {
       setHasInitializedPromo(true);
     }
-  }, [hasInitializedPromo, accountPromoData, accountPromo, tunerTiers]);
+  }, [hasInitializedPromo, accountPromoData, accountPromo, tunerTiers, tunerConfig?.country_code, billingCountry]);
 
   const selectedTier: CoinPromotionTier | null = tunerTiers[tunerStepIndex] || null;
   const selectedStepCoins = selectedTier ? selectedTier.tuner_step_order : 1;
