@@ -57,6 +57,7 @@ function buildMockDbTiers() {
   }));
 }
 
+// Regression coverage for restoring the seller's saved CPC selection safely.
 describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
   let queryClient: QueryClient;
 
