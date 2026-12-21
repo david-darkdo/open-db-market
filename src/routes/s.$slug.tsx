@@ -444,7 +444,10 @@ function ShowroomProducts({
         </div>
       ))}
       {dimmedPublishedItems.map((l: any) => (
-        <div key={l.id} className="relative opacity-45">
+        <div key={l.id} className="relative opacity-50">
+          <span className="pointer-events-none absolute left-2 top-2 z-10 rounded-full border border-white/20 bg-black/75 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-white shadow-sm">
+            Sleeping
+          </span>
           <ListingCard
             l={{
               ...l,
