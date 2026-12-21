@@ -248,7 +248,6 @@ function WalletPage() {
   }, [tunerTiers.length, tunerStepIndex]);
 
   const accountPromo: AccountPromotionRecord | null = accountPromoData?.promotion ?? null;
-  const savedTunerStep = accountPromo ? accountPromo.tuner_step_order : null;
 
   useEffect(() => {
     // Wait for both server-authoritative records. If the promotion record
