@@ -231,6 +231,12 @@ function Home() {
     staleTime: 30_000,
   });
 
+  // In the default product feed, do not even request services until every
+  // product page has been consumed. This keeps the service section below the
+  // true end of the product stream instead of appearing while products remain.
+  const shouldLoadAppendedServices =
+    mode === 'product' && !category && !sub && !productInfinite.hasNextPage;
+
   const serviceInfinite = useInfiniteQuery({
     queryKey: [
       'public-feed-services-infinite',
@@ -243,7 +249,7 @@ function Home() {
       viewerState ?? '',
       viewerCity ?? '',
     ],
-    enabled: mode === 'service' || (mode === 'product' && !category && !sub),
+    enabled: mode === 'service' || shouldLoadAppendedServices,
     initialPageParam: 1,
     initialData: () =>
       mode === 'service' && !useLocalFirst && loaderData?.services?.items
@@ -321,6 +327,7 @@ function Home() {
   }, [serviceInfinite.data?.pages]);
 
   const appendServicesToProducts = mode === 'product' && !category && !sub;
+  const showAppendedServices = appendServicesToProducts && !productInfinite.hasNextPage && !productInfinite.isFetchingNextPage;
   const hasNextPage = mode === 'product'
     ? productInfinite.hasNextPage || (appendServicesToProducts && serviceInfinite.hasNextPage)
     : serviceInfinite.hasNextPage;
@@ -537,7 +544,7 @@ function Home() {
                   : 'No published products yet. Verified sellers can publish products from the seller studio.'}
               </p>
             )}
-            {appendServicesToProducts && serviceItems.length > 0 && (
+            {showAppendedServices && serviceItems.length > 0 && (
               <section aria-label="All Services" className="mt-6 border-t border-border/70 pt-4">
                 <h2 className="mb-3 text-sm font-bold text-foreground">All Services</h2>
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
