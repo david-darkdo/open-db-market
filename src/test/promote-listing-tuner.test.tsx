@@ -8,6 +8,7 @@ import {
   buildNigeriaPromotionTunerSpec,
   NIGERIA_PROMOTION_REFRESH_HOURS,
   resolvePromotionTierIconKey,
+  resolveRestoredPromotionTunerIndex,
 } from '@/lib/coins';
 import { TunerSlider } from '@/components/TunerSlider';
 
@@ -107,6 +108,20 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
         expect(resolvePromotionTierIconKey(step.tier_code)).toBe('crown');
       }
     });
+  });
+
+  it('restores a saved CPC price only when the same country tier remains active', () => {
+    const tiers = buildMockDbTiers();
+    const saved = { country_code: 'NG', click_price_fiat: 250 } as any;
+    expect(resolveRestoredPromotionTunerIndex(tiers, saved, 'NG')).toBe(4);
+
+    const retired = tiers.map((tier) =>
+      tier.click_price_fiat === 250 ? { ...tier, is_active: false } : tier
+    );
+    expect(resolveRestoredPromotionTunerIndex(retired, saved, 'NG')).toBe(0);
+
+    expect(resolveRestoredPromotionTunerIndex(tiers, null, 'NG')).toBe(0);
+    expect(resolveRestoredPromotionTunerIndex(tiers, saved, 'GH')).toBe(0);
   });
 
   it('updates TunerSlider orange fill track continuously on change', () => {
