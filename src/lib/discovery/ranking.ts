@@ -47,14 +47,18 @@ export function computeCandidateDiscoveryScore(
   const freshnessBonus = computeFreshnessScore(item.freshnessTimestamp ?? item.publishedAt, nowMs);
   const verifiedBonus = item.isVerifiedSeller ? 0.6 : 0;
   const explorationJitter = deterministicUnitHash(seed, item.id) * (options.isSearchQuery ? 0.85 : 2.2);
+  const visMult = typeof item.visibilityMultiplier === 'number' && Number.isFinite(item.visibilityMultiplier)
+    ? Math.max(0.05, Math.min(8.0, item.visibilityMultiplier))
+    : 1.0;
+  const promotedBonus = item.isPromoted ? 25.0 : 0;
 
   if (options.isSearchQuery) {
     // In search mode, relevance (baseScore) leads, while freshness + quality + deterministic exploration break ties
-    return baseScore + qualityBonus * 0.5 + freshnessBonus * 0.6 + verifiedBonus + explorationJitter;
+    return (baseScore + qualityBonus * 0.5 + freshnessBonus * 0.6 + verifiedBonus + explorationJitter) * visMult + promotedBonus;
   }
 
   // In feed/browse mode, freshness + quality + deterministic session exploration create a lively, balanced feed
-  return baseScore * 0.6 + qualityBonus + freshnessBonus * 1.35 + verifiedBonus + explorationJitter;
+  return (baseScore * 0.6 + qualityBonus + freshnessBonus * 1.35 + verifiedBonus + explorationJitter) * visMult + promotedBonus;
 }
 
 /**

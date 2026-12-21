@@ -148,8 +148,12 @@ export function allocateThreeSectionDiscoveryPool<T>(
     const verifiedBonus = meta.isVerifiedSeller ? 0.8 : 0;
     const boundedPlanBonus = Math.min(2.0, Math.max(0, meta.planWeight ?? 0));
     const jitter = deterministicUnitHash(seed, meta.id) * 1.8;
+    const visMult = typeof meta.visibilityMultiplier === 'number' && Number.isFinite(meta.visibilityMultiplier)
+      ? Math.max(0.05, Math.min(8.0, meta.visibilityMultiplier))
+      : 1.0;
+    const promotedBoost = meta.isPromoted ? 25.0 : 0;
 
-    const rankScore =
+    const rawScore =
       locTierBonus +
       distBonus +
       (meta.baseScore ?? 1) * 0.5 +
@@ -158,6 +162,8 @@ export function allocateThreeSectionDiscoveryPool<T>(
       verifiedBonus +
       boundedPlanBonus +
       jitter;
+
+    const rankScore = rawScore * visMult + promotedBoost;
 
     const arr = buckets.get(cohortKey) ?? [];
     arr.push({

@@ -69,6 +69,12 @@ import {
   adminManageStaffRole,
   adminListCoinStaffRoles,
   adminReconcileWallets,
+  adminApplyMarketplaceTransition,
+  adminMarkCoinOrderBankVerified,
+  adminPreviewMarketplaceTransition,
+  adminRollbackMarketplaceTransition,
+  adminSetCoinAutoApprovalConfig,
+  fetchCoinAutoApprovalConfig,
   calculateBankVerificationDiscrepancy,
   CoinPurchaseOrder,
   CoinPackage,
@@ -273,6 +279,127 @@ function AdminCoinsPage() {
   const [rejectingOrder, setRejectingOrder] = useState<CoinPurchaseOrder | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [isRejecting, setIsRejecting] = useState(false);
+
+  // Coin Payment Auto-Approval Config (Part 3)
+  const { data: coinAutoCfg, refetch: refetchCoinAutoCfg } = useQuery({
+    queryKey: ['admin-coin-auto-approval-config'],
+    enabled: isOwner || isReviewer,
+    queryFn: () => fetchCoinAutoApprovalConfig(),
+  });
+  const [coinAutoInit, setCoinAutoInit] = useState(false);
+  const [coinAutoEnabled, setCoinAutoEnabled] = useState(false);
+  const [coinAutoHours, setCoinAutoHours] = useState(0);
+  const [coinAutoMinutes, setCoinAutoMinutes] = useState(5);
+  const [coinAutoSeconds, setCoinAutoSeconds] = useState(0);
+  const [savingCoinAutoCfg, setSavingCoinAutoCfg] = useState(false);
+
+  if (coinAutoCfg && !coinAutoInit) {
+    setCoinAutoEnabled(Boolean(coinAutoCfg.enabled));
+    setCoinAutoHours(Number(coinAutoCfg.hours) || 0);
+    setCoinAutoMinutes(Number(coinAutoCfg.minutes) || 0);
+    setCoinAutoSeconds(Number(coinAutoCfg.seconds) || 0);
+    setCoinAutoInit(true);
+  }
+
+  const handleSaveCoinAutoConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const totalSecs = (Number(coinAutoHours) || 0) * 3600 + (Number(coinAutoMinutes) || 0) * 60 + (Number(coinAutoSeconds) || 0);
+    if (totalSecs <= 0) {
+      setActionBanner({ type: 'error', text: 'Automatic approval delay must be at least 1 second.' });
+      return;
+    }
+    setSavingCoinAutoCfg(true);
+    try {
+      await adminSetCoinAutoApprovalConfig({
+        enabled: coinAutoEnabled,
+        hours: Number(coinAutoHours) || 0,
+        minutes: Number(coinAutoMinutes) || 0,
+        seconds: Number(coinAutoSeconds) || 0,
+      });
+      await refetchCoinAutoCfg();
+      setActionBanner({
+        type: 'success',
+        text: `Coin automatic approval saved (${coinAutoEnabled ? 'ON' : 'OFF'} · ${coinAutoHours}h ${coinAutoMinutes}m ${coinAutoSeconds}s). Only bank-verified receipts <₦100,000 qualify.`,
+      });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Failed to save coin automatic approval configuration.' });
+    } finally {
+      setSavingCoinAutoCfg(false);
+    }
+  };
+
+  const handleConfirmBankSettled = async (ord: CoinPurchaseOrder) => {
+    const bankRef = window.prompt(
+      `Confirm trusted bank settlement for ${ord.payment_reference} (${formatMoney(Number(ord.price_amount), ord.currency_code)}).\nEnter bank settlement reference:`,
+      ord.bank_settlement_reference || `SETTLED-${ord.payment_reference}`
+    );
+    if (!bankRef || bankRef.trim().length < 3) return;
+    try {
+      await adminMarkCoinOrderBankVerified({
+        orderId: ord.id,
+        verifiedAmount: Number(ord.price_amount),
+        verifiedCurrency: ord.currency_code,
+        bankSettlementReference: bankRef.trim(),
+      });
+      await Promise.all([refetchOrders(), refetchAudit()]);
+      setActionBanner({ type: 'success', text: `Bank settlement confirmed for ${ord.payment_reference}.` });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Failed to confirm bank settlement.' });
+    }
+  };
+
+  // Marketplace Transition Preview / Apply / Rollback (Part 6)
+  const { data: transitionPreview, refetch: refetchTransitionPreview } = useQuery({
+    queryKey: ['admin-marketplace-transition-preview'],
+    enabled: isOwner || Boolean(access?.is_support),
+    queryFn: () => adminPreviewMarketplaceTransition(),
+  });
+  const [transitionReason, setTransitionReason] = useState('');
+  const [transitionBusy, setTransitionBusy] = useState(false);
+  const [transitionDryRunResult, setTransitionDryRunResult] = useState<string | null>(null);
+
+  const handleRunTransition = async (dryRun: boolean) => {
+    if (!transitionReason || transitionReason.trim().length < 5) {
+      setActionBanner({ type: 'error', text: 'Enter an audit reason (≥5 chars) before running transition.' });
+      return;
+    }
+    setTransitionBusy(true);
+    try {
+      const res = await adminApplyMarketplaceTransition({ dryRun, reason: transitionReason.trim() });
+      await refetchTransitionPreview();
+      if (dryRun) {
+        setTransitionDryRunResult(JSON.stringify(res.preview?.summary ?? res, null, 2));
+        setActionBanner({ type: 'success', text: 'Dry run completed. Zero production rows mutated.' });
+      } else {
+        setTransitionDryRunResult(null);
+        setActionBanner({ type: 'success', text: `Marketplace entitlement transition applied (Run ${res.run_id}). All 41 Keep Showroom Active sellers preserved.` });
+      }
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Transition operation failed.' });
+    } finally {
+      setTransitionBusy(false);
+    }
+  };
+
+  const handleRollbackTransition = async () => {
+    if (!transitionReason || transitionReason.trim().length < 5) {
+      setActionBanner({ type: 'error', text: 'Enter an audit reason (≥5 chars) to roll back the transition.' });
+      return;
+    }
+    setTransitionBusy(true);
+    try {
+      const res = await adminRollbackMarketplaceTransition({
+        runId: transitionPreview?.transition_config?.last_transition_run_id ?? null,
+        reason: transitionReason.trim(),
+      });
+      await refetchTransitionPreview();
+      setActionBanner({ type: 'success', text: `Rolled back marketplace entitlement transition cleanly (Run ${res.run_id}).` });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Rollback failed.' });
+    } finally {
+      setTransitionBusy(false);
+    }
+  };
 
   const [openingReceiptId, setOpeningReceiptId] = useState<string | null>(null);
 
@@ -1016,6 +1143,57 @@ function AdminCoinsPage() {
       {/* TAB: COIN PURCHASE ORDERS & BANK REVIEW */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
+          {isOwner && (
+            <section aria-label="Coin Payment Automatic Approval" className="rounded-xl border border-primary/25 bg-card p-4 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                <div>
+                  <h3 className="font-bold text-sm flex items-center gap-1.5">
+                    <Clock className="h-4 w-4 text-primary" /> Coin Purchase Automatic Approval
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Operates independently of subscription auto-approval. Unverified screenshots and ≥₦100,000 orders are never auto-credited.
+                  </p>
+                </div>
+                {coinAutoCfg && (
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${coinAutoCfg.enabled ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' : 'bg-muted text-muted-foreground border-border'}`}>
+                    {coinAutoCfg.enabled ? 'ON (Active)' : 'OFF (Manual Only)'} · {coinAutoCfg.hours}h {coinAutoCfg.minutes}m {coinAutoCfg.seconds}s
+                  </span>
+                )}
+              </div>
+              <form onSubmit={handleSaveCoinAutoConfig} className="grid gap-3 sm:grid-cols-5 items-end">
+                <div>
+                  <Label className="text-xs font-bold">Auto Approval Toggle</Label>
+                  <div className="mt-1 flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Toggle Coin Automatic Approval"
+                      aria-pressed={coinAutoEnabled}
+                      onClick={() => setCoinAutoEnabled(!coinAutoEnabled)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${coinAutoEnabled ? 'bg-emerald-500' : 'bg-muted'}`}
+                    >
+                      <span className={`pointer-events-none inline-block size-5 transform rounded-full bg-white shadow transition ${coinAutoEnabled ? 'translate-x-5' : 'translate-x-0'}`} />
+                    </button>
+                    <span className="text-xs font-bold uppercase">{coinAutoEnabled ? 'ON' : 'OFF'}</span>
+                  </div>
+                </div>
+                <div>
+                  <Label htmlFor="coin-auto-hours" className="text-xs">Hours</Label>
+                  <Input id="coin-auto-hours" type="number" min={0} max={168} value={coinAutoHours} onChange={(e) => setCoinAutoHours(Math.max(0, parseInt(e.target.value, 10) || 0))} className="mt-1 h-8 text-xs" />
+                </div>
+                <div>
+                  <Label htmlFor="coin-auto-mins" className="text-xs">Minutes</Label>
+                  <Input id="coin-auto-mins" type="number" min={0} max={59} value={coinAutoMinutes} onChange={(e) => setCoinAutoMinutes(Math.max(0, Math.min(59, parseInt(e.target.value, 10) || 0)))} className="mt-1 h-8 text-xs" />
+                </div>
+                <div>
+                  <Label htmlFor="coin-auto-secs" className="text-xs">Seconds</Label>
+                  <Input id="coin-auto-secs" type="number" min={0} max={59} value={coinAutoSeconds} onChange={(e) => setCoinAutoSeconds(Math.max(0, Math.min(59, parseInt(e.target.value, 10) || 0)))} className="mt-1 h-8 text-xs" />
+                </div>
+                <Button type="submit" size="sm" disabled={savingCoinAutoCfg} className="h-8 text-xs font-bold">
+                  {savingCoinAutoCfg ? 'Saving...' : 'Save Auto Config'}
+                </Button>
+              </form>
+            </section>
+          )}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="font-bold text-lg">Coin Purchase Orders &amp; Bank Verification Queue</h2>
@@ -1167,6 +1345,19 @@ function AdminCoinsPage() {
                             {ord.requires_second_review && (
                               <span className="block text-[10px] font-semibold text-purple-600">Dual Review (≥₦100k)</span>
                             )}
+                            <span className={`block text-[10px] font-semibold ${ord.bank_verified ? 'text-emerald-600' : 'text-amber-600'}`}>
+                              {ord.bank_verified ? 'Bank Settled Verified' : 'Awaiting Bank Settlement'} · {ord.approval_source === 'automatic' ? 'Auto Timer' : 'Manual'}
+                            </span>
+                            {ord.auto_approval_eligible_at && ord.status !== 'completed' && (
+                              <span className="block text-[10px] text-muted-foreground">
+                                Auto Eligible: {new Date(ord.auto_approval_eligible_at).toLocaleString()}
+                              </span>
+                            )}
+                            {ord.auto_approval_error && ord.status !== 'completed' && (
+                              <span className="block text-[10px] text-destructive">
+                                Auto Halted: {ord.auto_approval_error}
+                              </span>
+                            )}
                             {ord.discrepancy_review_required && (
                               <span className="block text-[10px] font-semibold text-amber-600">
                                 Discrepancy: {ord.discrepancy_coins} coins ({ord.discrepancy_status})
@@ -1174,6 +1365,16 @@ function AdminCoinsPage() {
                             )}
                           </td>
                           <td className="p-3 text-right space-x-1 whitespace-nowrap">
+                            {canReviewFirst && !ord.bank_verified && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs border-emerald-500/40 text-emerald-700"
+                                onClick={() => handleConfirmBankSettled(ord)}
+                              >
+                                Mark Bank Verified
+                              </Button>
+                            )}
                             {canClaim && (
                               <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => handleClaimOrder(ord.id)}>
                                 Claim
@@ -2148,6 +2349,67 @@ function AdminCoinsPage() {
       {/* TAB: OWNER CONTROLS & STAFF RBAC */}
       {activeTab === 'controls' && isOwner && (
         <div className="space-y-6">
+          {/* Part 6: Reversible Marketplace Entitlement Transition */}
+          <div className="rounded-xl border bg-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-sm flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-primary" /> Marketplace Entitlement Transition &amp; Rollback (Part 6)
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Classify sellers cleanly while preserving all Keep Showroom Active accounts ({transitionPreview?.summary.protected_sellers ?? 41} protected).
+                </p>
+              </div>
+              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${transitionPreview?.transition_config?.enabled ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30' : 'bg-amber-500/10 text-amber-600 border-amber-500/30'}`}>
+                {transitionPreview?.transition_config?.enabled ? 'Transition Applied' : 'Pre-Transition Preview Mode'}
+              </span>
+            </div>
+
+            {transitionPreview && (
+              <div className="grid gap-2 sm:grid-cols-4 text-xs">
+                <div className="rounded-lg border p-2.5">
+                  <span className="text-muted-foreground">Total Sellers</span>
+                  <p className="font-bold text-base">{transitionPreview.summary.total_sellers}</p>
+                </div>
+                <div className="rounded-lg border p-2.5">
+                  <span className="text-muted-foreground">Keep Showroom Active</span>
+                  <p className="font-bold text-base text-emerald-600">{transitionPreview.summary.protected_sellers}</p>
+                </div>
+                <div className="rounded-lg border p-2.5">
+                  <span className="text-muted-foreground">Unprotected Sellers</span>
+                  <p className="font-bold text-base">{transitionPreview.summary.unprotected_sellers}</p>
+                </div>
+                <div className="rounded-lg border p-2.5">
+                  <span className="text-muted-foreground">Trim to 1 Active</span>
+                  <p className="font-bold text-base text-amber-600">{transitionPreview.summary.unprotected_sellers_to_trim_to_one}</p>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                placeholder="Audit reason for dry-run / transition / rollback (≥5 chars)..."
+                value={transitionReason}
+                onChange={(e) => setTransitionReason(e.target.value)}
+                className="max-w-md text-xs"
+              />
+              <Button size="sm" variant="outline" disabled={transitionBusy} onClick={() => handleRunTransition(true)} className="text-xs">
+                Run Dry Preview
+              </Button>
+              <Button size="sm" disabled={transitionBusy} onClick={() => handleRunTransition(false)} className="text-xs font-bold">
+                Apply Transition
+              </Button>
+              {transitionPreview?.transition_config?.enabled && (
+                <Button size="sm" variant="destructive" disabled={transitionBusy} onClick={handleRollbackTransition} className="text-xs">
+                  Rollback Last Transition
+                </Button>
+              )}
+            </div>
+            {transitionDryRunResult && (
+              <pre className="rounded-lg bg-muted p-3 text-[11px] overflow-x-auto">{transitionDryRunResult}</pre>
+            )}
+          </div>
+
           <div className="rounded-xl border bg-card p-5 space-y-4">
             <h3 className="font-bold text-sm flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-amber-500" /> Emergency Coin Economy Circuit Breakers

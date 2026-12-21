@@ -243,6 +243,40 @@ export function trackCardClick(input: {
     sourceComponent: input.sourceComponent || getReferrerSource(),
     referrerSource: getReferrerSource(),
   });
+
+  if (input.entityType === "product" && input.entityId) {
+    void triggerPromotionClickBilling(input.entityId, "card_click");
+  }
+}
+
+const promoBilledCache = new Map<string, number>();
+
+async function triggerPromotionClickBilling(listingId: string, clickKind: string): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    if (typeof navigator !== "undefined" && /bot|crawler|spider|headless|lighthouse/i.test(navigator.userAgent)) {
+      return;
+    }
+    const sessionId = getSessionId();
+    const cacheKey = `${sessionId}:${listingId}`;
+    const last = promoBilledCache.get(cacheKey);
+    if (last && Date.now() - last < VIEW_DEDUPE_WINDOW_MS) {
+      return;
+    }
+    promoBilledCache.set(cacheKey, Date.now());
+    const bucket = Math.floor(Date.now() / VIEW_DEDUPE_WINDOW_MS);
+    const idempotencyKey = `clk_${sessionId}_${listingId}_${bucket}`;
+    const { supabase } = await import("@/integrations/supabase/client");
+    await (supabase as any).rpc("record_qualifying_promotion_click", {
+      p_listing_id: listingId,
+      p_session_id: sessionId,
+      p_click_kind: clickKind,
+      p_idempotency_key: idempotencyKey,
+      p_is_bot: false,
+    });
+  } catch {
+    // Non-blocking promotional telemetry
+  }
 }
 
 /**
@@ -295,6 +329,9 @@ export function trackWhatsAppInquiry(input: {
       campaign_id: campaignId,
     },
   });
+  if (input.entityType === "product" && input.entityId) {
+    void triggerPromotionClickBilling(input.entityId, "whatsapp_inquiry");
+  }
   return inquiryRef;
 }
 

@@ -375,9 +375,10 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
             label={`${store.display_name} products`}
           />
         )}
-        {seller.mode === 'product' && !subscriptionActive && isOwner && (
-          <ExpiredOwnerProducts
+        {seller.mode === 'product' && isOwner && (
+          <OwnerDimmedProducts
             sellerId={seller.id}
+            subscriptionActive={subscriptionActive}
             productMetricsById={ownerAnalytics?.product_metrics_by_id}
             periodLabel={ownerAnalytics?.period_label}
             card={{ seller_id: seller.id, seller_name: store.display_name, seller_slug: store.slug, seller_avatar_path: store.avatar?.storage_path ?? null, seller_verified: seller.is_verified }}
@@ -466,13 +467,15 @@ function ShowroomProducts({
 }
 
 
-function ExpiredOwnerProducts({
+function OwnerDimmedProducts({
   sellerId,
+  subscriptionActive,
   productMetricsById,
   periodLabel,
   card,
 }: {
   sellerId: string;
+  subscriptionActive: boolean;
   productMetricsById?: Record<string, OwnerProductMetrics>;
   periodLabel?: string;
   card: { seller_id: string; seller_name: string; seller_slug: string; seller_avatar_path: string | null; seller_verified: boolean };
@@ -481,21 +484,31 @@ function ExpiredOwnerProducts({
     queryKey: ['expired-owner-showroom-preview', sellerId],
     queryFn: () => getOwnerInactiveShowroomListingsFn({ data: { sellerId } }),
   });
+  const hiddenItems = data.filter((l: any) => l.is_quota_paused || l.is_draft || !subscriptionActive);
+  if (!isLoading && !error && hiddenItems.length === 0) return null;
+
   return (
-    <section aria-label="Your inactive products" className="mt-6">
-      <div className="mb-3 flex items-center justify-between gap-3">
+    <section aria-label="Dimmed and draft inventory (owner view only)" className="mt-8 border-t pt-6">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-bold">Your saved products</h2>
-          <p className="text-xs text-muted-foreground">Only you can see these while your subscription is inactive. Edit them in Seller Centre; they will not appear publicly until you reactivate.</p>
+          <h2 className="font-display text-lg font-bold">
+            {subscriptionActive ? 'Inactive & Saved Products (Owner View Only)' : 'Your Saved & Dimmed Products'}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Only you can see dimmed items here. Visitors cannot see them until you promote them with Zitro Coins or manage active slots in Seller Centre.
+          </p>
         </div>
-        <Button asChild size="sm" variant="outline"><Link to="/sell">Edit products</Link></Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="default"><Link to="/wallet">Promote with Coins</Link></Button>
+          <Button asChild size="sm" variant="outline"><Link to="/sell">Edit products</Link></Button>
+        </div>
       </div>
-      {isLoading ? <p className="py-6 text-sm text-muted-foreground">Loading your saved products…</p> : error ? (
-        <p role="alert" className="py-6 text-sm text-destructive">Your saved products could not be loaded.</p>
-      ) : data.length ? (
+      {isLoading ? <p className="py-6 text-sm text-muted-foreground">Loading your inventory…</p> : error ? (
+        <p role="alert" className="py-6 text-sm text-destructive">Your inventory preview could not be loaded.</p>
+      ) : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          {data.map((l: any) => (
-            <div key={l.id} className="relative opacity-45 grayscale">
+          {hiddenItems.map((l: any) => (
+            <div key={l.id} className="relative opacity-50 grayscale transition hover:opacity-75">
               <ListingCard l={{ ...l, ...card }} sourceSurface="showroom_inactive" />
               <OwnerProductMenu
                 id={l.id}
@@ -503,11 +516,13 @@ function ExpiredOwnerProducts({
                 metrics={productMetricsById?.[l.id]}
                 periodLabel={periodLabel}
               />
-              {l.is_draft && <span className="absolute bottom-2 left-2 rounded bg-background/90 px-2 py-1 text-[10px] font-bold">DRAFT</span>}
+              <span className="absolute bottom-2 left-2 rounded bg-background/95 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide border">
+                {l.is_draft ? 'DRAFT' : 'Dimmed · Inactive Publicly'}
+              </span>
             </div>
           ))}
         </div>
-      ) : <p className="py-8 text-center text-sm text-muted-foreground">No saved products yet.</p>}
+      )}
     </section>
   );
 }

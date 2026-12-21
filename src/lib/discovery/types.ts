@@ -11,6 +11,9 @@ export interface DiversifiableItem {
   locationTier?: number | null;
   distanceKm?: number | null;
   planWeight?: number | null;
+  visibilityMultiplier?: number | null;
+  isPromoted?: boolean | null;
+  visibilityTier?: string | null;
 }
 
 export interface DiscoveryCandidate {

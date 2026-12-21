@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { parseDbError } from '@/lib/db-errors';
 import { formatMoney } from '@/lib/format';
 import { MAX_IMAGE_BYTES, PRODUCT_MEDIA_ACCEPT, signedUrls, uploadListingPhoto, type MySeller, type ProductMediaRole } from '@/lib/seller';
+import { fetchSellerEnrichmentProgress } from '@/lib/coins';
 import { resolveMediaMime, resourceTypeForMime, MEDIA_LIMITS, PHOTO_FORMATS_ERROR } from '@/lib/media-policy';
 import { consumePendingProductMediaFiles, subscribePendingProductMediaFiles } from '@/lib/pending-product-media';
 import { FileDropzone } from '@/components/FileDropzone';
@@ -205,6 +206,18 @@ export function ListingWizard({
       if (c) setCurrency(c);
     }
   }, [location.country, ref.data, currency]);
+
+  const { data: enrichment } = useQuery({
+    queryKey: ['seller-enrichment-progress', seller.id],
+    queryFn: () => fetchSellerEnrichmentProgress(seller.id),
+  });
+
+  const catCounts = new Map<string, number>((enrichment?.categories ?? []).map(c => [c.category_id, c.published_count]));
+  const subCounts = new Map<string, number>((enrichment?.subcategories ?? []).map(s => [s.subcategory_id, s.published_count]));
+  const incompleteCats = (enrichment?.categories ?? []).filter(c => !c.is_complete);
+  const subsInSelectedCat = (enrichment?.subcategories ?? []).filter(s => s.category_id === category);
+  const incompleteSubsInCat = subsInSelectedCat.filter(s => !s.is_complete);
+  const canUnlockNewSubInCat = subsInSelectedCat.length < 4 || incompleteSubsInCat.length === 0;
 
   const { data: catUsage } = useQuery({
     queryKey: ['seller-category-usage', seller.id],
@@ -518,22 +531,28 @@ export function ListingWizard({
         e['category'] = 'Please wait while category specifications load.';
       } else if (taxonomyError) {
         e['category'] = 'Specifications could not be loaded. Please retry.';
-      } else if (catUsage && catUsage.limit > 0) {
-        const isAlreadyUsed = (catUsage.used_category_ids || []).includes(category);
+      } else if (forPublish && enrichment && !enrichment.can_activate_new_category) {
+        const isAlreadyUsed = catCounts.has(category);
         const isCurrentListingCat = listing?.category_id === category;
-        if (catUsage.is_at_limit && !isAlreadyUsed && !isCurrentListingCat) {
-          e['category'] = `Your plan allows up to ${catUsage.limit} distinct categories. You are currently using ${catUsage.used_count}. Upgrade your plan to post in new categories.`;
+        if (!isAlreadyUsed && !isCurrentListingCat) {
+          const firstIncomplete = incompleteCats[0];
+          e['category'] = firstIncomplete
+            ? `Publish ${firstIncomplete.remaining_to_unlock} more qualifying item(s) in "${firstIncomplete.name}" (${firstIncomplete.published_count}/6) before publishing in another category. You can still save drafts.`
+            : 'Reach 6 published items in every active category before publishing in a new category.';
         }
       }
     }
     if (s >= 2) {
       if (requiresSubcategory && !sub) {
         e['subcategory'] = 'Choose a subcategory.';
-      } else if (sub && subcatUsage && subcatUsage.limit > 0) {
-        const isAlreadyUsedSub = (subcatUsage.used_subcategory_ids || []).includes(sub);
+      } else if (forPublish && sub && enrichment && !canUnlockNewSubInCat) {
+        const isAlreadyUsedSub = subCounts.has(sub);
         const isCurrentListingSub = listing?.subcategory_id === sub;
-        if (subcatUsage.is_at_limit && !isAlreadyUsedSub && !isCurrentListingSub) {
-          e['subcategory'] = `Your plan allows up to ${subcatUsage.limit} distinct subcategories. You are currently using ${subcatUsage.used_count}. Upgrade your plan to post in new subcategories.`;
+        if (!isAlreadyUsedSub && !isCurrentListingSub) {
+          const firstIncompleteSub = incompleteSubsInCat[0];
+          e['subcategory'] = firstIncompleteSub
+            ? `Publish ${firstIncompleteSub.remaining_to_unlock} more item(s) in "${firstIncompleteSub.name}" (${firstIncompleteSub.published_count}/3) before publishing a 5th subcategory here.`
+            : 'Reach 3 published items in each active subcategory under this category before unlocking another subcategory.';
         }
       }
     }
@@ -1115,21 +1134,34 @@ export function ListingWizard({
       {/* STEP 2 — Select Category */}
       {step === 1 && (
         <section aria-label="Step 2: Select Category" className="space-y-3">
-          {catUsage && catUsage.limit > 0 && (
-            <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
-              <span className="font-semibold text-foreground">
-                Category Allowance: <span className="font-bold text-primary">{catUsage.used_count}</span> of{' '}
-                <span className="font-bold text-primary">{catUsage.limit}</span> categories used
-              </span>
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                  catUsage.is_at_limit
-                    ? 'border border-amber-500/30 bg-amber-500/10 text-amber-600'
-                    : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600'
-                }`}
-              >
-                {catUsage.is_at_limit ? 'Plan Limit Reached' : `${catUsage.remaining} remaining`}
-              </span>
+          {enrichment && (
+            <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2.5 text-xs space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">
+                  Catalogue Enrichment: <span className="font-bold text-primary">{enrichment.active_categories_count}</span> active {enrichment.active_categories_count === 1 ? 'category' : 'categories'} (6 published products to unlock next category)
+                </span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    enrichment.can_activate_new_category
+                      ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600'
+                      : 'border border-amber-500/30 bg-amber-500/10 text-amber-600'
+                  }`}
+                >
+                  {enrichment.can_activate_new_category
+                    ? 'New Category Unlocked'
+                    : `${incompleteCats[0]?.remaining_to_unlock ?? 6} more needed in ${incompleteCats[0]?.name ?? 'active category'}`}
+                </span>
+              </div>
+              {enrichment.categories.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {enrichment.categories.map(c => (
+                    <span key={c.category_id} className={`rounded-full px-2 py-0.5 text-[10px] font-medium border ${c.is_complete ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700' : 'border-border bg-background text-muted-foreground'}`}>
+                      {c.name}: {c.published_count}/6
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p className="text-[11px] text-muted-foreground">Drafts can always be saved in any category; publishing a new category unlocks once active categories reach 6 items.</p>
             </div>
           )}
           <div>
@@ -1143,12 +1175,12 @@ export function ListingWizard({
             >
               <option value="">Select category</option>
               {tax?.categories.map(c => {
-                const isUsed = Boolean(catUsage?.used_category_ids?.includes(c.id));
-                const isBlocked = Boolean(catUsage?.is_at_limit && !isUsed && category !== c.id && listing?.category_id !== c.id);
+                const count = catCounts.get(c.id) ?? 0;
+                const isActive = count > 0;
                 return (
-                  <option key={c.id} value={c.id} disabled={isBlocked}>
+                  <option key={c.id} value={c.id}>
                     {c.name}
-                    {isUsed ? ' ✓ (In Your Plan)' : isBlocked ? ' (Limit reached)' : ''}
+                    {isActive ? ` (${count}/6 published)` : ''}
                   </option>
                 );
               })}
@@ -1158,24 +1190,23 @@ export function ListingWizard({
           {tax?.categories && tax.categories.length > 0 && (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Category options">
               {tax.categories.map(c => {
-                const isUsed = Boolean(catUsage?.used_category_ids?.includes(c.id));
-                const isBlocked = Boolean(catUsage?.is_at_limit && !isUsed && category !== c.id && listing?.category_id !== c.id);
+                const count = catCounts.get(c.id) ?? 0;
+                const isActive = count > 0;
                 const selected = category === c.id;
                 return (
                   <button
                     key={c.id}
                     type="button"
-                    disabled={isBlocked}
                     aria-pressed={selected}
                     onClick={() => handleCategoryChange(c.id)}
                     className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left text-sm font-semibold transition ${
                       selected
                         ? 'border-primary bg-primary/10 text-primary'
                         : 'bg-card text-foreground hover:border-primary/50'
-                    } disabled:opacity-45`}
+                    }`}
                   >
                     <span>{c.name}</span>
-                    {isUsed && <span className="text-[10px] font-bold text-emerald-600">In Plan</span>}
+                    {isActive && <span className={`text-[10px] font-bold ${count >= 6 ? 'text-emerald-600' : 'text-amber-600'}`}>{count}/6</span>}
                   </button>
                 );
               })}
@@ -1187,21 +1218,35 @@ export function ListingWizard({
       {/* STEP 3 — Select Subcategory */}
       {step === 2 && (
         <section aria-label="Step 3: Select Subcategory" className="space-y-3">
-          {subcatUsage && subcatUsage.limit > 0 && category && (
-            <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
-              <span className="font-semibold text-foreground">
-                Subcategory Allowance: <span className="font-bold text-primary">{subcatUsage.used_count}</span> of{' '}
-                <span className="font-bold text-primary">{subcatUsage.limit}</span> subcategories used
-              </span>
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                  subcatUsage.is_at_limit
-                    ? 'border border-amber-500/30 bg-amber-500/10 text-amber-600'
-                    : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600'
-                }`}
-              >
-                {subcatUsage.is_at_limit ? 'Plan Limit Reached' : `${subcatUsage.remaining} remaining`}
-              </span>
+          {enrichment && category && (
+            <div className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">
+                  Subcategory Depth: <span className="font-bold text-primary">{subsInSelectedCat.length}</span> active here (first 4 unlocked; 3 published each to unlock 5th+)
+                </span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    canUnlockNewSubInCat
+                      ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600'
+                      : 'border border-amber-500/30 bg-amber-500/10 text-amber-600'
+                  }`}
+                >
+                  {canUnlockNewSubInCat
+                    ? subsInSelectedCat.length < 4
+                      ? `${4 - subsInSelectedCat.length} free slot${4 - subsInSelectedCat.length === 1 ? '' : 's'} left`
+                      : 'Next Subcategory Unlocked'
+                    : `Finish 3 items in ${incompleteSubsInCat[0]?.name ?? 'subcategories'}`}
+                </span>
+              </div>
+              {subsInSelectedCat.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {subsInSelectedCat.map(s => (
+                    <span key={s.subcategory_id} className={`rounded-full px-2 py-0.5 text-[10px] font-medium border ${s.is_complete ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700' : 'border-border bg-background text-muted-foreground'}`}>
+                      {s.name}: {s.published_count}/3
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           <div>
@@ -1218,12 +1263,11 @@ export function ListingWizard({
             >
               <option value="">Select subcategory</option>
               {categorySubs.map(s => {
-                const isUsed = Boolean(subcatUsage?.used_subcategory_ids?.includes(s.id));
-                const isBlocked = Boolean(subcatUsage?.is_at_limit && !isUsed && sub !== s.id && listing?.subcategory_id !== s.id);
+                const count = subCounts.get(s.id) ?? 0;
                 return (
-                  <option key={s.id} value={s.id} disabled={isBlocked}>
+                  <option key={s.id} value={s.id}>
                     {s.name}
-                    {isUsed ? ' ✓ (In Your Plan)' : isBlocked ? ' (Limit reached)' : ''}
+                    {count > 0 ? ` (${count}/3 published)` : ''}
                   </option>
                 );
               })}
@@ -1233,24 +1277,22 @@ export function ListingWizard({
           {categorySubs.length > 0 ? (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Subcategory options">
               {categorySubs.map(s => {
-                const isUsed = Boolean(subcatUsage?.used_subcategory_ids?.includes(s.id));
-                const isBlocked = Boolean(subcatUsage?.is_at_limit && !isUsed && sub !== s.id && listing?.subcategory_id !== s.id);
+                const count = subCounts.get(s.id) ?? 0;
                 const selected = sub === s.id;
                 return (
                   <button
                     key={s.id}
                     type="button"
-                    disabled={isBlocked}
                     aria-pressed={selected}
                     onClick={() => handleSubcategoryChange(s.id)}
                     className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left text-sm font-semibold transition ${
                       selected
                         ? 'border-primary bg-primary/10 text-primary'
                         : 'bg-card text-foreground hover:border-primary/50'
-                    } disabled:opacity-45`}
+                    }`}
                   >
                     <span>{s.name}</span>
-                    {isUsed && <span className="text-[10px] font-bold text-emerald-600">In Plan</span>}
+                    {count > 0 && <span className={`text-[10px] font-bold ${count >= 3 ? 'text-emerald-600' : 'text-amber-600'}`}>{count}/3</span>}
                   </button>
                 );
               })}
@@ -1610,7 +1652,7 @@ export function ListingWizard({
       {error && (
         <div role="alert" className="mt-5 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-xs text-destructive">
           <p className="font-semibold">{error}</p>
-          {(error.includes('upgrade') || error.includes('Plan limit') || error.includes('allows')) && (
+          {(error.includes('Coin') || error.includes('ENRICHMENT') || error.includes('published items')) && (
             <Button asChild size="sm" className="mt-3">
               <Link to="/wallet">Open Zitro Wallet</Link>
             </Button>

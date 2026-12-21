@@ -63,6 +63,9 @@ export const searchListingsFn = createServerFn({ method: "GET" })
               isVerifiedSeller: Boolean(item.seller_verified),
               locationTier: item.location_tier !== null ? Number(item.location_tier) : null,
               distanceKm: item.distance_km !== null ? Number(item.distance_km) : null,
+              visibilityMultiplier: item.visibility_multiplier !== undefined && item.visibility_multiplier !== null ? Number(item.visibility_multiplier) : null,
+              isPromoted: Boolean(item.is_promoted),
+              visibilityTier: item.visibility_tier ?? null,
             }),
             {
               seed: data?.seed?.trim() || "zitro-product-discovery",
@@ -335,10 +338,10 @@ export const getListingFn = createServerFn({ method: "GET" })
   .inputValidator((i: { slug: string }) => i)
   .handler(async ({ data }) => {
     const sb = await db();
-    const { data: l } = await sb
+    const { data: l } = await (sb as any)
       .from("listings")
       .select(
-        "id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,catalogue_family_id,seller_id,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug),catalogue_family:catalogue_families(name,slug)",
+        "id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,catalogue_family_id,seller_id,quota_paused_at,quota_pause_reason,is_promoted,visibility_tier,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug),catalogue_family:catalogue_families(name,slug)",
       )
       .eq("slug", data.slug)
       .eq("status", "published")
@@ -397,17 +400,12 @@ export const getListingFn = createServerFn({ method: "GET" })
       }
       return null;
     }
-    const { data: activeQuota, error: quotaError } = await sb.rpc("seller_entitlement", {
-      _seller: l.seller_id,
-      _key: "max_active_listings",
-    });
-    if (quotaError) throw new Error(quotaError.message);
-    if (Number(activeQuota ?? 0) <= 0) {
+    if ((l as any).quota_paused_at) {
       safeSetHeader("X-Robots-Tag", "noindex, follow");
       safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60");
       return {
         lifecycleStatus: "temporarily_unavailable" as const,
-        reason: "subscription_inactive",
+        reason: String((l as any).quota_pause_reason || "free_visibility_entitlement"),
         entity: {
           id: l.id,
           slug: l.slug,
@@ -812,19 +810,21 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     const [sellerResult, facetsResult, countResult, servicesResult, followersResult, listingsResult, familyResult] = await Promise.all([
       sb.from("sellers").select("id,mode,whatsapp_e164,call_phone_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
       sb.rpc("showroom_facets", { p_seller: store.seller_id }),
-      sb.from("listings").select("id", { count: "exact", head: true }).eq("seller_id", store.seller_id).eq("status", "published"),
-      sb.from("services").select("id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,category:categories(name,slug),service_media(media:media_assets(storage_path,kind)),service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type))").eq("seller_id", store.seller_id).eq("status", "published"),
+      (sb as any).from("listings").select("id", { count: "exact", head: true }).eq("seller_id", store.seller_id).eq("status", "published").is("quota_paused_at", null),
+      (sb as any).from("services").select("id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,category:categories(name,slug),service_media(media:media_assets(storage_path,kind)),service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type))").eq("seller_id", store.seller_id).eq("status", "published").is("quota_paused_at", null),
       sb.rpc("showroom_follower_count", { p_seller: store.seller_id }),
-      sb.from("listings")
+      (sb as any).from("listings")
         .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
         .eq("seller_id", store.seller_id)
         .eq("status", "published")
+        .is("quota_paused_at", null)
         .order("published_at", { ascending: false })
         .range(0, SHOWROOM_PAGE - 1),
-      sb.from("listings")
+      (sb as any).from("listings")
         .select("catalogue_family_id,catalogue_family:catalogue_families(id,name,slug,category_id)")
         .eq("seller_id", store.seller_id)
         .eq("status", "published")
+        .is("quota_paused_at", null)
         .not("catalogue_family_id", "is", null),
     ]);
 
@@ -849,7 +849,10 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     const quotaKey = sellerResult.data.mode === "service" ? "max_active_services" : "max_active_listings";
     const { data: activeQuota, error: quotaError } = await sb.rpc("seller_entitlement", { _seller: store.seller_id, _key: quotaKey });
     if (quotaError) throw new Error(`SHOWROOM_SUBSCRIPTION_QUERY_FAILED: ${quotaError.message}`);
-    const subscriptionActive = Number(activeQuota ?? 0) > 0;
+    const activeQuotaCount = Number(activeQuota ?? 0);
+    const activeProductCount = countResult.count ?? 0;
+    const activeServiceCount = (servicesResult.data ?? []).filter((s: any) => !s.quota_paused_at).length;
+    const subscriptionActive = activeQuotaCount > 0 || activeProductCount > 0 || activeServiceCount > 0;
     if (facetsResult.error) console.warn("[showroom] category facets unavailable", facetsResult.error);
     if (followersResult.error) console.warn("[showroom] follower count unavailable", followersResult.error);
 
@@ -878,8 +881,6 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     }
     const showroomFamilies = Array.from(famMap.values());
 
-    const activeProductCount = subscriptionActive ? countResult.count ?? 0 : 0;
-    const activeServiceCount = subscriptionActive ? (servicesResult.data?.length ?? 0) : 0;
     const isEmptyOrInactive = !subscriptionActive || (activeProductCount === 0 && activeServiceCount === 0);
 
     safeSetHeader("X-Robots-Tag", isEmptyOrInactive ? "noindex, follow" : "index, follow, max-image-preview:large");
@@ -893,7 +894,7 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       families: subscriptionActive ? showroomFamilies : [],
       productCount: activeProductCount,
       followerCount: Number(followersResult.data ?? 0),
-      services: subscriptionActive ? servicesResult.data ?? [] : [],
+      services: subscriptionActive ? (servicesResult.data ?? []).filter((s: any) => !s.quota_paused_at) : [],
       initialListings: subscriptionActive ? firstPageListings : [],
       subscriptionActive,
       isEmptyOrInactive,
@@ -946,14 +947,12 @@ export const getShowroomListingsFn = createServerFn({ method: "GET" })
   .inputValidator((i: { sellerId: string; category?: string; subcategory?: string; family?: string; offset?: number }) => i)
   .handler(async ({ data }) => {
     const sb = await db();
-    const { data: quota, error: quotaError } = await sb.rpc("seller_entitlement", { _seller: data.sellerId, _key: "max_active_listings" });
-    if (quotaError) throw new Error(quotaError.message);
-    if (Number(quota ?? 0) <= 0) return [];
-    let q = sb
+    let q = (sb as any)
       .from("listings")
       .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,published_at,listing_media(role,media:media_assets(storage_path))")
       .eq("seller_id", data.sellerId)
-      .eq("status", "published");
+      .eq("status", "published")
+      .is("quota_paused_at", null);
     if (data.category) q = q.eq("category_id", data.category);
     if (data.subcategory) q = q.eq("subcategory_id", data.subcategory);
     if (data.family) q = q.eq("catalogue_family_id", data.family);
@@ -991,7 +990,7 @@ export const getOwnerInactiveShowroomListingsFn = createServerFn({ method: "GET"
 
     const { data: rows, error } = await context.supabase
       .from("listings")
-      .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,status,published_at,listing_media(role,media:media_assets(storage_path))")
+      .select("id,slug,title,amount,currency_code,price_unit,is_starting_price,city,state,status,published_at,quota_paused_at,quota_pause_reason,is_promoted,listing_media(role,media:media_assets(storage_path))")
       .eq("seller_id", data.sellerId)
       .in("status", ["published", "draft"])
       .order("updated_at", { ascending: false })
@@ -1009,6 +1008,9 @@ export const getOwnerInactiveShowroomListingsFn = createServerFn({ method: "GET"
       state: r.state,
       primary_path: r.listing_media?.find((x: any) => x.role === "primary")?.media?.storage_path ?? null,
       is_draft: r.status === "draft",
+      is_quota_paused: r.status === "published" && Boolean(r.quota_paused_at),
+      quota_pause_reason: r.quota_pause_reason ?? null,
+      is_promoted: Boolean(r.is_promoted),
     }));
   });
 
@@ -1076,6 +1078,9 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
               isVerifiedSeller: Boolean(item.seller_verified),
               locationTier: item.location_tier !== null ? Number(item.location_tier) : null,
               distanceKm: item.distance_km !== null ? Number(item.distance_km) : null,
+              visibilityMultiplier: item.visibility_multiplier !== undefined && item.visibility_multiplier !== null ? Number(item.visibility_multiplier) : null,
+              isPromoted: Boolean(item.is_promoted),
+              visibilityTier: item.visibility_tier ?? null,
             }),
             {
               seed: data?.seed?.trim() || "zitro-services-discovery",
@@ -1287,7 +1292,7 @@ export const getServiceFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     try {
       const sb = await db();
-      const { data: s, error } = await sb
+      const { data: s, error } = await (sb as any)
         .from("services")
         .select(`
           id,
@@ -1305,6 +1310,9 @@ export const getServiceFn = createServerFn({ method: "GET" })
           created_at,
           updated_at,
           seller_id,
+          quota_paused_at,
+          quota_pause_reason,
+          is_promoted,
           category:categories(id,name,slug),
           subcategory:subcategories(id,name,slug),
           seller:sellers(id,is_verified,whatsapp_e164,status,mode),
@@ -1367,19 +1375,11 @@ export const getServiceFn = createServerFn({ method: "GET" })
         };
       }
 
-      // Entitlement check
-      const { data: quota, error: quotaErr } = await sb.rpc("seller_entitlement", {
-        _seller: s.seller_id,
-        _key: "max_active_services",
-      });
-      if (quotaErr) {
-        console.error("service entitlement error:", quotaErr);
-      }
-      if (Number(quota ?? 0) <= 0) {
+      if ((s as any).quota_paused_at) {
         safeSetHeader("X-Robots-Tag", "noindex, follow");
         return {
           lifecycleStatus: "temporarily_unavailable" as const,
-          reason: "subscription_inactive",
+          reason: String((s as any).quota_pause_reason || "free_visibility_entitlement"),
           entity: {
             id: s.id,
             slug: s.slug,

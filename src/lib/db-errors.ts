@@ -17,7 +17,17 @@ export function parseDbError(err: unknown, attrLabels: Record<string, string> = 
     case "MISSING_FIELDS":
       return { message: "Add a price before publishing.", fields: { price: "Price is required to publish" } };
     case "PLAN_LIMIT":
-      return { message: `Plan limit reached — ${detail}. Unpublish a listing or upgrade.`, fields: {} };
+      return { message: detail || "Listing visibility or catalogue rule reached. Review your catalogue status.", fields: {} };
+    case "ENRICHMENT_CATEGORY_THRESHOLD":
+      return { message: detail || "Publish at least 6 qualifying items in every active category before activating another category.", fields: { category: "Reach 6 published items in active categories first" } };
+    case "ENRICHMENT_SUBCATEGORY_THRESHOLD":
+      return { message: detail || "Publish at least 3 qualifying items in each active subcategory under this category before unlocking a 5th subcategory.", fields: { subcategory: "Reach 3 published items per active subcategory first" } };
+    case "MEDIA_LIMIT_REACHED":
+      return { message: detail || "Media limit reached for this item.", fields: { media: detail || "Media limit reached" } };
+    case "BUDGET_TOO_LOW":
+      return { message: detail || "Promotion coin budget must cover at least 1 click.", fields: { budget: detail || "Increase coin budget" } };
+    case "INSUFFICIENT_COINS":
+      return { message: detail || "Not enough available Zitro Coins in your wallet.", fields: { coins: detail || "Top up coins in Wallet" } };
     case "PLAN_MODE_MISMATCH":
       return { message: detail || "Selected subscription plan does not match this account's mode (product vs service).", fields: { plan: "Incompatible plan mode" } };
     case "REASON_REQUIRED":

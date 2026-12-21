@@ -188,6 +188,47 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
           error: null,
         };
       }
+      if (fn === 'get_my_listing_promotions') {
+        return {
+          data: {
+            has_seller: true,
+            seller_id: 'seller-1',
+            mode: 'product',
+            items: [
+              { id: 'listing-1', kind: 'product', title: 'Security Door', slug: 'sec-door', status: 'published', is_public_active: true, is_promoted: false },
+            ],
+            promotions: [],
+          },
+          error: null,
+        };
+      }
+      if (fn === 'save_listing_promotion_config') {
+        return {
+          data: {
+            success: true,
+            coins_deducted: 0,
+            promotion: {
+              id: 'promo-1',
+              seller_id: 'seller-1',
+              user_id: '11111111-1111-4111-8111-111111111111',
+              item_kind: 'product',
+              listing_id: 'listing-1',
+              country_code: 'NG',
+              tuner_step_order: 20,
+              tier_code: 'imperial_crown_sovereign',
+              tier_label: 'Imperial Crown Sovereign',
+              click_price_fiat: 1000,
+              click_coin_cost: 20,
+              refresh_interval_hours: 1,
+              status: 'saved',
+              budget_coins: 0,
+              spent_coins: 0,
+              clicks_charged_count: 0,
+            },
+          },
+          error: null,
+        };
+      }
       return { data: null, error: null };
     });
 
@@ -199,16 +240,20 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
 
     await waitFor(() => expect(screen.getByText('1 Coin Selected')).toBeInTheDocument());
 
-    // Step 1 (₦50): entry promotion has NO banner or icon
-    expect(screen.getByTestId('entry-tier-label')).toHaveTextContent('Entry Promotion');
+    // Part 4.1: extra banner box & 1-20 grid removed; ONLY "X Coins Selected" headline is green
+    const headline = screen.getByText('1 Coin Selected');
+    expect(headline.className).toContain('text-emerald-500');
+    expect(screen.getByText('Step 1 of 20').className).not.toContain('text-emerald');
     expect(screen.queryByTestId('selected-tier-banner')).toBeNull();
+    expect(screen.queryByTestId('entry-tier-label')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'All 20 promotion steps' })).toBeNull();
     expect(screen.getByText('48 Hours')).toBeInTheDocument();
     expect(screen.getByText('1 Coin / click')).toBeInTheDocument();
 
-    // All 20 steps selectable + orange slider progress updates cleanly
+    // All 20 steps selectable smoothly via slider + orange slider progress updates cleanly
+    const slider = screen.getByRole('slider', { name: 'Select promotion coin level' });
     for (let step = 1; step <= 20; step++) {
-      const btn = screen.getByRole('button', { name: new RegExp(`^Step ${step}:`, 'i') });
-      fireEvent.click(btn);
+      fireEvent.change(slider, { target: { value: String(step - 1) } });
 
       const expectedHours = NIGERIA_PROMOTION_REFRESH_HOURS[step - 1];
       const coinLabel = `${step} ${step === 1 ? 'Coin' : 'Coins'} Selected`;
@@ -216,23 +261,15 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
       expect(screen.getByText(`Step ${step} of 20`)).toBeInTheDocument();
       expect(screen.getByText(`${expectedHours} ${expectedHours === 1 ? 'Hour' : 'Hours'}`)).toBeInTheDocument();
       expect(screen.getByText(`${step} ${step === 1 ? 'Coin' : 'Coins'} / click`)).toBeInTheDocument();
-
-      if (step <= 5) {
-        expect(screen.queryByTestId('selected-tier-banner')).toBeNull();
-      } else {
-        const banner = screen.getByTestId('selected-tier-banner');
-        if (step <= 10) expect(banner).toHaveTextContent('Engraved Gold Priority');
-        else if (step <= 15) expect(banner).toHaveTextContent('Rose Gold Featured');
-        else if (step <= 19) {
-          expect(banner).toHaveTextContent('Imperial Gold Spotlight');
-          expect(banner).not.toHaveTextContent('Imperial Crown Sovereign');
-        } else {
-          expect(banner).toHaveTextContent('Imperial Crown Sovereign');
-        }
-      }
     }
 
     expect(screen.getByTestId('slider-progress-fill').style.width).toBe('100%');
+
+    // Green Save button persists configuration with 0 coin deduction
+    const saveBtn = screen.getByRole('button', { name: 'Save' });
+    expect(saveBtn.className).toContain('bg-emerald-600');
+    fireEvent.click(saveBtn);
+    await waitFor(() => expect(screen.getByText(/0 Coins deducted/i)).toBeInTheDocument());
   });
 
   it('shows genuine error state instead of silent fallback defaults when promotion config fails', async () => {

@@ -215,11 +215,11 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
                           : 'bg-amber-500/10 text-amber-600 border border-amber-500/20'
                       }`}
                     >
-                      {isQuotaPaused ? 'Paused (Plan Quota)' : s.status}
+                      {isQuotaPaused ? 'Paused (Free Plan Limit)' : s.status}
                     </span>
                     {isQuotaPaused && (
                       <Link to="/wallet" className="text-[11px] font-semibold text-primary hover:underline">
-                        Manage in Zitro Wallet
+                        Promote with Zitro Coins
                       </Link>
                     )}
                     {refreshText && (
@@ -445,24 +445,6 @@ function ServiceWizard({
     if (!categoryId) {
       setError('Service category is required.');
       return null;
-    }
-
-    if (catUsage && catUsage.limit > 0) {
-      const isUsed = Boolean(catUsage?.used_category_ids?.includes(categoryId));
-      const isCurrentServiceCat = service?.category_id === categoryId;
-      if (catUsage.is_at_limit && !isUsed && !isCurrentServiceCat) {
-        setError(`Your service plan allows up to ${catUsage.limit} distinct categories. You are currently offering services in ${catUsage.used_count} categories. Upgrade your plan to offer services in new categories.`);
-        return null;
-      }
-    }
-
-    if (subcategoryId && subcatUsage && subcatUsage.limit > 0) {
-      const isUsedSub = Boolean(subcatUsage?.used_subcategory_ids?.includes(subcategoryId));
-      const isCurrentServiceSub = service?.subcategory_id === subcategoryId;
-      if (subcatUsage.is_at_limit && !isUsedSub && !isCurrentServiceSub) {
-        setError(`Your service plan allows up to ${subcatUsage.limit} distinct subcategories. You are currently offering services in ${subcatUsage.used_count} subcategories. Upgrade your plan to offer services in new subcategories.`);
-        return null;
-      }
     }
 
     setBusy(true);
@@ -731,7 +713,7 @@ function ServiceWizard({
       {error && (
         <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive">
           <p className="font-semibold">{error}</p>
-          {error.includes('upgrade') || error.includes('Plan limit') ? (
+          {error.includes('Coin') || error.includes('6 ') || error.includes('3 ') ? (
             <Button asChild size="sm" variant="outline" className="mt-2 text-xs">
               <Link to="/wallet">Open Zitro Wallet</Link>
             </Button>
@@ -768,24 +750,24 @@ function ServiceWizard({
             />
           </div>
 
-          {catUsage && catUsage.limit > 0 && (
+          {catUsage && (
             <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
               <span className="font-semibold text-foreground">
-                Service Category Allowance: <span className="text-primary font-bold">{catUsage.used_count}</span> of <span className="text-primary font-bold">{catUsage.limit}</span> categories used
+                Service Categories Active: <span className="text-primary font-bold">{catUsage.used_count}</span> (6 published services per category to unlock next)
               </span>
-              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${catUsage.is_at_limit ? 'bg-amber-500/10 text-amber-600 border border-amber-500/30' : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/30'}`}>
-                {catUsage.is_at_limit ? 'Category Limit Reached' : `${catUsage.remaining} remaining`}
+              <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border border-emerald-500/30">
+                {catUsage.remaining > 0 ? 'Next Category Unlocked' : 'Reach 6 in active categories'}
               </span>
             </div>
           )}
 
-          {subcatUsage && subcatUsage.limit > 0 && categoryId && (
+          {subcatUsage && categoryId && (
             <div className="flex items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs">
               <span className="font-semibold text-foreground">
-                Service Subcategory Allowance: <span className="text-primary font-bold">{subcatUsage.used_count}</span> of <span className="text-primary font-bold">{subcatUsage.limit}</span> subcategories used
+                Service Subcategories Active: <span className="text-primary font-bold">{subcatUsage.used_count}</span> (first 4 open; 3 published each for 5th+)
               </span>
-              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${subcatUsage.is_at_limit ? 'bg-amber-500/10 text-amber-600 border border-amber-500/30' : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/30'}`}>
-                {subcatUsage.is_at_limit ? 'Subcategory Limit Reached' : `${subcatUsage.remaining} remaining`}
+              <span className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border border-emerald-500/30">
+                {subcatUsage.remaining > 0 ? 'Subcategory Slot Open' : 'Reach 3 in active subcategories'}
               </span>
             </div>
           )}
@@ -807,10 +789,9 @@ function ServiceWizard({
                 <option value="">Select category</option>
                 {categories.map((c) => {
                   const isUsed = Boolean(catUsage?.used_category_ids?.includes(c.id));
-                  const isBlocked = Boolean(catUsage?.is_at_limit && !isUsed && categoryId !== c.id && service?.category_id !== c.id);
                   return (
-                    <option key={c.id} value={c.id} disabled={isBlocked}>
-                      {c.name}{isUsed ? ' ✓ (Active)' : isBlocked ? ' (Limit reached)' : ''}
+                    <option key={c.id} value={c.id}>
+                      {c.name}{isUsed ? ' ✓ (Active)' : ''}
                     </option>
                   );
                 })}
@@ -831,10 +812,9 @@ function ServiceWizard({
                 <option value="">General / None</option>
                 {subcategories.map((s) => {
                   const isUsed = Boolean(subcatUsage?.used_subcategory_ids?.includes(s.id));
-                  const isBlocked = Boolean(subcatUsage?.is_at_limit && !isUsed && subcategoryId !== s.id && service?.subcategory_id !== s.id);
                   return (
-                    <option key={s.id} value={s.id} disabled={isBlocked}>
-                      {s.name}{isUsed ? ' ✓ (Active)' : isBlocked ? ' (Limit reached)' : ''}
+                    <option key={s.id} value={s.id}>
+                      {s.name}{isUsed ? ' ✓ (Active)' : ''}
                     </option>
                   );
                 })}

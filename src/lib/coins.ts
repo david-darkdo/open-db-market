@@ -332,6 +332,17 @@ export interface CoinPurchaseOrder {
   sla_2h_owner_escalated_at?: string | null;
   credit_transaction_id?: string | null;
   verification_notes?: string | null;
+  bank_verified?: boolean;
+  bank_verification_source?: string | null;
+  bank_verified_at?: string | null;
+  bank_verified_amount?: number | null;
+  bank_verified_currency?: string | null;
+  approval_source?: string | null;
+  auto_approval_enabled_snapshot?: boolean | null;
+  auto_approval_duration_seconds?: number | null;
+  auto_approval_started_at?: string | null;
+  auto_approval_eligible_at?: string | null;
+  auto_approval_error?: string | null;
   created_at: string;
   updated_at: string;
   coin_packages?: CoinPackage | null;
@@ -1560,4 +1571,288 @@ export function getPurchaseOrderCustomerStatusMeta(ord: Pick<CoinPurchaseOrder, 
     default:
       return { label: String(ord.status), hint: '', tone: 'slate' };
   }
+}
+
+// =========================================================================
+// Final Economy Activation Wrappers (Migrations 0118 - 0123)
+// =========================================================================
+
+export interface SellerEnrichmentCategoryItem {
+  category_id: string;
+  name: string;
+  published_count: number;
+  remaining_to_unlock: number;
+  is_complete: boolean;
+}
+
+export interface SellerEnrichmentSubcategoryItem {
+  subcategory_id: string;
+  category_id: string;
+  name: string;
+  published_count: number;
+  remaining_to_unlock: number;
+  is_complete: boolean;
+}
+
+export interface SellerEnrichmentProgress {
+  ok: boolean;
+  seller_id: string;
+  mode: 'product' | 'service' | string;
+  draft_count: number;
+  published_count: number;
+  category_threshold: number;
+  subcategory_threshold: number;
+  subcategory_free_slots_per_category: number;
+  active_categories_count: number;
+  can_activate_new_category: boolean;
+  incomplete_categories_count: number;
+  categories: SellerEnrichmentCategoryItem[];
+  subcategories: SellerEnrichmentSubcategoryItem[];
+}
+
+export async function fetchSellerEnrichmentProgress(sellerId: string): Promise<SellerEnrichmentProgress | null> {
+  if (!sellerId) return null;
+  const { data, error } = await (supabase as any).rpc('get_seller_enrichment_progress', {
+    p_seller_id: sellerId,
+  });
+  if (error || !data) return null;
+  return data as SellerEnrichmentProgress;
+}
+
+export interface CoinPaymentAutoApprovalConfig {
+  enabled: boolean;
+  duration_seconds: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  updated_at?: string | null;
+  updated_by?: string | null;
+}
+
+export async function fetchCoinAutoApprovalConfig(): Promise<CoinPaymentAutoApprovalConfig> {
+  const { data, error } = await (supabase as any).rpc('get_coin_payment_auto_approval_config');
+  if (error) throw error;
+  return (data || { enabled: false, duration_seconds: 300, hours: 0, minutes: 5, seconds: 0 }) as CoinPaymentAutoApprovalConfig;
+}
+
+export async function adminSetCoinAutoApprovalConfig(input: {
+  enabled: boolean;
+  hours: number;
+  minutes: number;
+  seconds: number;
+}): Promise<CoinPaymentAutoApprovalConfig> {
+  const { data, error } = await (supabase as any).rpc('set_coin_payment_auto_approval_config', {
+    p_enabled: input.enabled,
+    p_duration_seconds: null,
+    p_hours: input.hours,
+    p_minutes: input.minutes,
+    p_seconds: input.seconds,
+  });
+  if (error) throw error;
+  return data as CoinPaymentAutoApprovalConfig;
+}
+
+export async function adminMarkCoinOrderBankVerified(input: {
+  orderId: string;
+  verifiedAmount: number;
+  verifiedCurrency: string;
+  bankSettlementReference: string;
+  verificationSource?: string;
+  notes?: string;
+}) {
+  const { data, error } = await (supabase as any).rpc('mark_coin_order_bank_verified', {
+    p_order_id: input.orderId,
+    p_verified_amount: input.verifiedAmount,
+    p_verified_currency: input.verifiedCurrency,
+    p_bank_settlement_reference: input.bankSettlementReference,
+    p_verification_source: input.verificationSource || 'manual_bank_statement_verified',
+    p_notes: input.notes || null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export type ListingPromotionStatus = 'draft' | 'saved' | 'active' | 'paused' | 'exhausted';
+
+export interface ListingPromotionRecord {
+  id: string;
+  seller_id: string;
+  user_id: string;
+  item_kind: 'product' | 'service';
+  listing_id?: string | null;
+  service_id?: string | null;
+  country_code: string;
+  tuner_step_order: number;
+  tier_code: string;
+  tier_label: string;
+  click_price_fiat: number;
+  click_coin_cost: number;
+  refresh_interval_hours: number;
+  status: ListingPromotionStatus;
+  budget_coins: number;
+  spent_coins: number;
+  clicks_charged_count: number;
+  last_saved_at?: string | null;
+  activated_at?: string | null;
+  paused_at?: string | null;
+  exhausted_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SellerPromotionItem {
+  id: string;
+  kind: 'product' | 'service';
+  title: string;
+  slug: string;
+  status: string;
+  is_public_active: boolean;
+  is_promoted: boolean;
+  promotion_tier_step?: number | null;
+}
+
+export interface MyListingPromotionsPayload {
+  has_seller: boolean;
+  seller_id?: string | null;
+  mode?: string | null;
+  items: SellerPromotionItem[];
+  promotions: ListingPromotionRecord[];
+}
+
+export async function fetchMyListingPromotions(): Promise<MyListingPromotionsPayload> {
+  const { data, error } = await (supabase as any).rpc('get_my_listing_promotions');
+  if (error) throw error;
+  return (data || { has_seller: false, items: [], promotions: [] }) as MyListingPromotionsPayload;
+}
+
+export async function saveListingPromotionConfig(input: {
+  listingId?: string | null;
+  serviceId?: string | null;
+  tunerStepOrder: number;
+  countryCode?: string;
+}): Promise<{ success: boolean; promotion: ListingPromotionRecord; coins_deducted: number }> {
+  const { data, error } = await (supabase as any).rpc('save_listing_promotion_config', {
+    p_listing_id: input.listingId ?? null,
+    p_tuner_step_order: input.tunerStepOrder,
+    p_country_code: input.countryCode ?? 'NG',
+    p_service_id: input.serviceId ?? null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function activateListingPromotion(
+  promotionId: string,
+  budgetCoins: number
+): Promise<{ success: boolean; promotion: ListingPromotionRecord }> {
+  const { data, error } = await (supabase as any).rpc('activate_listing_promotion', {
+    p_promotion_id: promotionId,
+    p_budget_coins: budgetCoins,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function pauseListingPromotion(
+  promotionId: string
+): Promise<{ success: boolean; promotion: ListingPromotionRecord }> {
+  const { data, error } = await (supabase as any).rpc('pause_listing_promotion', {
+    p_promotion_id: promotionId,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function recordQualifyingPromotionClick(input: {
+  listingId: string;
+  sessionId: string;
+  clickKind?: string;
+  idempotencyKey?: string;
+  isBot?: boolean;
+}): Promise<{ charged: boolean; status: string; coins_charged?: number; promotion_exhausted?: boolean }> {
+  const { data, error } = await (supabase as any).rpc('record_qualifying_promotion_click', {
+    p_listing_id: input.listingId,
+    p_session_id: input.sessionId,
+    p_click_kind: input.clickKind ?? 'card_click',
+    p_idempotency_key: input.idempotencyKey ?? null,
+    p_is_bot: input.isBot ?? false,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export interface MarketplaceTransitionSellerPreview {
+  seller_id: string;
+  storefront_name?: string | null;
+  storefront_slug?: string | null;
+  mode: string;
+  keep_showroom_active: boolean;
+  visibility_mode: string;
+  classification: string;
+  published_products: number;
+  published_services: number;
+  proposed_active_item_id?: string | null;
+  proposed_active_item_title?: string | null;
+  proposed_selection_reason: string;
+}
+
+export interface MarketplaceTransitionPreview {
+  transition_config: {
+    enabled?: boolean;
+    rolled_out_at?: string | null;
+    last_transition_run_id?: string | null;
+  };
+  summary: {
+    total_sellers: number;
+    protected_sellers: number;
+    unprotected_sellers: number;
+    product_sellers: number;
+    service_sellers: number;
+    sellers_with_no_inventory: number;
+    sellers_with_multiple_published_products: number;
+    sellers_with_multiple_published_services: number;
+    unprotected_sellers_to_trim_to_one: number;
+  };
+  sellers: MarketplaceTransitionSellerPreview[];
+}
+
+export async function adminPreviewMarketplaceTransition(): Promise<MarketplaceTransitionPreview> {
+  const { data, error } = await (supabase as any).rpc('admin_preview_marketplace_transition');
+  if (error) throw error;
+  return data as MarketplaceTransitionPreview;
+}
+
+export async function adminApplyMarketplaceTransition(input: { dryRun: boolean; reason: string }) {
+  const { data, error } = await (supabase as any).rpc('admin_apply_marketplace_transition', {
+    p_dry_run: input.dryRun,
+    p_reason: input.reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminRollbackMarketplaceTransition(input: { runId?: string | null; reason: string }) {
+  const { data, error } = await (supabase as any).rpc('admin_rollback_marketplace_transition', {
+    p_run_id: input.runId ?? null,
+    p_reason: input.reason,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function adminSetDiscoveryVisibilityWeights(input: {
+  freeMultiplier: number;
+  protectedMultiplier: number;
+  paidBaseline: number;
+  promotedStepIncrement: number;
+  excludeFreeFromSearch: boolean;
+}) {
+  const { data, error } = await (supabase as any).rpc('admin_set_discovery_visibility_weights', {
+    p_free_multiplier: input.freeMultiplier,
+    p_protected_multiplier: input.protectedMultiplier,
+    p_paid_baseline: input.paidBaseline,
+    p_promoted_step_increment: input.promotedStepIncrement,
+    p_exclude_free_from_search: input.excludeFreeFromSearch,
+  });
+  if (error) throw error;
+  return data;
 }

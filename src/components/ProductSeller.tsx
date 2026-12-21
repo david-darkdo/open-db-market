@@ -167,10 +167,10 @@ export function ProductStudio({
                   {isQuotaPaused ? (
                     <>
                       <span className="inline-flex items-center rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 border border-amber-500/20">
-                        Paused (Plan Quota)
+                        Paused (Free Plan Limit · Hidden from visitors)
                       </span>
                       <Link to="/wallet" className="text-[11px] font-semibold text-primary hover:underline">
-                        Manage in Zitro Wallet
+                        Promote with Zitro Coins
                       </Link>
                     </>
                   ) : (
