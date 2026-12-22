@@ -20,16 +20,16 @@ export const Route = createFileRoute("/media/$")({
           if (!cfg) return notFound();
           const { data } = await db.from("media_assets").select("cloudinary_public_id,resource_type,delivery_type").eq("storage_path", path).maybeSingle();
           if (!data?.cloudinary_public_id || !data.resource_type) return notFound();
-          const s = new URL(request.url).searchParams.get("size");
-          const size: DeliverySize = s && s in SIZES ? (s as DeliverySize) : "card";
+          const requestedSize = new URL(request.url).searchParams.get("size");
+          const size: DeliverySize = requestedSize && Object.prototype.hasOwnProperty.call(SIZES, requestedSize) ? (requestedSize as DeliverySize) : "card";
           const location = await signedDeliveryUrl(cfg, { publicId: data.cloudinary_public_id, resourceType: data.resource_type as "image" | "video", size, deliveryType: data.delivery_type });
-          return new Response(null, { status: 302, headers: { location, "cache-control": "public, max-age=1800" } });
+          return new Response(null, { status: 302, headers: { location, "cache-control": "public, max-age=600, s-maxage=600" } });
         }
         const visible = await db.from('media_assets').select('id').eq('storage_path',path).maybeSingle();
         if (!visible.data) return notFound();
         const { data, error } = await db.storage.from("listing-media").createSignedUrl(path, 3600);
         if (error || !data?.signedUrl) return notFound();
-        return new Response(null, { status: 302, headers: { location: data.signedUrl, "cache-control": "public, max-age=1800" } });
+        return new Response(null, { status: 302, headers: { location: data.signedUrl, "cache-control": "public, max-age=600, s-maxage=600" } });
       },
     },
   },
