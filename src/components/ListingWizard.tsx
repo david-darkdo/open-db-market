@@ -18,7 +18,7 @@ import { applicableAttributes, attributeError, attributeValueColumns, fetchAllPa
 import { LocationSelector, locationNames, useLocationReference, type LocationValue } from '@/components/LocationSelector';
 import type { Database } from '@/integrations/supabase/types';
 
-type Listing = Database['public']['Tables']['listings']['Row'];
+type Listing = Omit<Database['public']['Tables']['listings']['Row'], 'search_text' | 'search_tsv'>;
 type AttributeRow = Database['public']['Tables']['attribute_definitions']['Row'];
 const selectClass = 'h-10 w-full rounded-md border bg-card px-3 text-sm';
 
