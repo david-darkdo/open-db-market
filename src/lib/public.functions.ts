@@ -41,6 +41,20 @@ async function fetchSellerPlanBadgeMap(
   return map;
 }
 
+
+const discoveryFeedCache = new Map<string, { at: number; rows: any[] }>();
+async function getCachedDiscoveryCandidates(sb: any, args: Record<string, unknown>, limit: number) {
+  const key = JSON.stringify([args, limit]);
+  const cached = discoveryFeedCache.get(key);
+  if (cached && Date.now() - cached.at < 60_000) return cached.rows;
+  const { data, error } = await sb.rpc("get_discovery_feed_candidates_v3", { ...args, p_limit: limit });
+  if (error) throw error;
+  const rows = Array.isArray(data) ? data : [];
+  if (discoveryFeedCache.size >= 24) discoveryFeedCache.clear();
+  discoveryFeedCache.set(key, { at: Date.now(), rows });
+  return rows;
+}
+
 export const searchListingsFn = createServerFn({ method: "GET" })
   .inputValidator((i?: SearchInput) => i ?? {})
   .handler(async ({ data }) => {
@@ -51,7 +65,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
 
       // Discovery candidate pool with 30% / 30% / 40% cohort distribution when no search query
       if (!data?.q?.trim()) {
-        const { data: candidates, error: candError } = await (sb as any).rpc("get_discovery_feed_candidates_v2", {
+        const candidates = await getCachedDiscoveryCandidates(sb, {
           p_mode: "product",
           p_category: data?.category || null,
           p_subcategory: data?.subcategory || null,
@@ -63,10 +77,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
           p_viewer_country_code: data?.viewer_country_code || data?.country_code || null,
           p_viewer_lat: data?.user_lat ?? null,
           p_viewer_lng: data?.user_lng ?? null,
-          p_limit: 300,
-        });
-
-        if (candError) throw candError;
+        }, 3000);
         if (candidates && candidates.length > 0) {
           const rawCand = candidates as any[];
           const allocation = allocateThreeSectionDiscoveryPool(
@@ -1130,7 +1141,7 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
 
       // Discovery candidate pool with 30% / 30% / 40% cohort distribution when no search query
       if (!rawQ) {
-        const { data: candidates, error: candError } = await (sb as any).rpc("get_discovery_feed_candidates_v2", {
+        const candidates = await getCachedDiscoveryCandidates(sb, {
           p_mode: "service",
           p_category: data?.category || null,
           p_subcategory: data?.subcategory || null,
@@ -1142,10 +1153,9 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           p_viewer_country_code: (data as any)?.viewer_country_code || (data as any)?.country_code || null,
           p_viewer_lat: (data as any)?.user_lat ?? null,
           p_viewer_lng: (data as any)?.user_lng ?? null,
-          p_limit: 300,
-        });
+        }, 3000);
 
-        if (!candError && candidates && candidates.length > 0) {
+        if (candidates && candidates.length > 0) {
           const rawCand = candidates as any[];
           const allocation = allocateThreeSectionDiscoveryPool(
             rawCand,
@@ -1300,10 +1310,7 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
         .order("last_discovery_refresh_at", { ascending: false })
         .limit(120);
 
-      if (error) {
-        console.error("getServicesMarketplaceFn query error:", error);
-        return { items: [], total: 0, hasMore: false };
-      }
+      if (error) throw error;
 
       const rawItems = (rows ?? []) as any[];
       if (rawItems.length === 0) {
