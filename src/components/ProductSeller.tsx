@@ -9,7 +9,9 @@ import { peekPendingProductMediaFiles, subscribePendingProductMediaFiles } from 
 import { ListingWizard } from '@/components/ListingWizard';
 import type { Database } from '@/integrations/supabase/types';
 
-type Listing = Database['public']['Tables']['listings']['Row'];
+type ListingRow = Database['public']['Tables']['listings']['Row'];
+type Listing = Omit<ListingRow, 'search_text' | 'search_tsv'>;
+const LISTING_COLUMNS = 'address_line,amount,catalogue_family_id,category_id,city,created_at,currency_code,description,family_id,fulfilment_note,id,is_starting_price,kind,location_city_id,location_country,location_region_id,moderation_note,origin_country,price_ngn,price_unit,published_at,quality_score,seller_id,ships_to,slug,state,status,subcategory_id,title,updated_at';
 
 type RefreshScheduleRow = {
   listing_id: string | null;
@@ -72,7 +74,7 @@ export function ProductStudio({
     queryFn: async () => {
       const r = await supabase
         .from('listings')
-        .select('*')
+        .select(LISTING_COLUMNS)
         .eq('seller_id', seller.id)
         .order('created_at', { ascending: false });
       if (r.error) throw r.error;
