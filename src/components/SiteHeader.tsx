@@ -44,6 +44,15 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const [showroomLinkCopied, setShowroomLinkCopied] = useState(false);
   const { data: isAdmin } = useIsAdmin(user?.id);
+  const { data: isPaymentReviewer } = useQuery({
+    queryKey: ['is-payment-reviewer', user?.id],
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc('is_payment_reviewer');
+      return !error && data === true;
+    },
+    staleTime: 30_000,
+  });
   const { data: seller } = useMySeller(user?.id);
   const { data: marketerAccess } = useMyMarketerAccess(!!user?.id);
   const { data: csAccess } = useMyCustomerServiceAccess(!!user?.id);
@@ -149,6 +158,12 @@ export function SiteHeader() {
                 )}
               </div>
             </Link>
+
+            {isPaymentReviewer && (
+              <Link to={'/payment-review' as any} onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
+                <ShieldCheck className="size-5 text-emerald-600" />Payment Review
+              </Link>
+            )}
 
             <Link to="/activity" onClick={close} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold hover:bg-secondary">
               <Bell className="size-5 text-primary" />Activity & Notifications
