@@ -12,7 +12,7 @@ import {
   type ProductBreadcrumbFlagConfig,
 } from "./feature-flags";
 
-const CACHE_TTL_MS = 15_000;
+const CACHE_TTL_MS = 60_000;
 
 let cachedPayload: {
   flags: GeoFeatureFlags;
