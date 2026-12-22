@@ -187,22 +187,23 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       );
 
       const slugs = [...new Set(rawRows.map((r) => r.seller_slug).filter(Boolean))];
-      const avatars = slugs.length
-        ? (
-            await sb
-              .from("storefronts")
-              .select("slug,seller_id,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
-              .in("slug", slugs)
-          ).data ?? []
-        : [];
+      const avatarsResult = slugs.length
+        ? await sb
+            .from("storefronts")
+            .select("slug,seller_id,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
+            .in("slug", slugs)
+        : { data: [], error: null };
+      if (avatarsResult.error) throw avatarsResult.error;
+      const avatars = avatarsResult.data ?? [];
       const avatarBySlug = new Map(avatars.map((a: any) => [a.slug, a.avatar?.storage_path ?? null]));
       // search_listings intentionally does not return seller_id; resolve it through
       // the already-fetched storefront rows so active plan marks can be attached.
       const sellerIdBySlug = new Map(avatars.map((a: any) => [a.slug, a.seller_id]));
       const sellerIds = [...new Set([...sellerIdBySlug.values()].filter(Boolean))];
-      const { data: activePlans } = sellerIds.length
+      const { data: activePlans, error: activePlansError } = sellerIds.length
         ? await (sb as any).rpc("public_active_seller_plan_marks", { p_seller_ids: sellerIds })
-        : { data: [] };
+        : { data: [], error: null };
+      if (activePlansError) throw activePlansError;
       const planBySeller = new Map<string, any>();
       for (const sub of activePlans ?? []) {
         if (!planBySeller.has(sub.seller_id)) planBySeller.set(sub.seller_id, sub);
