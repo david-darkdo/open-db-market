@@ -20,6 +20,7 @@
 - Spec 2: email code verification screen, 4-step seller onboarding (identity/mode/niche/profile), image editor (crop/zoom/rotate/flip) for avatar/cover, guided 6-step product upload with inline errors, photo reorder/primary, structured locations with device-location nearest city (NG/CN/GH/KE/US/GB reference cities), showroom category/subcategory filters with incremental loading, seller identity on cards, fixed All Products/All Services belts, search Load more
 
 ## Open
+- PPC product visuals: linked GitHub main has no tuner or PPC persistence (latest SQL 0096). The accessible cloudflare-migration branch contains the tuner and SQL through 0126; full selected-tier persistence/payload/cache correction needs that source integrated by the owner. Legacy subscription decorations have been removed from main's shared product card and product feed enrichment; production is not verified.
 - Customer Service operations: production rollout — apply the customer service migration to the production database as step 0060, then deploy the Worker (not possible from this workspace).
 - Drag-and-drop uploads: reusable accessible target for product, service and showroom media; preserve helpers, editing and safeguards; test failure recovery and interactions.
 - Verification code inside the email requires a custom email domain (auth email template must include the code)

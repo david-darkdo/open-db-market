@@ -3,7 +3,6 @@ import { BadgeCheck, Loader2, MapPin, ShoppingCart } from "lucide-react";
 import { memo } from "react";
 import { useCartMembership } from "@/lib/cart";
 import { priceLabel, publicMediaUrl } from "@/lib/format";
-import { PlanIcon } from "@/components/PlanIcon";
 import { trackCardClick } from "@/lib/telemetry";
 
 export type CardListing = {
@@ -71,7 +70,6 @@ export const ListingCard = memo(function ListingCard({
           <div className="flex h-full items-center justify-center text-xs text-muted-foreground">No image yet</div>
         )}
         {l.badge && <span className="absolute left-2 top-2 rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-foreground">{l.badge}</span>}
-        {l.seller_plan_icon_key && <span title={(l.seller_plan_name ?? "Seller plan") + " active"} aria-label={(l.seller_plan_name ?? "Seller plan") + " active"} className="absolute right-2 top-2 grid size-8 place-items-center rounded-full border border-white/35 bg-black/15 text-white shadow-[0_1px_8px_rgba(0,0,0,0.35)] backdrop-blur-[2px]"><PlanIcon iconKey={l.seller_plan_icon_key} className="size-[18px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]" /></span>}
       </div>
       <div className="space-y-1 px-3 pt-3">
         <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground" style={{ fontFamily: "var(--font-sans)" }}>{l.title}</h3>

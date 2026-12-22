@@ -82,8 +82,6 @@ export const searchListingsFn = createServerFn({ method: "GET" })
             seller_slug: r.seller_slug,
             seller_verified: r.seller_verified,
             seller_avatar_path: r.seller_avatar_path,
-            seller_plan_name: r.seller_plan_name,
-            seller_plan_icon_key: r.seller_plan_icon_key,
             primary_path: r.primary_path ?? r.primary_media_path ?? null,
             primary_media_path: r.primary_path ?? r.primary_media_path ?? null,
             category_name: r.category_name,
@@ -171,27 +169,15 @@ export const searchListingsFn = createServerFn({ method: "GET" })
         : [];
       const avatarBySlug = new Map(avatars.map((a: any) => [a.slug, a.avatar?.storage_path ?? null]));
       // search_listings intentionally does not return seller_id; resolve it through
-      // the already-fetched storefront rows so active plan marks can be attached.
+      // the already-fetched storefront rows. Product visuals never use seller plans.
       const sellerIdBySlug = new Map(avatars.map((a: any) => [a.slug, a.seller_id]));
-      const sellerIds = [...new Set([...sellerIdBySlug.values()].filter(Boolean))];
-      const { data: activePlans } = sellerIds.length
-        ? await (sb as any).rpc("public_active_seller_plan_marks", { p_seller_ids: sellerIds })
-        : { data: [] };
-      const planBySeller = new Map<string, any>();
-      for (const sub of activePlans ?? []) {
-        if (!planBySeller.has(sub.seller_id)) planBySeller.set(sub.seller_id, sub);
-      }
-
       const enriched = rawRows.map((r) => {
         const m = metaById.get(r.listing_id);
         const sellerId = sellerIdBySlug.get(r.seller_slug);
-        const plan = sellerId ? planBySeller.get(sellerId) : null;
         return {
           ...r,
           seller_id: sellerId ?? r.seller_slug,
           seller_avatar_path: avatarBySlug.get(r.seller_slug) ?? null,
-          seller_plan_name: plan?.plan_name ?? null,
-          seller_plan_icon_key: plan?.icon_key ?? null,
           amount: m ? m.amount : (r as any).price_ngn ?? null,
           currency_code: m ? m.currency_code : "NGN",
           last_discovery_refresh_at: m?.last_discovery_refresh_at ?? null,
