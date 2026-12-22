@@ -229,6 +229,7 @@ function Home() {
       return undefined;
     },
     staleTime: 30_000,
+    retry: 2,
   });
 
   // In the default product feed, do not even request services until every
@@ -295,6 +296,7 @@ function Home() {
       return undefined;
     },
     staleTime: 30_000,
+    retry: 2,
   });
 
   // Deduplicated continuous stream across all loaded pages
@@ -341,10 +343,26 @@ function Home() {
     return Promise.resolve();
   };
 
+  const initialFeedError = mode === 'product'
+    ? productInfinite.isError && !productInfinite.data
+    : serviceInfinite.isError && !serviceInfinite.data;
+  const nextPageError = mode === 'product'
+    ? productInfinite.isFetchNextPageError || (appendServicesToProducts && !productInfinite.hasNextPage && serviceInfinite.isFetchNextPageError)
+    : serviceInfinite.isFetchNextPageError;
+  const retryFeed = () => {
+    if (mode === 'service') void serviceInfinite.refetch();
+    else void productInfinite.refetch();
+  };
+  const retryNextPage = () => {
+    if (mode === 'service') void serviceInfinite.fetchNextPage();
+    else if (productInfinite.hasNextPage) void productInfinite.fetchNextPage();
+    else if (appendServicesToProducts && serviceInfinite.hasNextPage) void serviceInfinite.fetchNextPage();
+  };
+
   // Automatic infinite scroll observer: loads subsequent pages seamlessly as the user scrolls
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
-    if (!sentinel || !hasNextPage) return;
+    if (!sentinel || !hasNextPage || nextPageError) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -358,7 +376,7 @@ function Home() {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, productRows.length, serviceItems.length]);
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, nextPageError, productRows.length, serviceItems.length]);
 
   const tax = taxData ?? loaderData?.taxonomy ?? { niches: [], categories: [], subcategories: [], showrooms: [] };
   const niches = Array.isArray(tax?.niches) ? tax.niches : [];
@@ -530,7 +548,12 @@ function Home() {
 
       {/* In-Place Marketplace Feed with Automatic Infinite Scroll */}
       <section aria-label="Marketplace feed" className="mt-4">
-        {mode === 'product' ? (
+        {initialFeedError ? (
+          <div className="py-16 text-center">
+            <p className="text-sm font-semibold text-foreground">Couldn't load the marketplace feed.</p>
+            <button type="button" onClick={retryFeed} className="mt-3 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Tap to reload</button>
+          </div>
+        ) : mode === 'product' ? (
           <>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {productRows.map((l: any) => (
@@ -639,6 +662,12 @@ function Home() {
 
         {/* Automatic scroll sentinel */}
         <div ref={loadMoreSentinelRef} className="h-6 w-full" aria-hidden="true" />
+        {nextPageError && (
+          <div className="flex flex-col items-center gap-2 py-5 text-center">
+            <p className="text-sm text-muted-foreground">Couldn't load more listings.</p>
+            <button type="button" onClick={retryNextPage} className="rounded-md border px-4 py-2 text-sm font-semibold text-foreground">Tap to reload</button>
+          </div>
+        )}
         {isFetchingNextPage && (
           <div className="flex items-center justify-center gap-2 py-6 text-xs font-medium text-muted-foreground">
             <Loader2 className="size-4 animate-spin text-primary" />
