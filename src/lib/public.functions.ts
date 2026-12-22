@@ -29,9 +29,10 @@ async function fetchSellerPlanBadgeMap(
   const unique = [...new Set(sellerIds.filter((x): x is string => Boolean(x)))];
   const map = new Map<string, { plan_name: string; icon_key: string | null }>();
   if (!unique.length) return map;
-  const { data: activePlans } = await (sb as any).rpc("public_active_seller_plan_marks", {
+  const { data: activePlans, error } = await (sb as any).rpc("public_active_seller_plan_marks", {
     p_seller_ids: unique,
   });
+  if (error) throw error;
   for (const row of activePlans ?? []) {
     if (row?.seller_id && !map.has(row.seller_id)) {
       map.set(row.seller_id, { plan_name: row.plan_name, icon_key: row.icon_key ?? null });
@@ -65,7 +66,8 @@ export const searchListingsFn = createServerFn({ method: "GET" })
           p_limit: 300,
         });
 
-        if (!candError && candidates && candidates.length > 0) {
+        if (candError) throw candError;
+        if (candidates && candidates.length > 0) {
           const rawCand = candidates as any[];
           const allocation = allocateThreeSectionDiscoveryPool(
             rawCand,
@@ -156,10 +158,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       };
 
       const { data: rows, error } = await (sb as any).rpc("search_listings_active", rpcArgs);
-      if (error) {
-        console.error("search_listings RPC error:", error);
-        return { rows: [], total: 0, hasMore: false };
-      }
+      if (error) throw error;
 
       const rawRows = (rows ?? []) as any[];
       if (rawRows.length === 0) {
@@ -173,9 +172,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
             .select("id,amount,currency_code,last_discovery_refresh_at,published_at,quality_score")
             .in("id", ids)
         : { data: [], error: null };
-      if (money.error) {
-        console.error("listings amount query error:", money.error);
-      }
+      if (money.error) throw money.error;
       const metaById = new Map(
         (
           (money.data as Array<{
@@ -267,7 +264,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       };
     } catch (err) {
       console.error("searchListingsFn error:", err);
-      return { rows: [], total: 0, hasMore: false };
+      throw err;
     }
   });
 
@@ -281,6 +278,8 @@ export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () 
       (sb as any).rpc("get_active_taxonomy_counts_v1"),
       (sb as any).rpc("search_showrooms_v2", { p_limit: 100, p_offset: 0 }),
     ]);
+    const queryError = n.error || c.error || s.error || countsRes.error || showroomsRes.error;
+    if (queryError) throw queryError;
 
     const countPayload = (countsRes?.data ?? {}) as {
       product_categories?: Array<{ category_id: string; count: number }>;
@@ -337,7 +336,7 @@ export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () 
     return { niches: n.data ?? [], categories, subcategories, showrooms };
   } catch (err) {
     console.error("getTaxonomyFn error:", err);
-    return { niches: [], categories: [], subcategories: [], showrooms: [] };
+    throw err;
   }
 });
 
