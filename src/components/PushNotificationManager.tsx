@@ -67,7 +67,7 @@ export function PushNotificationManager() {
  }, [supported]);
  useEffect(() => { setPreferredLocation({ country: prefs?.preferred_country?.length === 2 ? prefs.preferred_country : '', region: prefs?.preferred_region_id || '', city: prefs?.preferred_city_id || '' }); setCategoryInterests(prefs?.interested_category_ids || []); setNicheInterests(prefs?.interested_niche_ids || []); }, [prefs?.preferred_country, prefs?.preferred_region_id, prefs?.preferred_city_id, prefs?.interested_category_ids, prefs?.interested_niche_ids]);
 
- const savePreference = async (patch: { marketingEnabled?: boolean; pushEnabled?: boolean }) => {
+ const savePreference = async (patch: { marketingEnabled?: boolean; pushEnabled?: boolean; subscriptionUpdatesEnabled?: boolean; businessEnquiriesEnabled?: boolean; ordersEnabled?: boolean }) => {
   try { await updatePushMarketingPreferencesFn({ data: patch }); await refetchPrefs(); toast.success('Notification settings saved.'); }
   catch (error) { toast.error(error instanceof Error ? error.message : 'Could not save settings.'); }
  };

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PublicReadDatabase } from '@/lib/production-db-types';
 import { Stat } from '@/components/AdminUI';
 import { Button } from '@/components/ui/button';
 import { fmtDate } from '@/lib/admin';
@@ -15,6 +17,8 @@ type Payload = {
 };
 
 export function WhatsAppEngagementSection() {
+  // Reuse the authenticated client; only the migration-backed contract differs.
+  const analyticsDb = supabase as unknown as SupabaseClient<PublicReadDatabase>;
   const [preset, setPreset] = useState('30');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -34,11 +38,11 @@ export function WhatsAppEngagementSection() {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['admin-whatsapp-engagement', range.start, range.end, page],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc('admin_whatsapp_engagement_analytics', {
+      const { data, error } = await analyticsDb.rpc('admin_whatsapp_engagement_analytics', {
         p_start: range.start, p_end: range.end, p_limit: 25, p_offset: page * 25,
       });
       if (error) throw error;
-      const { data: contactChannels, error: channelError } = await supabase.rpc('admin_contact_channel_summary', { p_start: range.start, p_end: range.end, p_limit: 25, p_offset: page * 25 });
+      const { data: contactChannels, error: channelError } = await analyticsDb.rpc('admin_contact_channel_summary', { p_start: range.start, p_end: range.end, p_limit: 25, p_offset: page * 25 });
       if (channelError) throw channelError;
       return { ...(data as Payload), contactChannels: contactChannels as Payload['contactChannels'] };
     },
@@ -50,7 +54,7 @@ export function WhatsAppEngagementSection() {
     enabled: Boolean(selectedProduct),
     queryFn: async () => {
       const from = productEventPage * 20;
-      const { data, error, count } = await supabase.from('marketplace_events')
+      const { data, error, count } = await analyticsDb.from('marketplace_events')
         .select('id,created_at,user_id,session_id,source_component,referrer_source,metadata', { count: 'exact' })
         .eq('event_type', 'whatsapp_inquiry').eq('entity_type', 'product').eq('entity_id', selectedProduct!)
         .gte('created_at', range.start).lt('created_at', range.end)

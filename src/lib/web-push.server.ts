@@ -5,8 +5,8 @@ function unb64(value: string) { const s=value.replace(/-/g,'+').replace(/_/g,'/'
 function concat(...parts: Uint8Array[]) { const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0)); let o=0; for(const p of parts){out.set(p,o);o+=p.length;} return out; }
 async function sha256(v: BufferSource) { return new Uint8Array(await crypto.subtle.digest('SHA-256',v)); }
 async function hmac(key: Uint8Array, data: Uint8Array) {
- const k=await crypto.subtle.importKey('raw',key,{name:'HMAC',hash:'SHA-256'},false,['sign']);
- return new Uint8Array(await crypto.subtle.sign('HMAC',k,data));
+ const k=await crypto.subtle.importKey('raw',Uint8Array.from(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return new Uint8Array(await crypto.subtle.sign('HMAC',k,Uint8Array.from(data)));
 }
 async function hkdfExpand(prk: Uint8Array, info: Uint8Array, length: number) {
  let t=new Uint8Array(0), out=new Uint8Array(0), i=1;

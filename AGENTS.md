@@ -37,3 +37,4 @@
 - Route search params use zod schemas (Standard Schema) with defaults plus stripSearchParams, so links may omit filters and default values never appear in URLs.
 
 - Customer Service scope is enforced only in SECURITY DEFINER RPCs (customer_service_directory, customer_service_log_contact, customer_service_contact_history) via _cs_in_scope; agents get no direct read on other accounts, and src/lib/customer-service.ts accountInScope must mirror the SQL rule.
+- Use narrow migration-backed type extensions for production read contracts absent from managed generated types; keep generated files untouched and preserve client credentials and RLS.

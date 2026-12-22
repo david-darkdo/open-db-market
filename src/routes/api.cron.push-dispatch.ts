@@ -113,7 +113,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
     if(!pref?.marketing_enabled||pref.push_enabled===false){
      await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Marketing or push preference disabled'});skipped++;continue;
     }
-    const {data:devices}=await sb.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id',recipient.user_id).eq('is_active',true);
+    const {data:devices}=await sb.from('push_subscriptions').select('id,endpoint,p256dh,auth,failure_count').eq('user_id',recipient.user_id).eq('is_active',true);
     if(!devices?.length){
      await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'No active device subscription'});skipped++;continue;
     }
