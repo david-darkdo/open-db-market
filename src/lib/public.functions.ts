@@ -370,7 +370,7 @@ export const getListingFn = createServerFn({ method: "GET" })
     const { data: l } = await (sb as any)
       .from("listings")
       .select(
-        "id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,published_at,updated_at,family_id,catalogue_family_id,seller_id,quota_paused_at,quota_pause_reason,is_promoted,visibility_tier,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug),catalogue_family:catalogue_families(name,slug)",
+        "id,slug,title,description,amount,currency_code,price_unit,is_starting_price,city,state,location_country,location_city_id,location_region_id,location_locality_id,published_at,updated_at,family_id,catalogue_family_id,seller_id,quota_paused_at,quota_pause_reason,is_promoted,visibility_tier,category:categories(name,slug,niche:niches(name,slug)),subcategory:subcategories(name,slug),family:product_families(name,slug),catalogue_family:catalogue_families(name,slug)",
       )
       .eq("slug", data.slug)
       .eq("status", "published")
@@ -591,12 +591,9 @@ export const getListingFn = createServerFn({ method: "GET" })
 
     let geo: ProductGeoContext | null = null;
     try {
-      const { data: geoCols } = await (sb as any)
-        .from("listings")
-        .select("location_country,location_city_id,location_region_id,location_locality_id")
-        .eq("id", l.id)
-        .maybeSingle();
-      const lAny = (geoCols ?? {}) as {
+      // Geo columns are already part of the initial listing read; avoid a second
+      // sequential round-trip before canonical location resolution.
+      const lAny = l as {
         location_country?: string | null;
         location_city_id?: string | null;
         location_region_id?: string | null;
