@@ -39,10 +39,12 @@ export function useCartMembership(listingId: string | undefined) {
   const quantity = existing?.quantity ?? 0;
 
   const syncAllCartCaches = useCallback(() => {
+    const userId = user?.id;
+    if (!userId) return;
     // Keep invalidation scoped to this account and do not block the interaction
     // on background refetches. The server mutation is already committed.
-    void qc.invalidateQueries({ queryKey: ['cart', user.id] });
-    void qc.invalidateQueries({ queryKey: ['cart-count', user.id] });
+    void qc.invalidateQueries({ queryKey: ['cart', userId] });
+    void qc.invalidateQueries({ queryKey: ['cart-count', userId] });
   }, [qc, user?.id]);
 
   const addOrIncrement = useCallback(async () => {
