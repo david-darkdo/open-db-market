@@ -435,18 +435,9 @@ export const getListingFn = createServerFn({ method: "GET" })
       return {
         lifecycleStatus: "temporarily_unavailable" as const,
         reason: String((l as any).quota_pause_reason || "free_visibility_entitlement"),
-        entity: {
-          id: l.id,
-          slug: l.slug,
-          title: l.title,
-          primary_path: null,
-          category_slug: (l.category as any)?.slug ?? null,
-          category_name: (l.category as any)?.name ?? null,
-          subcategory_slug: (l.subcategory as any)?.slug ?? null,
-          subcategory_name: (l.subcategory as any)?.name ?? null,
-          seller_slug: null,
-          seller_name: null,
-        },
+        // Sleeping inventory is private: do not expose its title, category,
+        // seller identity or media through the public product route.
+        entity: null,
       };
     }
     const [attrs, media, seller, store, related, recRpc] = await Promise.all([
