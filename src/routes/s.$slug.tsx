@@ -188,7 +188,6 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
   const cover = store.cover?.storage_path;
   const avatar = publicMediaUrl(store.avatar?.storage_path, 'thumb');
   const location = [store.city, store.state].filter(Boolean).join(', ');
-  const subscriptionActive = data.subscriptionActive !== false;
 
   const memberSinceYear = store.created_at ? new Date(store.created_at).getUTCFullYear() : null;
   const canTrackContact = !authLoading && !sellerLoading && !isOwner;
@@ -284,11 +283,10 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
           )}
         </div>
 
-        {!subscriptionActive && (
-          <section role="status" className="my-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-            <p className="font-semibold text-amber-600">{seller.mode === 'service' ? 'Profile inactive' : 'Showroom inactive'}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{seller.mode === 'service' ? 'This service provider’s subscription has expired. Services are hidden until a plan is activated.' : 'This seller’s subscription has expired. Products and services are hidden until a plan is activated.'}</p>
-            {isOwner && <Button asChild size="sm" className="mt-3"><Link to="/wallet">Open Zitro Wallet</Link></Button>}
+        {data.isEmptyOrInactive && (
+          <section role="status" className="my-4 rounded-xl border border-border bg-secondary/40 p-4">
+            <p className="font-semibold">No public listings right now</p>
+            <p className="mt-1 text-sm text-muted-foreground">This showroom currently has no publicly available products or services.</p>
           </section>
         )}
 
@@ -330,7 +328,7 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
         <hr className="my-6 border-border" />
 
         {/* Showroom grid */}
-        {seller.mode === 'service' && (subscriptionActive || isOwner) && (
+        {seller.mode === 'service' && (
           <ShowroomServices
             sellerId={seller.id}
             activeServices={data.services}
@@ -345,7 +343,7 @@ function ActiveShowroomView({ data, slug }: { data: ActiveShowroomData; slug: st
             }}
           />
         )}
-        {seller.mode === 'product' && (subscriptionActive || isOwner) && (
+        {seller.mode === 'product' && (
           <ShowroomProducts
             sellerId={seller.id}
             facets={data.facets}
