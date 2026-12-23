@@ -25,7 +25,12 @@ export function useCartItems() {
   return useQuery({
     queryKey: ['cart', user?.id ?? 'guest'],
     enabled: !!user?.id,
-    staleTime: 15_000,
+    // Cart contents are transactional user data: always refresh on entry so an
+    // earlier empty cache can never mask a successful add from another page.
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    retry: 2,
     queryFn: () => fetchUserCart(user!.id),
   });
 }
@@ -68,8 +73,12 @@ export function useCartMembership(listingId: string | undefined) {
     const membershipKey = ['cart-membership', user.id];
     const countKey = ['cart-count', user.id];
     const prevCart = qc.getQueryData<CartItemRow[]>(cartKey);
-    const prevMembership = qc.getQueryData<CartMembershipRow[]>(membershipKey);
     const prevCount = qc.getQueryData<number>(countKey);
+
+    // Cancel an in-flight membership read before applying the optimistic row;
+    // otherwise its older empty response can overwrite the newly added item.
+    await qc.cancelQueries({ queryKey: membershipKey, exact: true });
+    const membershipBeforeWrite = qc.getQueryData<CartMembershipRow[]>(membershipKey);
 
     // Optimistic update
     if (prevCart) {
@@ -81,15 +90,16 @@ export function useCartMembership(listingId: string | undefined) {
         );
       }
     }
-    if (prevMembership) {
-      const found = prevMembership.some((item) => item.listing_id === listingId);
+    {
+      const base = membershipBeforeWrite ?? [];
+      const found = base.some((item) => item.listing_id === listingId);
       qc.setQueryData<CartMembershipRow[]>(
         membershipKey,
         found
-          ? prevMembership.map((item) =>
+          ? base.map((item) =>
               item.listing_id === listingId ? { ...item, quantity: Math.min(99, item.quantity + 1) } : item
             )
-          : [...prevMembership, { listing_id: listingId, quantity: 1 }]
+          : [...base, { listing_id: listingId, quantity: 1 }]
       );
     }
     if (!existing && typeof prevCount === 'number') {
@@ -102,13 +112,13 @@ export function useCartMembership(listingId: string | undefined) {
       const result = await addToCartFn({ data: { listingId } });
       if (result?.quantity) {
         qc.setQueryData<CartMembershipRow[]>(membershipKey, (current) => {
-          if (!current) return current;
-          const found = current.some((item) => item.listing_id === listingId);
+          const base = current ?? [];
+          const found = base.some((item) => item.listing_id === listingId);
           return found
-            ? current.map((item) =>
+            ? base.map((item) =>
                 item.listing_id === listingId ? { ...item, quantity: result.quantity } : item
               )
-            : [...current, { listing_id: listingId, quantity: result.quantity }];
+            : [...base, { listing_id: listingId, quantity: result.quantity }];
         });
         if (existing) {
           qc.setQueryData<CartItemRow[]>(cartKey, (current) =>
@@ -122,7 +132,8 @@ export function useCartMembership(listingId: string | undefined) {
       syncAllCartCaches();
     } catch (e) {
       if (prevCart !== undefined) qc.setQueryData(cartKey, prevCart);
-      if (prevMembership !== undefined) qc.setQueryData(membershipKey, prevMembership);
+      if (membershipBeforeWrite !== undefined) qc.setQueryData(membershipKey, membershipBeforeWrite);
+      else qc.removeQueries({ queryKey: membershipKey, exact: true });
       if (prevCount !== undefined) qc.setQueryData(countKey, prevCount);
       toast.error(e instanceof Error ? e.message : 'Could not add to cart. Please try again.');
     } finally {
