@@ -247,15 +247,9 @@ export function ServiceStudio({ seller, initialNew = false }: { seller: MySeller
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {isQuotaPaused ? (
-                    <Button variant="outline" size="sm" disabled title="Dimmed items are non-editable on the free entitlement">
-                      Edit locked
-                    </Button>
-                  ) : (
-                    <Button variant="outline" size="sm" onClick={() => setSelected(s)}>
-                      Edit / Manage Media
-                    </Button>
-                  )}
+                  <Button variant="outline" size="sm" onClick={() => setSelected(s)}>
+                    Edit / Manage Media
+                  </Button>
                 </div>
               </div>
             );
