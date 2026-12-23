@@ -73,7 +73,6 @@ export function useCartMembership(listingId: string | undefined) {
     const membershipKey = ['cart-membership', user.id];
     const countKey = ['cart-count', user.id];
     const prevCart = qc.getQueryData<CartItemRow[]>(cartKey);
-    const prevMembership = qc.getQueryData<CartMembershipRow[]>(membershipKey);
     const prevCount = qc.getQueryData<number>(countKey);
 
     // Cancel an in-flight membership read before applying the optimistic row;
