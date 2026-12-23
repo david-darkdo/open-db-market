@@ -40,12 +40,13 @@ function CartPage() {
 }
 
 function CartBody() {
-  const { data = [], isLoading } = useCartItems();
+  const { data, isLoading, isFetching, isError, error, refetch } = useCartItems();
+  const items = data ?? [];
   const { setQuantity, removeItem, clearAll } = useCartMutations();
   const [busy, setBusy] = useState<string | null>(null);
 
   const groups = new Map<string, { seller: CartItemRow; items: CartItemRow[] }>();
-  for (const r of data) {
+  for (const r of items) {
     const key = r.seller_id ?? 'unknown';
     if (!groups.has(key)) groups.set(key, { seller: r, items: [] });
     groups.get(key)!.items.push(r);
@@ -61,7 +62,7 @@ function CartBody() {
     }
   };
 
-  if (isLoading && !data.length) {
+  if ((isLoading || isFetching) && !items.length) {
     return (
       <main className="mx-auto max-w-2xl px-4 pb-24 pt-6">
         <div className="h-7 w-40 animate-pulse rounded bg-secondary" />
@@ -72,10 +73,22 @@ function CartBody() {
     );
   }
 
+  if (isError && !data) {
+    return (
+      <main className="mx-auto max-w-2xl px-4 pb-24 pt-12 text-center">
+        <h1 className="font-display text-xl font-extrabold">We couldn’t load your cart</h1>
+        <p role="alert" className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
+          {error instanceof Error ? error.message : 'Your saved cart could not be retrieved. Your items have not been deleted.'}
+        </p>
+        <Button className="mt-5" onClick={() => void refetch()} disabled={isFetching}>Try again</Button>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto max-w-2xl px-4 pb-24 pt-4">
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="font-display text-xl font-extrabold">My Cart ({data.length} item{data.length === 1 ? '' : 's'})</h1>
+        <h1 className="font-display text-xl font-extrabold">My Cart ({items.length} item{data.length === 1 ? '' : 's'})</h1>
         {data.length > 0 && (
           <button
             type="button"
