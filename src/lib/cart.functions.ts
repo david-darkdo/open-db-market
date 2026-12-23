@@ -70,26 +70,15 @@ export const addToCartFn = createServerFn({ method: "POST" })
   .inputValidator((i: { listingId: string }) => i)
   .handler(async ({ context, data }) => {
     const sb = context.supabase;
-    const { data: existing } = await sb
-      .from("cart_items")
-      .select("id,quantity")
-      .eq("user_id", context.userId)
-      .eq("listing_id", data.listingId)
-      .maybeSingle();
-    if (existing) {
-      const nextQty = Math.min(99, Number(existing.quantity) + 1);
-      const { error } = await sb.from("cart_items").update({ quantity: nextQty }).eq("id", existing.id);
-      if (error) throw new Error(error.message);
-      return { ok: true, id: existing.id as string, quantity: nextQty };
-    } else {
-      const { data: inserted, error } = await sb
-        .from("cart_items")
-        .insert({ user_id: context.userId, listing_id: data.listingId, quantity: 1 })
-        .select("id,quantity")
-        .single();
-      if (error) throw new Error(error.message);
-      return { ok: true, id: inserted.id as string, quantity: Number(inserted.quantity) };
-    }
+    // Atomic increment prevents concurrent taps/tabs from racing on insert.
+    // The invoker RPC preserves the existing cart_items RLS policies.
+    const { data: rows, error } = await sb.rpc("increment_cart_item", {
+      p_listing_id: data.listingId,
+    });
+    if (error) throw new Error(error.message);
+    const row = Array.isArray(rows) ? rows[0] : rows;
+    if (!row?.id) throw new Error("The product could not be added to your cart.");
+    return { ok: true, id: row.id as string, quantity: Number(row.quantity) };
   });
 
 export const setCartQtyFn = createServerFn({ method: "POST" })
