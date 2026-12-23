@@ -850,7 +850,7 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       return null;
     }
 
-    const [sellerResult, facetsResult, countResult, servicesResult, followersResult, listingsResult, familyResult] = await Promise.all([
+    const [sellerResult, facetsResult, countResult, servicesResult, followersResult, listingsResult, familyResult, showroomBadgeMap] = await Promise.all([
       sb.from("sellers").select("id,mode,whatsapp_e164,call_phone_e164,is_verified,niche:niches(name,slug)").eq("id", store.seller_id).maybeSingle(),
       sb.rpc("showroom_facets", { p_seller: store.seller_id }),
       (sb as any).from("listings").select("id", { count: "exact", head: true }).eq("seller_id", store.seller_id).eq("status", "published").is("quota_paused_at", null),
@@ -869,6 +869,7 @@ export const getShowroomFn = createServerFn({ method: "GET" })
         .eq("status", "published")
         .is("quota_paused_at", null)
         .not("catalogue_family_id", "is", null),
+      fetchSellerPlanBadgeMap(sb, [store.seller_id]),
     ]);
 
     const requiredErrors = [
@@ -889,17 +890,10 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       console.error("[showroom] storefront exists but seller row is not visible", { slug: data.slug, sellerId: store.seller_id });
       return null;
     }
-    const quotaKey = sellerResult.data.mode === "service" ? "max_active_services" : "max_active_listings";
-    const [{ data: activeQuota, error: quotaError }, showroomBadgeMap] = await Promise.all([
-      sb.rpc("seller_entitlement", { _seller: store.seller_id, _key: quotaKey }),
-      fetchSellerPlanBadgeMap(sb, [store.seller_id]),
-    ]);
-    if (quotaError) throw new Error(`SHOWROOM_SUBSCRIPTION_QUERY_FAILED: ${quotaError.message}`);
     const showroomBadge = showroomBadgeMap.get(store.seller_id) ?? null;
-    const activeQuotaCount = Number(activeQuota ?? 0);
     const activeProductCount = countResult.count ?? 0;
-    const activeServiceCount = (servicesResult.data ?? []).filter((s: any) => !s.quota_paused_at).length;
-    const subscriptionActive = activeQuotaCount > 0 || activeProductCount > 0 || activeServiceCount > 0;
+    const activeServiceCount = servicesResult.data?.length ?? 0;
+    const hasPublicInventory = activeProductCount > 0 || activeServiceCount > 0;
     if (facetsResult.error) console.warn("[showroom] category facets unavailable", facetsResult.error);
     if (followersResult.error) console.warn("[showroom] follower count unavailable", followersResult.error);
 
@@ -930,7 +924,7 @@ export const getShowroomFn = createServerFn({ method: "GET" })
     }
     const showroomFamilies = Array.from(famMap.values());
 
-    const isEmptyOrInactive = !subscriptionActive || (activeProductCount === 0 && activeServiceCount === 0);
+    const isEmptyOrInactive = !hasPublicInventory;
 
     safeSetHeader("X-Robots-Tag", isEmptyOrInactive ? "noindex, follow" : "index, follow, max-image-preview:large");
     safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
@@ -939,21 +933,16 @@ export const getShowroomFn = createServerFn({ method: "GET" })
       lifecycleStatus: "active" as const,
       store,
       seller: sellerResult.data,
-      facets: subscriptionActive ? facetsResult.data ?? [] : [],
-      families: subscriptionActive ? showroomFamilies : [],
+      facets: facetsResult.data ?? [],
+      families: showroomFamilies,
       productCount: activeProductCount,
       followerCount: Number(followersResult.data ?? 0),
-      services: subscriptionActive
-        ? (servicesResult.data ?? [])
-            .filter((s: any) => !s.quota_paused_at)
-            .map((s: any) => ({
-              ...s,
-              seller_plan_name: showroomBadge?.plan_name ?? null,
-              seller_plan_icon_key: showroomBadge?.icon_key ?? null,
-            }))
-        : [],
-      initialListings: subscriptionActive ? firstPageListings : [],
-      subscriptionActive,
+      services: (servicesResult.data ?? []).map((s: any) => ({
+        ...s,
+        seller_plan_name: showroomBadge?.plan_name ?? null,
+        seller_plan_icon_key: showroomBadge?.icon_key ?? null,
+      })),
+      initialListings: firstPageListings,
       isEmptyOrInactive,
       sellerPlanMark: showroomBadge,
     };
