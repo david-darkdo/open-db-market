@@ -6,9 +6,11 @@ import {
   addToCartFn,
   clearCartFn,
   getCartFn,
+  getCartMembershipFn,
   removeCartItemFn,
   setCartQtyFn,
   type CartItemRow,
+  type CartMembershipRow,
 } from '@/lib/cart.functions';
 
 export async function fetchUserCart(_userId: string): Promise<CartItemRow[]> {
@@ -31,7 +33,13 @@ export function useCartItems() {
 export function useCartMembership(listingId: string | undefined) {
   const { user } = useAuth();
   const qc = useQueryClient();
-  const { data: items = [] } = useCartItems();
+  const membershipKey = ['cart-membership', user?.id ?? 'guest'];
+  const { data: items = [] } = useQuery({
+    queryKey: membershipKey,
+    enabled: !!user?.id,
+    staleTime: 15_000,
+    queryFn: () => getCartMembershipFn(),
+  });
   const [pending, setPending] = useState(false);
 
   const existing = listingId ? items.find((i) => i.listing_id === listingId) : undefined;
@@ -44,6 +52,7 @@ export function useCartMembership(listingId: string | undefined) {
     // Keep invalidation scoped to this account and do not block the interaction
     // on background refetches. The server mutation is already committed.
     void qc.invalidateQueries({ queryKey: ['cart', userId] });
+    void qc.invalidateQueries({ queryKey: ['cart-membership', userId] });
     void qc.invalidateQueries({ queryKey: ['cart-count', userId] });
   }, [qc, user?.id]);
 
@@ -56,8 +65,10 @@ export function useCartMembership(listingId: string | undefined) {
     if (pending) return;
     setPending(true);
     const cartKey = ['cart', user.id];
+    const membershipKey = ['cart-membership', user.id];
     const countKey = ['cart-count', user.id];
     const prevCart = qc.getQueryData<CartItemRow[]>(cartKey);
+    const prevMembership = qc.getQueryData<CartMembershipRow[]>(membershipKey);
     const prevCount = qc.getQueryData<number>(countKey);
 
     // Optimistic update
@@ -70,6 +81,17 @@ export function useCartMembership(listingId: string | undefined) {
         );
       }
     }
+    if (prevMembership) {
+      const found = prevMembership.some((item) => item.listing_id === listingId);
+      qc.setQueryData<CartMembershipRow[]>(
+        membershipKey,
+        found
+          ? prevMembership.map((item) =>
+              item.listing_id === listingId ? { ...item, quantity: Math.min(99, item.quantity + 1) } : item
+            )
+          : [...prevMembership, { listing_id: listingId, quantity: 1 }]
+      );
+    }
     if (!existing && typeof prevCount === 'number') {
       qc.setQueryData<number>(countKey, prevCount + 1);
     }
@@ -78,17 +100,29 @@ export function useCartMembership(listingId: string | undefined) {
       // Avoid a blind browser-side retry after an ambiguous response: it can
       // increment the same item twice. The server mutation is atomic.
       const result = await addToCartFn({ data: { listingId } });
-      if (result?.quantity && existing) {
-        qc.setQueryData<CartItemRow[]>(cartKey, (current) =>
-          current?.map((item) =>
-            item.listing_id === listingId ? { ...item, quantity: result.quantity } : item
-          )
-        );
+      if (result?.quantity) {
+        qc.setQueryData<CartMembershipRow[]>(membershipKey, (current) => {
+          if (!current) return current;
+          const found = current.some((item) => item.listing_id === listingId);
+          return found
+            ? current.map((item) =>
+                item.listing_id === listingId ? { ...item, quantity: result.quantity } : item
+              )
+            : [...current, { listing_id: listingId, quantity: result.quantity }];
+        });
+        if (existing) {
+          qc.setQueryData<CartItemRow[]>(cartKey, (current) =>
+            current?.map((item) =>
+              item.listing_id === listingId ? { ...item, quantity: result.quantity } : item
+            )
+          );
+        }
       }
       toast.success(existing ? 'Updated quantity in your cart.' : 'Added to your cart.');
       syncAllCartCaches();
     } catch (e) {
       if (prevCart !== undefined) qc.setQueryData(cartKey, prevCart);
+      if (prevMembership !== undefined) qc.setQueryData(membershipKey, prevMembership);
       if (prevCount !== undefined) qc.setQueryData(countKey, prevCount);
       toast.error(e instanceof Error ? e.message : 'Could not add to cart. Please try again.');
     } finally {
