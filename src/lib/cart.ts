@@ -85,29 +85,9 @@ export function useCartMembership(listingId: string | undefined) {
     }
 
     try {
-      try {
-        await addToCartFn({ data: { listingId } });
-      } catch {
-        // Direct RLS fallback
-        const { data: cur } = await supabase
-          .from('cart_items')
-          .select('id,quantity')
-          .eq('user_id', user.id)
-          .eq('listing_id', listingId)
-          .maybeSingle();
-        if (cur) {
-          const { error } = await supabase
-            .from('cart_items')
-            .update({ quantity: Math.min(99, Number(cur.quantity) + 1) })
-            .eq('id', cur.id);
-          if (error) throw error;
-        } else {
-          const { error } = await supabase
-            .from('cart_items')
-            .insert({ user_id: user.id, listing_id: listingId, quantity: 1 });
-          if (error) throw error;
-        }
-      }
+      // Avoid a blind browser-side retry after an ambiguous response: it can
+      // increment the same item twice. The server mutation is atomic.
+      await addToCartFn({ data: { listingId } });
       toast.success(existing ? 'Updated quantity in your cart.' : 'Added to your cart.');
       await syncAllCartCaches();
     } catch (e) {
