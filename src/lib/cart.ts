@@ -1,23 +1,47 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
 import {
   addToCartFn,
   clearCartFn,
   getCartFn,
-  getCartMembershipFn,
+  CART_SELECT,
+  mapCartItemRow,
   removeCartItemFn,
   setCartQtyFn,
   type CartItemRow,
-  type CartMembershipRow,
 } from '@/lib/cart.functions';
 
-export async function fetchUserCart(_userId: string): Promise<CartItemRow[]> {
-  // Use one authenticated server-side read. A failed server request must surface
-  // as an error instead of silently issuing a second, duplicate database query.
-  const rows = await getCartFn();
-  return Array.isArray(rows) ? rows : [];
+export async function fetchUserCart(userId: string): Promise<CartItemRow[]> {
+  // Preserve the original dual-path read: server function first, then the
+  // authenticated browser Supabase client under cart_items owner RLS. The
+  // fallback is also used when the server function incorrectly returns an
+  // empty array while the signed-in browser session can see its saved rows.
+  try {
+    const rows = await getCartFn();
+    if (Array.isArray(rows) && rows.length > 0) return rows;
+  } catch {
+    // Continue through the authenticated browser client below.
+  }
+
+  const { data, error } = await supabase
+    .from('cart_items')
+    .select(CART_SELECT)
+    .eq('user_id', userId)
+    .order('created_at');
+  if (error) {
+    // Last fallback: preserve any valid server result if the browser read fails.
+    try {
+      const rows = await getCartFn();
+      if (Array.isArray(rows)) return rows;
+    } catch {
+      // Surface the actual browser query error below.
+    }
+    throw new Error(error.message);
+  }
+  return (data ?? []).map(mapCartItemRow);
 }
 
 export function useCartItems() {
@@ -38,13 +62,9 @@ export function useCartItems() {
 export function useCartMembership(listingId: string | undefined) {
   const { user } = useAuth();
   const qc = useQueryClient();
-  const membershipKey = ['cart-membership', user?.id ?? 'guest'];
-  const { data: items = [] } = useQuery({
-    queryKey: membershipKey,
-    enabled: !!user?.id,
-    staleTime: 15_000,
-    queryFn: () => getCartMembershipFn(),
-  });
+  // Use the same cart query as the cart page. This was the original source of
+  // truth and keeps product-card membership in sync with the vendor-grouped cart.
+  const { data: items = [] } = useCartItems();
   const [pending, setPending] = useState(false);
 
   const existing = listingId ? items.find((i) => i.listing_id === listingId) : undefined;
@@ -52,13 +72,9 @@ export function useCartMembership(listingId: string | undefined) {
   const quantity = existing?.quantity ?? 0;
 
   const syncAllCartCaches = useCallback(() => {
-    const userId = user?.id;
-    if (!userId) return;
-    // Keep invalidation scoped to this account and do not block the interaction
-    // on background refetches. The server mutation is already committed.
-    void qc.invalidateQueries({ queryKey: ['cart', userId] });
-    void qc.invalidateQueries({ queryKey: ['cart-membership', userId] });
-    void qc.invalidateQueries({ queryKey: ['cart-count', userId] });
+    if (!user?.id) return;
+    void qc.invalidateQueries({ queryKey: ['cart', user.id] });
+    void qc.invalidateQueries({ queryKey: ['cart-count', user.id] });
   }, [qc, user?.id]);
 
   const addOrIncrement = useCallback(async () => {
@@ -70,71 +86,25 @@ export function useCartMembership(listingId: string | undefined) {
     if (pending) return;
     setPending(true);
     const cartKey = ['cart', user.id];
-    const membershipKey = ['cart-membership', user.id];
-    const countKey = ['cart-count', user.id];
     const prevCart = qc.getQueryData<CartItemRow[]>(cartKey);
-    const prevCount = qc.getQueryData<number>(countKey);
 
-    // Cancel an in-flight membership read before applying the optimistic row;
-    // otherwise its older empty response can overwrite the newly added item.
-    await qc.cancelQueries({ queryKey: membershipKey, exact: true });
-    const membershipBeforeWrite = qc.getQueryData<CartMembershipRow[]>(membershipKey);
-
-    // Optimistic update
-    if (prevCart) {
-      const found = prevCart.find((x) => x.listing_id === listingId);
-      if (found) {
-        qc.setQueryData<CartItemRow[]>(
-          cartKey,
-          prevCart.map((x) => (x.listing_id === listingId ? { ...x, quantity: Math.min(99, x.quantity + 1) } : x))
-        );
-      }
-    }
-    {
-      const base = membershipBeforeWrite ?? [];
-      const found = base.some((item) => item.listing_id === listingId);
-      qc.setQueryData<CartMembershipRow[]>(
-        membershipKey,
-        found
-          ? base.map((item) =>
-              item.listing_id === listingId ? { ...item, quantity: Math.min(99, item.quantity + 1) } : item
-            )
-          : [...base, { listing_id: listingId, quantity: 1 }]
-      );
-    }
-    if (!existing && typeof prevCount === 'number') {
-      qc.setQueryData<number>(countKey, prevCount + 1);
+    // Optimistically update an existing line. New rows are fetched immediately
+    // after the atomic server write so vendor, product and media data stay real.
+    if (prevCart && existing) {
+      qc.setQueryData<CartItemRow[]>(cartKey, prevCart.map((row) =>
+        row.listing_id === listingId
+          ? { ...row, quantity: Math.min(99, row.quantity + 1) }
+          : row
+      ));
     }
 
     try {
-      // Avoid a blind browser-side retry after an ambiguous response: it can
-      // increment the same item twice. The server mutation is atomic.
       const result = await addToCartFn({ data: { listingId } });
-      if (result?.quantity) {
-        qc.setQueryData<CartMembershipRow[]>(membershipKey, (current) => {
-          const base = current ?? [];
-          const found = base.some((item) => item.listing_id === listingId);
-          return found
-            ? base.map((item) =>
-                item.listing_id === listingId ? { ...item, quantity: result.quantity } : item
-              )
-            : [...base, { listing_id: listingId, quantity: result.quantity }];
-        });
-        if (existing) {
-          qc.setQueryData<CartItemRow[]>(cartKey, (current) =>
-            current?.map((item) =>
-              item.listing_id === listingId ? { ...item, quantity: result.quantity } : item
-            )
-          );
-        }
-      }
       toast.success(existing ? 'Updated quantity in your cart.' : 'Added to your cart.');
       syncAllCartCaches();
+      return result;
     } catch (e) {
       if (prevCart !== undefined) qc.setQueryData(cartKey, prevCart);
-      if (membershipBeforeWrite !== undefined) qc.setQueryData(membershipKey, membershipBeforeWrite);
-      else qc.removeQueries({ queryKey: membershipKey, exact: true });
-      if (prevCount !== undefined) qc.setQueryData(countKey, prevCount);
       toast.error(e instanceof Error ? e.message : 'Could not add to cart. Please try again.');
     } finally {
       setPending(false);
