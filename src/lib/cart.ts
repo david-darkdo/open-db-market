@@ -1,33 +1,21 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
 import {
   addToCartFn,
   clearCartFn,
-  CART_SELECT,
   getCartFn,
-  mapCartItemRow,
   removeCartItemFn,
   setCartQtyFn,
   type CartItemRow,
 } from '@/lib/cart.functions';
 
-export async function fetchUserCart(userId: string): Promise<CartItemRow[]> {
-  try {
-    const rows = await getCartFn();
-    if (Array.isArray(rows)) return rows;
-  } catch {
-    // Fallback to direct authenticated browser client query (guarded by owner RLS)
-  }
-  const { data, error } = await supabase
-    .from('cart_items')
-    .select(CART_SELECT)
-    .eq('user_id', userId)
-    .order('created_at');
-  if (error) throw new Error(error.message);
-  return (data ?? []).map(mapCartItemRow);
+export async function fetchUserCart(_userId: string): Promise<CartItemRow[]> {
+  // Use one authenticated server-side read. A failed server request must surface
+  // as an error instead of silently issuing a second, duplicate database query.
+  const rows = await getCartFn();
+  return Array.isArray(rows) ? rows : [];
 }
 
 export function useCartItems() {
@@ -50,12 +38,14 @@ export function useCartMembership(listingId: string | undefined) {
   const inCart = !!existing;
   const quantity = existing?.quantity ?? 0;
 
-  const syncAllCartCaches = useCallback(async () => {
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ['cart'] }),
-      qc.invalidateQueries({ queryKey: ['cart-count'] }),
-    ]);
-  }, [qc]);
+  const syncAllCartCaches = useCallback(() => {
+    const userId = user?.id;
+    if (!userId) return;
+    // Keep invalidation scoped to this account and do not block the interaction
+    // on background refetches. The server mutation is already committed.
+    void qc.invalidateQueries({ queryKey: ['cart', userId] });
+    void qc.invalidateQueries({ queryKey: ['cart-count', userId] });
+  }, [qc, user?.id]);
 
   const addOrIncrement = useCallback(async () => {
     if (!listingId) return;
@@ -85,31 +75,18 @@ export function useCartMembership(listingId: string | undefined) {
     }
 
     try {
-      try {
-        await addToCartFn({ data: { listingId } });
-      } catch {
-        // Direct RLS fallback
-        const { data: cur } = await supabase
-          .from('cart_items')
-          .select('id,quantity')
-          .eq('user_id', user.id)
-          .eq('listing_id', listingId)
-          .maybeSingle();
-        if (cur) {
-          const { error } = await supabase
-            .from('cart_items')
-            .update({ quantity: Math.min(99, Number(cur.quantity) + 1) })
-            .eq('id', cur.id);
-          if (error) throw error;
-        } else {
-          const { error } = await supabase
-            .from('cart_items')
-            .insert({ user_id: user.id, listing_id: listingId, quantity: 1 });
-          if (error) throw error;
-        }
+      // Avoid a blind browser-side retry after an ambiguous response: it can
+      // increment the same item twice. The server mutation is atomic.
+      const result = await addToCartFn({ data: { listingId } });
+      if (result?.quantity && existing) {
+        qc.setQueryData<CartItemRow[]>(cartKey, (current) =>
+          current?.map((item) =>
+            item.listing_id === listingId ? { ...item, quantity: result.quantity } : item
+          )
+        );
       }
       toast.success(existing ? 'Updated quantity in your cart.' : 'Added to your cart.');
-      await syncAllCartCaches();
+      syncAllCartCaches();
     } catch (e) {
       if (prevCart !== undefined) qc.setQueryData(cartKey, prevCart);
       if (prevCount !== undefined) qc.setQueryData(countKey, prevCount);
@@ -128,12 +105,10 @@ export function useCartMutations() {
   const cartKey = useMemo(() => ['cart', user?.id ?? 'guest'], [user?.id]);
   const countKey = useMemo(() => ['cart-count', user?.id], [user?.id]);
 
-  const sync = useCallback(async () => {
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ['cart'] }),
-      qc.invalidateQueries({ queryKey: ['cart-count'] }),
-    ]);
-  }, [qc]);
+  const sync = useCallback(() => {
+    void qc.invalidateQueries({ queryKey: cartKey });
+    void qc.invalidateQueries({ queryKey: countKey });
+  }, [qc, cartKey, countKey]);
 
   const setQuantity = useCallback(
     async (itemId: string, nextQty: number) => {
@@ -155,22 +130,8 @@ export function useCartMutations() {
       }
 
       try {
-        try {
-          await setCartQtyFn({ data: { itemId, quantity: qty } });
-        } catch {
-          if (qty <= 0) {
-            const { error } = await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', user.id);
-            if (error) throw error;
-          } else {
-            const { error } = await supabase
-              .from('cart_items')
-              .update({ quantity: Math.min(qty, 99) })
-              .eq('id', itemId)
-              .eq('user_id', user.id);
-            if (error) throw error;
-          }
-        }
-        await sync();
+        await setCartQtyFn({ data: { itemId, quantity: qty } });
+        sync();
       } catch (e) {
         if (prev !== undefined) qc.setQueryData(cartKey, prev);
         toast.error(e instanceof Error ? e.message : 'Could not update quantity.');
@@ -189,13 +150,8 @@ export function useCartMutations() {
         qc.setQueryData<number>(countKey, next.length);
       }
       try {
-        try {
-          await removeCartItemFn({ data: { itemId } });
-        } catch {
-          const { error } = await supabase.from('cart_items').delete().eq('id', itemId).eq('user_id', user.id);
-          if (error) throw error;
-        }
-        await sync();
+        await removeCartItemFn({ data: { itemId } });
+        sync();
       } catch (e) {
         if (prev !== undefined) qc.setQueryData(cartKey, prev);
         toast.error(e instanceof Error ? e.message : 'Could not remove item.');
@@ -210,13 +166,8 @@ export function useCartMutations() {
     qc.setQueryData<CartItemRow[]>(cartKey, []);
     qc.setQueryData<number>(countKey, 0);
     try {
-      try {
-        await clearCartFn();
-      } catch {
-        const { error } = await supabase.from('cart_items').delete().eq('user_id', user.id);
-        if (error) throw error;
-      }
-      await sync();
+      await clearCartFn();
+      sync();
     } catch (e) {
       if (prev !== undefined) qc.setQueryData(cartKey, prev);
       toast.error(e instanceof Error ? e.message : 'Could not clear cart.');
