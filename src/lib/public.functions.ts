@@ -393,18 +393,9 @@ export const getListingFn = createServerFn({ method: "GET" })
         return {
           lifecycleStatus: "temporarily_unavailable" as const,
           reason: String(lc.reason || "plan_quota_exceeded"),
-          entity: (lc.entity ?? null) as {
-            id?: string;
-            slug?: string;
-            title?: string;
-            primary_path?: string | null;
-            category_slug?: string | null;
-            category_name?: string | null;
-            subcategory_slug?: string | null;
-            subcategory_name?: string | null;
-            seller_slug?: string | null;
-            seller_name?: string | null;
-          } | null,
+          // A sleeping listing can be hidden by RLS and reach this lifecycle
+          // fallback. Keep the same privacy boundary as the direct-row branch.
+          entity: null,
         };
       }
       if (lc?.outcome === "gone") {
