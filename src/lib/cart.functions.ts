@@ -65,6 +65,26 @@ export const getCartFn = createServerFn({ method: "GET" })
     return (data ?? []).map(mapCartItemRow);
   });
 
+/** Lightweight cart membership read used by product cards and product pages. */
+export type CartMembershipRow = {
+  listing_id: string;
+  quantity: number;
+};
+
+export const getCartMembershipFn = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<CartMembershipRow[]> => {
+    const { data, error } = await context.supabase
+      .from("cart_items")
+      .select("listing_id,quantity")
+      .eq("user_id", context.userId);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((row: any) => ({
+      listing_id: row.listing_id,
+      quantity: Number(row.quantity ?? 1),
+    }));
+  });
+
 export const addToCartFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: { listingId: string }) => i)
