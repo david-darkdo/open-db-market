@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createFileRoute, Link, useNavigate, stripSearchParams } from '@tanstack/react-router';
 import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
@@ -21,7 +21,11 @@ import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { ProviderCard } from '@/components/ProviderCard';
 import { ShowroomCard } from '@/components/ShowroomCard';
-import { MarketplaceMap, type MapBounds } from '@/components/map/MarketplaceMap';
+import type { MapBounds } from '@/components/map/MarketplaceMap';
+
+const LazyMarketplaceMap = lazy(() =>
+  import('@/components/map/MarketplaceMap').then(({ MarketplaceMap }) => ({ default: MarketplaceMap }))
+);
 import { useDiscoveryLocation } from '@/lib/discovery-location';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1325,16 +1329,18 @@ function SearchPage() {
                 </div>
                 {(!effectiveMapLat || !effectiveMapLng) && <p className="mt-1 text-[11px] text-muted-foreground">Use My Location on the map to enable distance-based nearby filters.</p>}
 
-                <MarketplaceMap
-                  items={locationItems}
-                  selectedId={selectedMapId}
-                  onSelectItem={(item) => setSelectedMapId(item.id)}
-                  onViewportChange={setMapBounds}
-                  onUserLocation={setViewerLocation}
-                  radiusKm={nearbyRadiusKm}
-                  onRadiusChange={setNearbyRadiusKm}
-                  className="h-[380px] sm:h-[460px] w-full shadow-sm"
-                />
+                <Suspense fallback={<div className="flex h-[380px] sm:h-[460px] w-full items-center justify-center rounded-xl border bg-muted/30 text-sm text-muted-foreground">Loading map…</div>}>
+                  <LazyMarketplaceMap
+                    items={locationItems}
+                    selectedId={selectedMapId}
+                    onSelectItem={(item) => setSelectedMapId(item.id)}
+                    onViewportChange={setMapBounds}
+                    onUserLocation={setViewerLocation}
+                    radiusKm={nearbyRadiusKm}
+                    onRadiusChange={setNearbyRadiusKm}
+                    className="h-[380px] sm:h-[460px] w-full shadow-sm"
+                  />
+                </Suspense>
               </div>
 
               {/* Viewport-responsive Feed Header */}
