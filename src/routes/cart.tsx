@@ -40,7 +40,7 @@ function CartPage() {
 }
 
 function CartBody() {
-  const { data, isLoading, isFetching, isError, error, refetch } = useCartItems();
+  const { data, isLoading, isFetching, isError, refetch } = useCartItems();
   const items = data ?? [];
   const { setQuantity, removeItem, clearAll } = useCartMutations();
   const [busy, setBusy] = useState<string | null>(null);
@@ -78,7 +78,7 @@ function CartBody() {
       <main className="mx-auto max-w-2xl px-4 pb-24 pt-12 text-center">
         <h1 className="font-display text-xl font-extrabold">We couldn’t load your cart</h1>
         <p role="alert" className="mx-auto mt-3 max-w-md text-sm text-muted-foreground">
-          {error instanceof Error ? error.message : 'Your saved cart could not be retrieved. Your items have not been deleted.'}
+          Your saved cart could not be retrieved. Your items have not been deleted.
         </p>
         <Button className="mt-5" onClick={() => void refetch()} disabled={isFetching}>Try again</Button>
       </main>
