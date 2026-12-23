@@ -69,7 +69,7 @@ describe('Final Economy Activation & Entitlement Integration', () => {
     expect(alloc.sections.top.map((i) => i.id)).toContain('promo-1');
   });
 
-  it('keeps Campaign Studio launch guard, Coin auto-approval bank verification guard, and showroom dimmed rules intact', () => {
+  it('keeps Campaign Studio and Coin safeguards while allowing owner edits to sleeping inventory', () => {
     const walletSrc = readRepoFile('src/routes/wallet.tsx');
     expect(walletSrc).not.toContain('selected-tier-banner');
     expect(walletSrc).not.toContain('All 20 promotion steps');
@@ -85,10 +85,12 @@ describe('Final Economy Activation & Entitlement Integration', () => {
     expect(showroomSrc).not.toContain('OwnerDimmedProducts');
 
     const productSellerSrc = readRepoFile('src/components/ProductSeller.tsx');
-    expect(productSellerSrc).toContain('Edit locked');
+    expect(productSellerSrc).toContain('Edit / review');
+    expect(productSellerSrc).not.toContain('Edit locked');
 
     const svcStudioSrc = readRepoFile('src/components/ServiceStudio.tsx');
-    expect(svcStudioSrc).toContain('Edit locked');
+    expect(svcStudioSrc).toContain('Edit / Manage Media');
+    expect(svcStudioSrc).not.toContain('Edit locked');
 
     const svcCardSrc = readRepoFile('src/components/ServiceCard.tsx');
     expect(svcCardSrc).toContain('PlanIcon');
