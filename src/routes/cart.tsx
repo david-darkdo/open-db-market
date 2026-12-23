@@ -88,8 +88,8 @@ function CartBody() {
   return (
     <main className="mx-auto max-w-2xl px-4 pb-24 pt-4">
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="font-display text-xl font-extrabold">My Cart ({items.length} item{data.length === 1 ? '' : 's'})</h1>
-        {data.length > 0 && (
+        <h1 className="font-display text-xl font-extrabold">My Cart ({items.length} item{items.length === 1 ? '' : 's'})</h1>
+        {items.length > 0 && (
           <button
             type="button"
             disabled={busy === 'all'}
@@ -100,7 +100,7 @@ function CartBody() {
           </button>
         )}
       </div>
-      {!data.length && (
+      {!items.length && (
         <div className="py-16 text-center">
           <p className="text-sm text-muted-foreground">Your cart is empty.</p>
           <Button asChild variant="outline" className="mt-4"><Link to="/" search={{ category: '' }}>Browse the feed</Link></Button>
