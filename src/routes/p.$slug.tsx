@@ -43,7 +43,7 @@ export const Route = createFileRoute('/p/$slug')({
       const title = loaderData.entity?.title ? `${loaderData.entity.title} — Currently Unavailable` : 'Product Currently Unavailable';
       return buildSeoHead({
         title,
-        description: 'This listing is temporarily paused while the seller updates their showroom plan on Zitro Market.',
+        description: 'This product is currently unavailable on Zitro Market. Explore related categories and active suppliers.',
         path: `/p/${params.slug}`,
         noindex: true,
         follow: true,
@@ -168,7 +168,7 @@ function Product() {
           <p className="mx-auto mt-3 max-w-lg text-sm text-muted-foreground">
             {isGone
               ? 'This product listing has been permanently archived or removed and is no longer offered on Zitro Market.'
-              : 'This listing is temporarily paused while the seller updates or renews their showroom plan. Explore related categories and active suppliers below.'}
+              : 'This listing is currently unavailable. Explore related categories and active suppliers below.'}
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             {ent?.category_slug && (
