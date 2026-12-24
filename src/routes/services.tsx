@@ -417,8 +417,15 @@ function ServicesPage() {
                 is_starting_price: s.is_starting_price,
                 city: s.city || s.store?.city,
                 state: s.state || s.store?.state,
-                primary_media_path: s.service_media?.[0]?.media?.storage_path ?? null,
-                primary_media_kind: s.service_media?.[0]?.media?.kind ?? 'image',
+                // Service media is not guaranteed to arrive in position order.
+                // Resolve the first usable asset deterministically and carry its real
+                // media kind through to ServiceCard (videos must never be rendered as <img>).
+                primary_media_path: [...(s.service_media ?? [])]
+                  .sort((a: any, b: any) => Number(a.position ?? 0) - Number(b.position ?? 0))
+                  .find((item: any) => item.media?.storage_path)?.media?.storage_path ?? null,
+                primary_media_kind: [...(s.service_media ?? [])]
+                  .sort((a: any, b: any) => Number(a.position ?? 0) - Number(b.position ?? 0))
+                  .find((item: any) => item.media?.storage_path)?.media?.kind ?? null,
                 category_name: s.category?.name ?? null,
                 seller_id: s.seller?.id,
                 seller_name: s.store?.display_name ?? null,
