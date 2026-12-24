@@ -161,7 +161,7 @@ BEGIN
     INSERT INTO public.attribute_definitions
       (category_id,subcategory_id,key,label,data_type,options,unit,is_required,is_filterable,sort_order,help_text,is_active)
     VALUES
-      (v_category,v_sub,r.sub_slug || '_' || r.attr_key,r.label,r.data_type::public.attr_type,r.options,r.unit,r.is_required,
+      (v_category,v_sub,replace(r.sub_slug,'-','_') || '_' || r.attr_key,r.label,r.data_type::public.attr_type,r.options,r.unit,r.is_required,
        r.attr_key IN ('bed_size','fabric','material','filling_material','pillow_type','sheet_type','mat_type'),
        r.sort_order,r.help_text,true)
     ON CONFLICT (category_id,key)
@@ -188,13 +188,13 @@ BEGIN
     INSERT INTO public.attribute_definitions
       (category_id,subcategory_id,key,label,data_type,options,is_required,is_filterable,sort_order,help_text,is_active)
     VALUES
-      (v_category,v_sub,r.slug || '_fulfilment_type','Fulfilment type','text',
+      (v_category,v_sub,replace(r.slug,'-','_') || '_fulfilment_type','Fulfilment type','text',
        ARRAY['Ready-Made','Made-to-Order','Custom-Made'],false,false,90,
        'Whether this item is in stock, produced after ordering, or made to customer specifications.',true),
-      (v_category,v_sub,r.slug || '_production_time','Production time','text',
+      (v_category,v_sub,replace(r.slug,'-','_') || '_production_time','Production time','text',
        ARRAY['Same Day','1–2 Days','3–5 Days','1 Week','Custom'],false,false,91,
        'Expected production lead time for made-to-order or custom products.',true),
-      (v_category,v_sub,r.slug || '_customisation_available','Customisation available','boolean',
+      (v_category,v_sub,replace(r.slug,'-','_') || '_customisation_available','Customisation available','boolean',
        NULL,false,false,92,'Whether the buyer can select custom size, fabric, colour or design.',true)
     ON CONFLICT (category_id,key)
     DO UPDATE SET label=EXCLUDED.label,data_type=EXCLUDED.data_type,options=EXCLUDED.options,
