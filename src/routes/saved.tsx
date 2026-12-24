@@ -2,6 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { ListingCard } from '@/components/ListingCard';
+import { PageErrorState } from '@/components/PageErrorState';
 import { useAuth } from '@/lib/auth';
 import { getSavedFn } from '@/lib/cart.functions';
 import { pageHead } from '@/lib/seo';
@@ -10,7 +11,14 @@ const savedQuery = queryOptions({ queryKey: ['saved'], queryFn: () => getSavedFn
 
 export const Route = createFileRoute('/saved')({
   head: () => pageHead('Saved Items', 'Products you saved on Zitro Market.', { noindex: true }),
-  errorComponent: () => <p role="alert" className="p-10">Saved items could not load.</p>,
+  errorComponent: () => (
+    <PageErrorState
+      title="Saved items could not load."
+      message="Check your connection and try again."
+      buttonLabel="Reload page"
+      secondaryHome
+    />
+  ),
   component: SavedPage,
 });
 

@@ -102,6 +102,7 @@ export type ServiceV2Item = {
   seller_plan_icon_key?: string | null;
   seller_verified: boolean;
   media_path: string | null;
+  primary_media_kind?: "image" | "video" | null;
   score: number;
   match_reason: string;
   distance_km: number | null;
@@ -168,6 +169,7 @@ export type LocationFeedV2Item = {
   lng: number | null;
   location_precision: "exact_entity" | "exact_storefront" | "approximate_city" | "unspecified";
   primary_media_path: string | null;
+  primary_media_kind?: "image" | "video" | null;
   seller_name: string | null;
   seller_slug: string | null;
   seller_id?: string | null;
@@ -432,7 +434,16 @@ export const searchServicesV2Fn = createServerFn({ method: "GET" })
         return { items: [] as ServiceV2Item[], total: 0, hasMore: false };
       }
 
-      const items = await attachSearchBadgeMarks(sb, (rows ?? []) as ServiceV2Item[]);
+      const { resolveMediaKindsByPath } = await import("./public-db.server");
+      const rawRows = (rows ?? []) as ServiceV2Item[];
+      const [badgeItems, kindMap] = await Promise.all([
+        attachSearchBadgeMarks(sb, rawRows),
+        resolveMediaKindsByPath(sb, rawRows.map((r) => r.media_path)),
+      ]);
+      const items = badgeItems.map((item) => ({
+        ...item,
+        primary_media_kind: (item.media_path ? kindMap.get(item.media_path) : undefined) ?? "image",
+      }));
       const total = items.length > 0 ? Number(items[0].total_count) : 0;
       const hasMore = offset + items.length < total;
 
@@ -564,7 +575,23 @@ export const searchLocationFeedV2Fn = createServerFn({ method: "GET" })
         return { items: [] as LocationFeedV2Item[], total: 0, hasMore: false };
       }
 
-      const items = await attachSearchBadgeMarks(sb, (rows ?? []) as LocationFeedV2Item[]);
+      const { resolveMediaKindsByPath } = await import("./public-db.server");
+      const rawRows = (rows ?? []) as LocationFeedV2Item[];
+      const [badgeItems, kindMap] = await Promise.all([
+        attachSearchBadgeMarks(sb, rawRows),
+        resolveMediaKindsByPath(
+          sb,
+          rawRows.filter((r) => r.entity_type === "service").map((r) => r.primary_media_path),
+        ),
+      ]);
+      const items = badgeItems.map((item) =>
+        item.entity_type === "service"
+          ? {
+              ...item,
+              primary_media_kind: (item.primary_media_path ? kindMap.get(item.primary_media_path) : undefined) ?? "image",
+            }
+          : item,
+      );
       const total = items.length > 0 ? Number(items[0].total_count) : 0;
       const hasMore = offset + items.length < total;
 

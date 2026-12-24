@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { createFileRoute, Link, notFound, stripSearchParams } from '@tanstack/react-router';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { ListingConversationRoom } from '@/components/ListingConversationRoom';
+import { PageErrorState } from '@/components/PageErrorState';
 import { Button } from '@/components/ui/button';
 import { getListingConversationFn } from '@/lib/public.functions';
 import { publicMediaUrl } from '@/lib/format';
@@ -55,19 +56,12 @@ export const Route = createFileRoute('/conversation/$entityType/$slug')({
     });
   },
   errorComponent: () => (
-    <main className="mx-auto max-w-2xl px-4 py-16 text-center">
-      <p role="alert" className="text-base font-semibold text-foreground">
-        Conversation could not load.
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Please refresh or return to the marketplace.
-      </p>
-      <Button asChild variant="outline" className="mt-4">
-        <Link to="/" search={{ category: '' }}>
-          Explore Marketplace
-        </Link>
-      </Button>
-    </main>
+    <PageErrorState
+      title="Conversation could not load."
+      message="Please refresh or return to the marketplace."
+      buttonLabel="Reload page"
+      secondaryHome
+    />
   ),
   notFoundComponent: () => (
     <main className="mx-auto max-w-2xl px-4 py-16 text-center">

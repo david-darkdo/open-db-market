@@ -21,6 +21,7 @@ import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { ProviderCard } from '@/components/ProviderCard';
 import { ShowroomCard } from '@/components/ShowroomCard';
+import { PageErrorState } from '@/components/PageErrorState';
 import type { MapBounds } from '@/components/map/MarketplaceMap';
 
 const LazyMarketplaceMap = lazy(() =>
@@ -198,10 +199,12 @@ export const Route = createFileRoute('/search')({
       { noindex: true, follow: true }
     ),
   errorComponent: () => (
-    <main className="mx-auto max-w-6xl px-4 py-16 text-center">
-      <p role="alert" className="text-base font-semibold">Search could not load.</p>
-      <p className="mt-1 text-xs text-muted-foreground">Please refresh or try a different term.</p>
-    </main>
+    <PageErrorState
+      title="Search could not load."
+      message="Please check your connection and try again."
+      buttonLabel="Reload page"
+      secondaryHome
+    />
   ),
   component: SearchPage,
 });
@@ -1196,7 +1199,7 @@ function SearchPage() {
                           city: s.city,
                           state: s.state,
                           primary_media_path: s.media_path,
-                          primary_media_kind: 'image',
+                          primary_media_kind: (s as any).primary_media_kind ?? 'image',
                           category_name: s.category_name,
                           seller_id: (s as any).seller_id,
                           seller_name: s.seller_name,
@@ -1414,7 +1417,7 @@ function SearchPage() {
                               city: item.data.city,
                               state: item.data.state,
                               primary_media_path: item.data.primary_media_path,
-                              primary_media_kind: 'image',
+                              primary_media_kind: (item.data as any).primary_media_kind ?? 'image',
                               seller_id: (item.data as any).seller_id ?? null,
                               seller_name: item.data.seller_name,
                               seller_slug: item.data.seller_slug,

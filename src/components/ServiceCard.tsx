@@ -66,6 +66,11 @@ export const ServiceCard = memo(function ServiceCard({
   useEffect(() => {
     if (!isVideo || !videoRef.current) return;
     const video = videoRef.current;
+    video.defaultMuted = true;
+    video.muted = true;
+    video.play().catch(() => {
+      // Autoplay policies safely handled
+    });
     if (typeof IntersectionObserver === "undefined") return;
 
     const observer = new IntersectionObserver(
@@ -147,6 +152,7 @@ export const ServiceCard = memo(function ServiceCard({
               <video
                 ref={videoRef}
                 src={mediaUrl}
+                autoPlay
                 muted
                 loop
                 playsInline

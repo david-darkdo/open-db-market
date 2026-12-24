@@ -1193,9 +1193,18 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           const startIndex = offset;
           const pagedItems = formatted.slice(startIndex, startIndex + pageSize);
           const hasMore = startIndex + pagedItems.length < total && pagedItems.length > 0;
+          const { resolveMediaKindsByPath } = await import("./public-db.server");
+          const kindMap = await resolveMediaKindsByPath(
+            sb,
+            pagedItems.map((item) => item.primary_media_path),
+          );
 
           return {
-            items: pagedItems,
+            items: pagedItems.map((item) => ({
+              ...item,
+              primary_media_kind:
+                (item.primary_media_path ? kindMap.get(item.primary_media_path) : undefined) ?? "image",
+            })),
             total,
             hasMore,
           };
@@ -1298,8 +1307,15 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
 
       const enriched = rawItems.map((s: any) => {
         const badge = s.seller_id ? svcBadgeMap.get(s.seller_id) : undefined;
+        const orderedMedia = [...(s.service_media ?? [])].sort(
+          (a: any, b: any) => Number(a?.position ?? 0) - Number(b?.position ?? 0),
+        );
+        const firstMedia = orderedMedia[0]?.media;
         return {
           ...s,
+          service_media: orderedMedia,
+          primary_media_path: firstMedia?.storage_path ?? null,
+          primary_media_kind: firstMedia?.kind ?? "image",
           store: storeBySeller.get(s.seller_id) ?? null,
           seller_plan_name: badge?.plan_name ?? null,
           seller_plan_icon_key: badge?.icon_key ?? null,

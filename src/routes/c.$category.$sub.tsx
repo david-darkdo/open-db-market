@@ -6,6 +6,7 @@ import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildBreadcrumbJsonLd, buildCollectionPageJsonLd } from '@/lib/structured-data';
 import { publicMediaUrl } from '@/lib/format';
 import { CategoryLandingView } from '@/components/CategoryLandingView';
+import { PageErrorState } from '@/components/PageErrorState';
 
 const subcategoryLandingQuery = (category: string, sub: string, page: number) =>
   queryOptions({
@@ -71,7 +72,14 @@ export const Route = createFileRoute('/c/$category/$sub')({
       jsonLd: [collectionLd, ...(breadcrumbLd ? [breadcrumbLd] : [])],
     });
   },
-  errorComponent: () => <p role="alert" className="p-10 text-center text-muted-foreground">Subcategory could not load.</p>,
+  errorComponent: () => (
+    <PageErrorState
+      title="Subcategory could not load."
+      message="Check your connection and try again."
+      buttonLabel="Reload page"
+      secondaryHome
+    />
+  ),
   notFoundComponent: () => <p className="p-10 text-center text-muted-foreground">Subcategory not found.</p>,
   component: SubcategoryPage,
 });

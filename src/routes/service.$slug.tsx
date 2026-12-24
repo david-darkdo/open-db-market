@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { useMySeller } from '@/lib/seller';
 import { ListingMediaGallery, type MediaGalleryItem } from '@/components/ListingMediaGallery';
 import { ListingCommentsSection } from '@/components/ListingCommentsSection';
+import { PageErrorState } from '@/components/PageErrorState';
 import { ShareListingButton } from '@/components/ShareListingButton';
 import { PlanIcon } from '@/components/PlanIcon';
 
@@ -94,13 +95,12 @@ export const Route = createFileRoute('/service/$slug')({
     });
   },
   errorComponent: () => (
-    <main className="mx-auto max-w-4xl px-4 py-16 text-center">
-      <p role="alert" className="text-base font-semibold text-foreground">Service could not load.</p>
-      <p className="mt-1 text-xs text-muted-foreground">Please refresh or explore the marketplace.</p>
-      <Button asChild variant="outline" className="mt-4">
-        <Link to="/">Back to Marketplace</Link>
-      </Button>
-    </main>
+    <PageErrorState
+      title="Service could not load."
+      message="Please refresh or explore the marketplace."
+      buttonLabel="Reload page"
+      secondaryHome
+    />
   ),
   notFoundComponent: () => (
     <main className="mx-auto max-w-4xl px-4 py-16 text-center">

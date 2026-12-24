@@ -7,6 +7,7 @@ import {
 } from "@/lib/location-seo.functions";
 import { unavailableHead } from "@/lib/seo";
 import { LocationLandingView } from "@/components/LocationLandingView";
+import { PageErrorState } from "@/components/PageErrorState";
 
 const searchDefaults = { page: 1 };
 const searchSchema = z.object({
@@ -36,7 +37,14 @@ export const Route = createFileRoute("/l/$country/$location/$category/")({
   head: ({ loaderData }) =>
     loaderData ? buildLocationLandingHead(loaderData) : unavailableHead("Location page unavailable"),
   notFoundComponent: () => <p className="p-10 text-sm text-muted-foreground">Location page not found.</p>,
-  errorComponent: () => <p role="alert" className="p-10 text-sm text-destructive">Unable to load this location page.</p>,
+  errorComponent: () => (
+    <PageErrorState
+      title="Unable to load this location page."
+      message="Check your connection and try again."
+      buttonLabel="Reload page"
+      secondaryHome
+    />
+  ),
   component: LocationCategoryLandingRoute,
 });
 

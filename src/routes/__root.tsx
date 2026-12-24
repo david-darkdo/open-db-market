@@ -14,6 +14,7 @@ import { useEffect, Suspense, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SiteHeader, BottomNav } from "@/components/SiteHeader";
+import { PageErrorState, triggerPageReload } from "@/components/PageErrorState";
 import { AuthProvider } from "@/lib/auth";
 import { DiscoveryLocationProvider } from "@/lib/discovery-location";
 import { PushNotificationAutoSync, PushNotificationOnboarding, PwaInstallStateManager } from "@/components/PushNotificationManager";
@@ -48,38 +49,27 @@ function NotFoundComponent() {
 
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error('[Root Error Boundary caught]', error);
-  const router = useRouter();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          This page didn't load
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. You can try refreshing or head back home.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button
-            onClick={() => {
-              router.invalidate();
-              reset();
-            }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Try again
-          </button>
-          <a
-            href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-          >
-            Go home
-          </a>
-        </div>
-      </div>
+      <PageErrorState
+        title="This page didn't load"
+        message="Something went wrong on our end. You can try refreshing or head back home."
+        buttonLabel="Try again"
+        secondaryHome
+        hardHomeLink
+        onReload={() => {
+          if (typeof window !== 'undefined') {
+            triggerPageReload();
+            return;
+          }
+          reset();
+        }}
+        className="max-w-md py-0"
+      />
     </div>
   );
 }

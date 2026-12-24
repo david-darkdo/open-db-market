@@ -6,6 +6,7 @@ import { Loader2, MapPin } from 'lucide-react';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
 import { CategoryCarousel } from '@/components/CategoryCarousel';
+import { PageErrorState, triggerPageReload } from '@/components/PageErrorState';
 import { useDiscoveryLocation } from '@/lib/discovery-location';
 import { buildSeoHead } from '@/lib/seo';
 import { buildOrganizationJsonLd, buildWebSiteJsonLd } from '@/lib/structured-data';
@@ -77,17 +78,18 @@ function HomeSkeleton() {
 
 function HomeError({ reset }: { reset: () => void }) {
   return (
-    <main className="mx-auto max-w-6xl px-4 py-16 text-center">
-      <p className="text-base font-semibold text-foreground">Could not load the marketplace feed.</p>
-      <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
-      <button
-        type="button"
-        onClick={() => reset()}
-        className="mt-4 inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-      >
-        Try again
-      </button>
-    </main>
+    <PageErrorState
+      title="Could not load the marketplace feed."
+      message="Check your connection and try again."
+      buttonLabel="Try again"
+      onReload={() => {
+        if (typeof window !== 'undefined') {
+          triggerPageReload();
+          return;
+        }
+        reset();
+      }}
+    />
   );
 }
 
@@ -350,10 +352,18 @@ function Home() {
     ? productInfinite.isFetchNextPageError || (appendServicesToProducts && !productInfinite.hasNextPage && serviceInfinite.isFetchNextPageError)
     : serviceInfinite.isFetchNextPageError;
   const retryFeed = () => {
+    if (typeof window !== 'undefined') {
+      triggerPageReload();
+      return;
+    }
     if (mode === 'service') void serviceInfinite.refetch();
     else void productInfinite.refetch();
   };
   const retryNextPage = () => {
+    if (typeof window !== 'undefined') {
+      triggerPageReload();
+      return;
+    }
     if (mode === 'service') void serviceInfinite.fetchNextPage();
     else if (productInfinite.hasNextPage) void productInfinite.fetchNextPage();
     else if (appendServicesToProducts && serviceInfinite.hasNextPage) void serviceInfinite.fetchNextPage();

@@ -2,6 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { BadgeCheck, MapPin, MessageCircle, Minus, Plus, ShoppingCart, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { PageErrorState, triggerPageReload } from '@/components/PageErrorState';
 import { useAuth } from '@/lib/auth';
 import { useCartItems, useCartMutations } from '@/lib/cart';
 import type { CartItemRow } from '@/lib/cart.functions';
@@ -11,7 +12,14 @@ import { pageHead } from '@/lib/seo';
 
 export const Route = createFileRoute('/cart')({
   head: () => pageHead('My Cart', 'Your Zitro Market cart, grouped by seller.', { noindex: true }),
-  errorComponent: () => <p role="alert" className="p-10">Your cart could not load.</p>,
+  errorComponent: () => (
+    <PageErrorState
+      title="Your cart could not load."
+      message="Check your connection and try again."
+      buttonLabel="Reload page"
+      secondaryHome
+    />
+  ),
   component: CartPage,
 });
 
@@ -92,7 +100,7 @@ function CartBody() {
           <div className="py-16 text-center">
             <p className="text-sm font-medium text-destructive">We could not load your cart right now.</p>
             <p className="mt-1 text-xs text-muted-foreground">Please check your connection and try again.</p>
-            <Button type="button" variant="outline" className="mt-4" onClick={() => void refetch()}>Try again</Button>
+            <Button type="button" variant="outline" className="mt-4" onClick={() => triggerPageReload()}>Try again</Button>
           </div>
         ) : (
           <div className="py-16 text-center">

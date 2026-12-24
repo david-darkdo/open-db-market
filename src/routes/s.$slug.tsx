@@ -14,6 +14,7 @@ import { buildSeoHead, unavailableHead } from '@/lib/seo';
 import { buildShowroomJsonLd, buildBreadcrumbJsonLd } from '@/lib/structured-data';
 import { ListingCard } from '@/components/ListingCard';
 import { ServiceCard } from '@/components/ServiceCard';
+import { PageErrorState } from '@/components/PageErrorState';
 import { Button } from '@/components/ui/button';
 import { ShowroomProfileEditor } from '@/components/ShowroomProfileEditor';
 import { OwnerProductMenu, type OwnerProductMetrics } from '@/components/OwnerProductMenu';
@@ -125,7 +126,14 @@ export const Route = createFileRoute('/s/$slug')({
     });
   },
   pendingComponent: ShowroomSkeleton,
-  errorComponent: () => <p role="alert" className="p-10 text-muted-foreground">This page could not load. Please check back shortly.</p>,
+  errorComponent: () => (
+    <PageErrorState
+      title="This page could not load. Please check back shortly."
+      message="Check your connection and try again."
+      buttonLabel="Reload page"
+      secondaryHome
+    />
+  ),
   notFoundComponent: () => <p className="p-10">Showroom not found.</p>,
   component: Showroom,
 });

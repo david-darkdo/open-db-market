@@ -113,4 +113,48 @@ describe('Production hardening invariants', () => {
     expect(sql).toContain('pg_try_advisory_xact_lock');
     expect(sql).toContain('AFTER UPDATE OF status, refresh_interval_hours, tier_code');
   });
+
+  it('resolves primary_media_kind on service discovery/search and plays videos inside ServiceCard', () => {
+    const publicDb = readRepo('src/lib/public-db.server.ts');
+    expect(publicDb).toContain('export async function resolveMediaKindsByPath');
+
+    const publicFns = readRepo('src/lib/public.functions.ts');
+    expect(publicFns).toContain('resolveMediaKindsByPath');
+    expect(publicFns).toContain('primary_media_kind:');
+
+    const searchFns = readRepo('src/lib/search.functions.ts');
+    expect(searchFns).toContain('resolveMediaKindsByPath');
+    expect(searchFns).toContain('primary_media_kind:');
+
+    const searchRoute = readRepo('src/routes/search.tsx');
+    expect(searchRoute).toContain("(s as any).primary_media_kind ?? 'image'");
+    expect(searchRoute).toContain("(item.data as any).primary_media_kind ?? 'image'");
+    expect(searchRoute).not.toContain("primary_media_kind: 'image'");
+
+    const servicesRoute = readRepo('src/routes/services.tsx');
+    expect(servicesRoute).toContain('s.primary_media_path ??');
+    expect(servicesRoute).toContain('s.primary_media_kind ??');
+
+    const serviceCard = readRepo('src/components/ServiceCard.tsx');
+    expect(serviceCard).toContain('autoPlay');
+    expect(serviceCard).toContain('video.defaultMuted = true');
+  });
+
+  it('triggers window.location.reload from shared PageErrorState and route error boundaries', () => {
+    const pageErrorState = readRepo('src/components/PageErrorState.tsx');
+    expect(pageErrorState).toContain('window.location.reload()');
+    expect(pageErrorState).toContain('Reloading…');
+
+    const indexRoute = readRepo('src/routes/index.tsx');
+    expect(indexRoute).toContain('triggerPageReload()');
+    expect(indexRoute).toContain('<PageErrorState');
+
+    const rootRoute = readRepo('src/routes/__root.tsx');
+    expect(rootRoute).toContain('triggerPageReload()');
+    expect(rootRoute).toContain('<PageErrorState');
+
+    const cartRoute = readRepo('src/routes/cart.tsx');
+    expect(cartRoute).toContain('triggerPageReload()');
+    expect(cartRoute).toContain('<PageErrorState');
+  });
 });

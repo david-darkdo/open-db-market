@@ -17,3 +17,24 @@ export function publicDb() {
     },
   });
 }
+
+export async function resolveMediaKindsByPath(
+  sb: any,
+  paths: Array<string | null | undefined>,
+): Promise<Map<string, "image" | "video">> {
+  const unique = [...new Set(paths.filter((p): p is string => Boolean(p)))];
+  const map = new Map<string, "image" | "video">();
+  if (!unique.length) return map;
+  const { data, error } = await sb
+    .from("media_assets")
+    .select("storage_path,kind")
+    .in("storage_path", unique);
+  if (!error && Array.isArray(data)) {
+    for (const row of data as any[]) {
+      if (row?.storage_path && (row.kind === "image" || row.kind === "video")) {
+        map.set(row.storage_path, row.kind);
+      }
+    }
+  }
+  return map;
+}

@@ -18,6 +18,7 @@ import { ProductGallery } from '@/components/ProductGallery';
 import { ProductLike } from '@/components/ProductLike';
 import { ProductBreadcrumb, ProductLocationLinks } from '@/components/ProductNavigation';
 import { ShareListingButton } from '@/components/ShareListingButton';
+import { PageErrorState } from '@/components/PageErrorState';
 import { ListingCommentsSection } from '@/components/ListingCommentsSection';
 import { PlanIcon } from '@/components/PlanIcon';
 import { useMySeller } from '@/lib/seller';
@@ -147,7 +148,14 @@ export const Route = createFileRoute('/p/$slug')({
       jsonLd: [productJsonLd, ...(breadcrumbs ? [breadcrumbs] : [])],
     });
   },
-  errorComponent: () => <p role="alert" className="p-10">Product could not load.</p>,
+  errorComponent: () => (
+    <PageErrorState
+      title="Product could not load."
+      message="Check your connection and try again."
+      buttonLabel="Reload page"
+      secondaryHome
+    />
+  ),
   notFoundComponent: () => <p className="p-10">Product not found.</p>,
   component: Product,
 });
