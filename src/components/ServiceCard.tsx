@@ -50,7 +50,14 @@ export const ServiceCard = memo(function ServiceCard({
   onWhatsAppClick?: (e: React.MouseEvent) => void;
   sourceSurface?: string;
 }) {
-  const isVideo = s.primary_media_kind === "video";
+  const mediaKind = String(s.primary_media_kind ?? "").toLowerCase();
+  const mediaPath = String(s.primary_media_path ?? "");
+  // Be tolerant of MIME-style kinds and legacy media paths. A video asset
+  // must not be sent through the image URL transformer or rendered as <img>.
+  const isVideo =
+    mediaKind === "video" ||
+    mediaKind.startsWith("video/") ||
+    /\\.(mp4|m4v|mov|webm|ogv)(?:$|[?#])/i.test(mediaPath);
   const mediaUrl = publicMediaUrl(s.primary_media_path, isVideo ? undefined : "card");
   const avatar = publicMediaUrl(s.seller_avatar_path, "thumb");
   const videoRef = useRef<HTMLVideoElement | null>(null);
