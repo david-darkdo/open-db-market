@@ -26,10 +26,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatMoney, publicMediaUrl } from '@/lib/format';
-import { uploadMedia, type MySeller, slugify, SERVICE_MEDIA_ACCEPT } from '@/lib/seller';
+import { uploadMedia, signedUrls, type MySeller, slugify, SERVICE_MEDIA_ACCEPT } from '@/lib/seller';
 import { parseDbError } from '@/lib/db-errors';
 import { FileDropzone } from '@/components/FileDropzone';
-import { MEDIA_LIMITS, validateUploadRequest } from '@/lib/media-policy';
+import { MEDIA_LIMITS, resolveMediaMime, resourceTypeForMime, validateUploadRequest } from '@/lib/media-policy';
 import { runUploadBatch, type UploadReporter } from '@/lib/upload-batch';
 import { attributeError, attributeValueColumns, fetchAllPages } from '@/lib/catalogue';
 
@@ -432,7 +432,18 @@ function ServiceWizard({
         .eq('service_id', current!.id)
         .order('position');
       if (error) throw error;
-      return data ?? [];
+      const rows = data ?? [];
+      const paths = rows.map((m: any) => m.media?.storage_path).filter(Boolean);
+      const signed: Record<string, string> = paths.length
+        ? await signedUrls(paths).catch(() => ({} as Record<string, string>))
+        : {};
+      return rows.map((m: any) => {
+        const path = m.media?.storage_path;
+        return {
+          ...m,
+          url: path ? (signed[path] ?? publicMediaUrl(path, 'card')) : null,
+        };
+      });
     },
   });
 
@@ -583,11 +594,18 @@ function ServiceWizard({
       setError('');
       setMessage('');
       let pos = mediaItems.length;
+      const MAX_SERVICE_VIDEOS = 3;
+      let videoCount = mediaItems.filter((m: any) => m.media?.kind === 'video').length;
       const successful = await runUploadBatch(
         files,
         async (file, onProgress) => {
           const bad = validateUploadRequest('service', file);
           if (bad) throw new Error(bad);
+          const mime = resolveMediaMime(file);
+          const rt = mime ? resourceTypeForMime(mime) : null;
+          if (rt === 'video' && videoCount >= MAX_SERVICE_VIDEOS) {
+            throw new Error(`Maximum ${MAX_SERVICE_VIDEOS} videos allowed per service.`);
+          }
           await uploadMedia({
             target: { kind: 'service', id: serviceId },
             file,
@@ -595,6 +613,7 @@ function ServiceWizard({
             onProgress,
           });
           pos++;
+          if (rt === 'video') videoCount++;
         },
         report,
         (err) => parseDbError(err).message
@@ -1064,11 +1083,20 @@ function ServiceWizard({
           {/* Upload Area */}
           <FileDropzone
             title="Drop portfolio photos or videos here"
-            guidance={`JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, JXL · ${MEDIA_LIMITS.image.maxBytes / 1024 / 1024} MB per photo. MP4, WebM, MOV · ${MEDIA_LIMITS.video.maxBytes / 1024 / 1024} MB per video · up to ${MEDIA_LIMITS.video.maxSeconds} seconds.`}
+            guidance={`JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, JXL · ${MEDIA_LIMITS.image.maxBytes / 1024 / 1024} MB per photo. MP4, WebM, MOV · ${MEDIA_LIMITS.video.maxBytes / 1024 / 1024} MB per video · up to ${MEDIA_LIMITS.video.maxSeconds} seconds · max 3 videos in any order.`}
             accept={SERVICE_MEDIA_ACCEPT}
             multiple
             disabled={busy}
-            validate={(file) => validateUploadRequest('service', file)}
+            validate={(file) => {
+              const bad = validateUploadRequest('service', file);
+              if (bad) return bad;
+              const mime = resolveMediaMime(file);
+              if (mime && resourceTypeForMime(mime) === 'video') {
+                const existingVideos = mediaItems.filter((m: any) => m.media?.kind === 'video').length;
+                if (existingVideos >= 3) return 'Maximum 3 videos allowed per service.';
+              }
+              return null;
+            }}
             onFiles={handleUploadMedia}
           />
 
@@ -1084,16 +1112,13 @@ function ServiceWizard({
                 {mediaItems.map((m: any) => {
                   const path = m.media?.storage_path;
                   const isVideo = m.media?.kind === 'video';
-                  const url = path ? publicMediaUrl(path) : null;
+                  const url = m.url ?? (path ? publicMediaUrl(path) : null);
 
                   return (
                     <div key={m.id} className="group relative aspect-square overflow-hidden rounded-xl border bg-black/5">
                       {isVideo ? (
-                        <div className="relative size-full bg-black/80">
-                          <video src={url ?? ''} className="size-full object-cover" />
-                          <div className="absolute inset-0 grid place-items-center bg-black/30 pointer-events-none">
-                            <Video className="size-8 text-white drop-shadow" />
-                          </div>
+                        <div className="relative size-full bg-black">
+                          <video src={url ?? ''} controls playsInline muted preload="metadata" className="size-full object-cover" />
                         </div>
                       ) : (
                         <img src={url ?? ''} alt="Service portfolio" className="size-full object-cover" />
@@ -1192,12 +1217,14 @@ function ServiceWizard({
             {mediaItems.length > 0 && (
               <div className="grid grid-cols-2 gap-3 pt-2">
                 {mediaItems.map((m: any, i: number) => {
-                  const url = m.media?.storage_path ? publicMediaUrl(m.media.storage_path) : null;
+                  const url = m.url ?? (m.media?.storage_path ? publicMediaUrl(m.media.storage_path) : null);
                   if (m.media?.kind === 'video') {
                     return (
                       <video
                         key={i}
                         controls
+                        playsInline
+                        preload="metadata"
                         className="col-span-2 aspect-video w-full rounded-xl bg-black object-contain"
                         src={url ?? ''}
                       />

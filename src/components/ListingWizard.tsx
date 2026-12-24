@@ -362,6 +362,16 @@ export function ListingWizard({
     () => stagedMedia.filter(m => !m.uploaded && m.resourceType === 'image').length,
     [stagedMedia],
   );
+  const MAX_PRODUCT_VIDEOS = 2;
+  const persistedVideosCount = useMemo(
+    () => media.filter(m => (m as any).media_assets?.resource_type === 'video').length,
+    [media],
+  );
+  const stagedVideosCount = useMemo(
+    () => stagedMedia.filter(m => !m.uploaded && m.resourceType === 'video').length,
+    [stagedMedia],
+  );
+  const totalVideosCount = persistedVideosCount + stagedVideosCount;
   const totalImagesCount = persistedImagesCount + stagedImagesCount;
   const unuploadedStagedMedia = useMemo(() => stagedMedia.filter(m => !m.uploaded), [stagedMedia]);
   const totalMediaCount = media.length + unuploadedStagedMedia.length;
@@ -403,48 +413,60 @@ export function ListingWizard({
       return;
     }
 
-    setStagedMedia(prev => {
-      const existingKeys = new Set(prev.map(p => selectionKey(p.file)));
-      let hasPrimary = prev.some(p => p.role === 'primary') || media.some(m => m.role === 'primary');
-      const additions: StagedProductMediaItem[] = [];
+    const existingKeys = new Set(stagedMedia.map(p => selectionKey(p.file)));
+    let hasPrimary = stagedMedia.some(p => p.role === 'primary') || media.some(m => m.role === 'primary');
+    let nextVideoCount = totalVideosCount;
+    const additions: StagedProductMediaItem[] = [];
+    let firstRejectMessage = '';
 
-      for (const file of files) {
-        const key = selectionKey(file);
-        if (existingKeys.has(key)) {
-          report?.(file, { state: 'error', message: 'Duplicate selection skipped.' });
-          continue;
-        }
-        const err = validateProductFile(file);
-        if (err) {
-          report?.(file, { state: 'error', message: err });
-          continue;
-        }
-        const mime = resolveMediaMime(file)!;
-        const rt = resourceTypeForMime(mime) as 'image' | 'video';
-        const assignedRole: ProductMediaRole =
-          rt === 'video'
-            ? role === 'installation'
-              ? 'installation'
-              : 'gallery'
-            : !hasPrimary && role !== 'installation'
-              ? 'primary'
-              : role;
-        if (assignedRole === 'primary') hasPrimary = true;
-        existingKeys.add(key);
-        additions.push({
-          id: `${key}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          file,
-          previewUrl: createSafePreview(file),
-          resourceType: rt,
-          role: assignedRole,
-          uploaded: false,
-          progress: null,
-          error: null,
-        });
-        report?.(file, { state: 'uploaded', message: 'Selected' });
+    for (const file of files) {
+      const key = selectionKey(file);
+      if (existingKeys.has(key)) {
+        report?.(file, { state: 'error', message: 'Duplicate selection skipped.' });
+        continue;
       }
-      return [...prev, ...additions];
-    });
+      const err = validateProductFile(file);
+      if (err) {
+        if (!firstRejectMessage) firstRejectMessage = err;
+        report?.(file, { state: 'error', message: err });
+        continue;
+      }
+      const mime = resolveMediaMime(file)!;
+      const rt = resourceTypeForMime(mime) as 'image' | 'video';
+      if (rt === 'video' && nextVideoCount >= MAX_PRODUCT_VIDEOS) {
+        const msg = `Maximum ${MAX_PRODUCT_VIDEOS} videos allowed per product.`;
+        if (!firstRejectMessage) firstRejectMessage = msg;
+        report?.(file, { state: 'error', message: msg });
+        continue;
+      }
+      const assignedRole: ProductMediaRole =
+        rt === 'video'
+          ? role === 'installation'
+            ? 'installation'
+            : 'gallery'
+          : !hasPrimary && role !== 'installation'
+            ? 'primary'
+            : role;
+      if (assignedRole === 'primary') hasPrimary = true;
+      if (rt === 'video') nextVideoCount++;
+      existingKeys.add(key);
+      additions.push({
+        id: `${key}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        file,
+        previewUrl: createSafePreview(file),
+        resourceType: rt,
+        role: assignedRole,
+        uploaded: false,
+        progress: null,
+        error: null,
+      });
+      report?.(file, { state: 'uploaded', message: 'Selected' });
+    }
+
+    if (firstRejectMessage) setError(firstRejectMessage);
+    if (additions.length > 0) {
+      setStagedMedia(prev => [...prev, ...additions]);
+    }
   };
 
   // Consume any files selected from the bottom navigation Create (+) native picker
@@ -497,6 +519,21 @@ export function ListingWizard({
     }
     const mime = resolveMediaMime(replacementFile);
     const rt = (mime ? resourceTypeForMime(mime) : 'image') as 'image' | 'video';
+    const existingItem = stagedMedia.find(item => item.id === id);
+    if (rt === 'video') {
+      const remainingImages =
+        totalImagesCount - (existingItem && !existingItem.uploaded && existingItem.resourceType === 'image' ? 1 : 0);
+      if (remainingImages <= 0) {
+        setError('A valid product image must be uploaded before adding a video. The first product asset must be an image.');
+        return;
+      }
+      const resultingVideos =
+        totalVideosCount + (existingItem && !existingItem.uploaded && existingItem.resourceType === 'video' ? 0 : 1);
+      if (resultingVideos > MAX_PRODUCT_VIDEOS) {
+        setError(`Maximum ${MAX_PRODUCT_VIDEOS} videos allowed per product.`);
+        return;
+      }
+    }
     setStagedMedia(prev =>
       prev.map(item =>
         item.id === id
@@ -608,6 +645,7 @@ export function ListingWizard({
       let hasPrimary = media.some(m => m.role === 'primary');
       const existingImages = media.filter(m => (m as any).media_assets?.resource_type === 'image' || m.role === 'primary');
       let imageCount = existingImages.length;
+      let videoCount = media.filter(m => (m as any).media_assets?.resource_type === 'video').length;
 
       // Sort so images always upload before videos when both are selected in one batch
       const orderedFiles = [...files].sort((a, b) => {
@@ -655,6 +693,9 @@ export function ListingWizard({
             if (imageCount === 0) {
               throw new Error('A valid product image must be uploaded before adding a video. The first product asset must be an image.');
             }
+            if (videoCount >= MAX_PRODUCT_VIDEOS) {
+              throw new Error(`Maximum ${MAX_PRODUCT_VIDEOS} videos allowed per product.`);
+            }
             if (file.size > MEDIA_LIMITS.video.maxBytes) throw new Error('Video must be 100 MB or smaller.');
           } else {
             if (file.size > MAX_IMAGE_BYTES) throw new Error('Photo must be 10 MB or smaller.');
@@ -687,6 +728,7 @@ export function ListingWizard({
           pos++;
           if (r === 'primary') hasPrimary = true;
           if (rt === 'image') imageCount++;
+          if (rt === 'video') videoCount++;
           if (stagedMatch) {
             setStagedMedia(prev =>
               prev.map(item => (item.id === stagedMatch.id ? { ...item, uploaded: true, progress: 100, error: null } : item)),
@@ -875,6 +917,12 @@ export function ListingWizard({
     const a = media[i];
     const b = media[i + d];
     if (!a || !b) return;
+    const aIsVideo = (a as any)?.media_assets?.resource_type === 'video';
+    const bIsVideo = (b as any)?.media_assets?.resource_type === 'video';
+    if ((i + d === 0 && aIsVideo) || (i === 0 && bIsVideo) || (b.role === 'primary' && aIsVideo) || (a.role === 'primary' && bIsVideo && d === 1)) {
+      setError('A product photo must remain first before videos.');
+      return;
+    }
     void mediaAction(() => [
       supabase.from('listing_media').update({ position: b.position === a.position ? a.position + d : b.position }).eq('id', a.id),
       supabase.from('listing_media').update({ position: a.position }).eq('id', b.id),
@@ -991,7 +1039,7 @@ export function ListingWizard({
             <FileDropzone
               title={role === 'installation' ? 'Drop installation media here' : 'Drop product photos and videos here'}
               mobileTitle={role === 'installation' ? 'Tap to select installation photos or videos' : 'Tap to select product photos and videos'}
-              guidance="JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC · MP4, WebM up to 100MB (Photo required first)"
+              guidance="JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC · MP4, WebM, MOV up to 100MB (max 2 videos · photo required first)"
               accept={PRODUCT_MEDIA_ACCEPT}
               multiple
               disabled={busy}
@@ -1039,7 +1087,7 @@ export function ListingWizard({
                 {media.map((m: any, i) => (
                   <div key={m.id} className="rounded-lg border bg-card p-1.5">
                     {m.media_assets?.resource_type === 'video' ? (
-                      <video src={m.url} playsInline muted loop className="aspect-square w-full rounded object-cover" />
+                      <video src={m.url} controls playsInline muted preload="metadata" className="aspect-square w-full rounded object-cover bg-black" />
                     ) : m.url ? (
                       <img src={m.url} alt={`${m.role} product photo`} loading="lazy" className="aspect-square w-full rounded object-cover" />
                     ) : (
@@ -1076,7 +1124,7 @@ export function ListingWizard({
                 {unuploadedStagedMedia.map(item => (
                   <div key={item.id} className="rounded-lg border bg-card p-1.5">
                     {item.resourceType === 'video' && item.previewUrl ? (
-                      <video src={item.previewUrl} playsInline muted loop className="aspect-square w-full rounded object-cover" />
+                      <video src={item.previewUrl} controls playsInline muted preload="metadata" className="aspect-square w-full rounded object-cover bg-black" />
                     ) : item.previewUrl ? (
                       <img src={item.previewUrl} alt={item.file.name} className="aspect-square w-full rounded object-cover" />
                     ) : (

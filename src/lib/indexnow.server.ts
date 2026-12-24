@@ -201,6 +201,7 @@ export async function submitIndexNowBatch(
           'Content-Type': 'application/json; charset=utf-8',
         },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(8000),
       });
 
       lastRes = res;

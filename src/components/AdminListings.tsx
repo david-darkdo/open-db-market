@@ -14,6 +14,7 @@ const STATUSES = ['', 'draft', 'published', 'archived', 'rejected'] as const;
 
 export function AdminListings({ kind }: { kind: Kind }) {
   const table = kind === 'listing' ? 'listings' : 'services';
+  const sellerFk = kind === 'listing' ? 'listings_seller_id_fkey' : 'services_seller_id_fkey';
   const [q, setQ] = useState(''); const [seller, setSeller] = useState(''); const [city, setCity] = useState('');
   const [status, setStatus] = useState(''); const [category, setCategory] = useState(''); const [page, setPage] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
@@ -22,7 +23,7 @@ export function AdminListings({ kind }: { kind: Kind }) {
   const { data, isLoading, error } = useQuery({
     queryKey: key, placeholderData: keepPreviousData,
     queryFn: async () => {
-      let r = supabase.from(table).select('id,title,slug,status,amount,currency_code,city,created_at,updated_at,published_at,moderation_note,category:categories(name),seller:sellers!inner(id,status,storefronts!inner(display_name,slug))', { count: 'exact' });
+      let r = supabase.from(table).select(`id,title,slug,status,amount,currency_code,city,created_at,updated_at,published_at,moderation_note,category:categories(name),seller:sellers!${sellerFk}!inner(id,status,storefronts!inner(display_name,slug))`, { count: 'exact' });
       if (q) r = r.ilike('title', `%${q}%`);
       if (seller) r = r.ilike('seller.storefronts.display_name', `%${seller}%`);
       if (city) r = r.ilike('city', `%${city}%`);

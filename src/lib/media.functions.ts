@@ -42,6 +42,69 @@ async function assertTargetOwned(ctx: Ctx, sellerId: string | null, t: z.infer<t
   if (r.error || !r.data || r.data.seller_id !== sellerId) throw new Error('You can only add media to your own listings, services or showroom.');
 }
 
+const MAX_PRODUCT_VIDEOS = 2;
+const MAX_SERVICE_VIDEOS = 3;
+
+async function validateVideoPolicy(
+  targetItem: z.infer<typeof target>,
+  role?: string,
+): Promise<{ ok: true; existingListingImageCount?: number } | { ok: false; code: 'invalid'; message: string }> {
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  if (targetItem.kind === 'listing') {
+    if (role === 'primary') {
+      return {
+        ok: false,
+        code: 'invalid',
+        message: 'A valid product image must be uploaded before adding a video. The first product asset must be an image.',
+      };
+    }
+    const [existingImages, existingVideos] = await Promise.all([
+      supabaseAdmin
+        .from('listing_media')
+        .select('id, media_assets!inner(resource_type)')
+        .eq('listing_id', targetItem.id)
+        .eq('media_assets.resource_type', 'image'),
+      supabaseAdmin
+        .from('listing_media')
+        .select('id, media_assets!inner(resource_type)')
+        .eq('listing_id', targetItem.id)
+        .eq('media_assets.resource_type', 'video'),
+    ]);
+    const existingListingImageCount = existingImages.data?.length ?? 0;
+    if (existingListingImageCount === 0) {
+      return {
+        ok: false,
+        code: 'invalid',
+        message: 'A valid product image must be uploaded before adding a video. The first product asset must be an image.',
+      };
+    }
+    if ((existingVideos.data?.length ?? 0) >= MAX_PRODUCT_VIDEOS) {
+      return {
+        ok: false,
+        code: 'invalid',
+        message: `Maximum ${MAX_PRODUCT_VIDEOS} videos allowed per product.`,
+      };
+    }
+    return { ok: true, existingListingImageCount };
+  }
+
+  if (targetItem.kind === 'service') {
+    const existingVideos = await supabaseAdmin
+      .from('service_media')
+      .select('id, media_assets!inner(resource_type)')
+      .eq('service_id', targetItem.id)
+      .eq('media_assets.resource_type', 'video');
+    if ((existingVideos.data?.length ?? 0) >= MAX_SERVICE_VIDEOS) {
+      return {
+        ok: false,
+        code: 'invalid',
+        message: `Maximum ${MAX_SERVICE_VIDEOS} videos allowed per service.`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
 export const cloudinaryStatus = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(async () => {
   const { readCloudinaryConfig } = await import('@/lib/cloudinary.server');
   return { configured: readCloudinaryConfig() !== null };
@@ -58,77 +121,10 @@ export const signMediaUpload = createServerFn({ method: 'POST' })
     await assertTargetOwned(context, sellerId, data.target);
     const resourceType = resourceTypeForMime(data.mime) as ResourceType;
     let existingListingImageCount: number | undefined;
-    if (data.target.kind === 'listing' && resourceType === 'video') {
-      const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-      const existingImages = await supabaseAdmin
-        .from('listing_media')
-        .select('id, media_assets!inner(resource_type)')
-        .eq('listing_id', data.target.id)
-        .eq('media_assets.resource_type', 'image');
-      existingListingImageCount = existingImages.data?.length ?? 0;
-      if (existingListingImageCount === 0) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: 'A valid product image must be uploaded before adding a video. The first product asset must be an image.',
-        };
-      }
-
-      const entitlement = await (context.supabase as any).rpc('seller_entitlement', {
-        _seller: sellerId,
-        _seller_id: sellerId,
-        _key: 'max_videos_per_listing',
-      });
-      const maxAllowed = entitlement.data != null ? Number(entitlement.data) : 0;
-      if (maxAllowed <= 0) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: 'Your current plan does not include product video uploads. Upgrade your plan to add videos.',
-        };
-      }
-
-      const existingVideos = await supabaseAdmin
-        .from('listing_media')
-        .select('id, media_assets!inner(resource_type)')
-        .eq('listing_id', data.target.id)
-        .eq('media_assets.resource_type', 'video');
-      if ((existingVideos.data?.length ?? 0) >= maxAllowed) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: `Your plan allows a maximum of ${maxAllowed} video(s) per product.`,
-        };
-      }
-    }
-    if (data.target.kind === 'service' && resourceType === 'video') {
-      const entitlement = await (context.supabase as any).rpc('seller_entitlement', {
-        _seller: sellerId,
-        _seller_id: sellerId,
-        _key: 'max_service_videos',
-      });
-      const maxAllowed = entitlement.data != null ? Number(entitlement.data) : 0;
-      if (maxAllowed <= 0) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: 'Your current plan does not include service video uploads. Upgrade your plan to add videos.',
-        };
-      }
-
-      const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-      const existingVideos = await supabaseAdmin
-        .from('service_media')
-        .select('id, media_assets!inner(resource_type)')
-        .eq('service_id', data.target.id)
-        .eq('media_assets.resource_type', 'video');
-      if ((existingVideos.data?.length ?? 0) >= maxAllowed) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: `Your plan allows a maximum of ${maxAllowed} video(s) per service.`,
-        };
-      }
+    if (resourceType === 'video') {
+      const policy = await validateVideoPolicy(data.target);
+      if (!policy.ok) return { ok: false as const, code: policy.code, message: policy.message };
+      existingListingImageCount = policy.existingListingImageCount;
     }
     const invalid = validateUploadRequest(
       data.target.kind,
@@ -151,7 +147,7 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
   .inputValidator(d => z.object({ target, mime: z.string(), role: z.enum(['primary', 'gallery', 'installation', 'avatar', 'cover']).optional(), position: z.number().int().min(0).default(0), result: uploadResult }).parse(d))
   .handler(async ({ data, context }) => {
-    const { readCloudinaryConfig, verifyUploadSignature } = await import('@/lib/cloudinary.server');
+    const { readCloudinaryConfig, verifyUploadSignature, destroyAsset } = await import('@/lib/cloudinary.server');
     const cfg = readCloudinaryConfig();
     if (!cfg) return SETUP_REQUIRED;
     const { sellerId, ownerPrefix } = await resolveUploadOwner(context, data.target.kind);
@@ -160,84 +156,23 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
     if (!(await verifyUploadSignature(cfg, r))) return { ok: false as const, code: 'invalid' as const, message: 'Upload could not be verified.' };
     if (!r.public_id.startsWith(`openmarkets/${ownerPrefix}/`) || r.type !== 'authenticated') return { ok: false as const, code: 'invalid' as const, message: 'Upload does not belong to your upload folder.' };
     const expected = resourceTypeForMime(data.mime);
-    if (data.target.kind === 'listing' && (data.role === 'avatar' || data.role === 'cover')) throw new Error('Invalid product media role.');
-    let existingListingImageCount: number | undefined;
-    if (data.target.kind === 'listing' && expected === 'video') {
-      if (data.role === 'primary') {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: 'A valid product image must be uploaded before adding a video. The first product asset must be an image.',
-        };
-      }
-      const { supabaseAdmin: sbAdmin } = await import('@/integrations/supabase/client.server');
-      const existingImages = await sbAdmin
-        .from('listing_media')
-        .select('id, media_assets!inner(resource_type)')
-        .eq('listing_id', data.target.id)
-        .eq('media_assets.resource_type', 'image');
-      existingListingImageCount = existingImages.data?.length ?? 0;
-      if (existingListingImageCount === 0) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: 'A valid product image must be uploaded before adding a video. The first product asset must be an image.',
-        };
-      }
-
-      const entitlement = await (context.supabase as any).rpc('seller_entitlement', {
-        _seller: sellerId,
-        _seller_id: sellerId,
-        _key: 'max_videos_per_listing',
-      });
-      const maxAllowed = entitlement.data != null ? Number(entitlement.data) : 0;
-      if (maxAllowed <= 0) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: 'Your current plan does not include product video uploads. Upgrade your plan to add videos.',
-        };
-      }
-      const existingVideos = await sbAdmin
-        .from('listing_media')
-        .select('id, media_assets!inner(resource_type)')
-        .eq('listing_id', data.target.id)
-        .eq('media_assets.resource_type', 'video');
-      if ((existingVideos.data?.length ?? 0) >= maxAllowed) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: `Your plan allows a maximum of ${maxAllowed} video(s) per product.`,
-        };
-      }
+    const cleanupUploadedOrphan = () => {
+      const cleanupType: ResourceType =
+        expected ?? (r.resource_type === 'video' ? 'video' : 'image');
+      return destroyAsset(cfg, { publicId: r.public_id, resourceType: cleanupType, deliveryType: 'authenticated' }).catch(() => {});
+    };
+    if (data.target.kind === 'listing' && (data.role === 'avatar' || data.role === 'cover')) {
+      await cleanupUploadedOrphan();
+      throw new Error('Invalid product media role.');
     }
-    if (data.target.kind === 'service' && expected === 'video') {
-      const entitlement = await (context.supabase as any).rpc('seller_entitlement', {
-        _seller: sellerId,
-        _seller_id: sellerId,
-        _key: 'max_service_videos',
-      });
-      const maxAllowed = entitlement.data != null ? Number(entitlement.data) : 0;
-      if (maxAllowed <= 0) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: 'Your current plan does not include service video uploads. Upgrade your plan to add videos.',
-        };
+    let existingListingImageCount: number | undefined;
+    if (expected === 'video') {
+      const policy = await validateVideoPolicy(data.target, data.role);
+      if (!policy.ok) {
+        await cleanupUploadedOrphan();
+        return { ok: false as const, code: policy.code, message: policy.message };
       }
-      const { supabaseAdmin: sbAdmin } = await import('@/integrations/supabase/client.server');
-      const existingVideos = await sbAdmin
-        .from('service_media')
-        .select('id, media_assets!inner(resource_type)')
-        .eq('service_id', data.target.id)
-        .eq('media_assets.resource_type', 'video');
-      if ((existingVideos.data?.length ?? 0) >= maxAllowed) {
-        return {
-          ok: false as const,
-          code: 'invalid' as const,
-          message: `Your plan allows a maximum of ${maxAllowed} video(s) per service.`,
-        };
-      }
+      existingListingImageCount = policy.existingListingImageCount;
     }
     const invalidRequest = validateUploadRequest(
       data.target.kind,
@@ -246,9 +181,15 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
         ? { existingImageCount: existingListingImageCount ?? 0 }
         : undefined,
     );
-    if (invalidRequest) return { ok: false as const, code: 'invalid' as const, message: invalidRequest };
+    if (invalidRequest) {
+      await cleanupUploadedOrphan();
+      return { ok: false as const, code: 'invalid' as const, message: invalidRequest };
+    }
     const bad = !expected ? 'Unsupported file type.' : validateUploadResult(expected, r as any);
-    if (bad || !expected) return { ok: false as const, code: 'invalid' as const, message: bad ?? 'Unsupported file type.' };
+    if (bad || !expected) {
+      await cleanupUploadedOrphan();
+      return { ok: false as const, code: 'invalid' as const, message: bad ?? 'Unsupported file type.' };
+    }
     const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
     const storage_path = cloudinaryStoragePath(ownerPrefix, r.public_id);
     const asset = await (supabaseAdmin as any).from('media_assets').insert({
@@ -256,7 +197,10 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
       cloudinary_public_id: r.public_id, cloudinary_asset_id: r.asset_id ?? null, resource_type: expected, delivery_type: 'authenticated',
       width: r.width ?? null, height: r.height ?? null, duration_seconds: r.duration ?? null,
     }).select('id').single();
-    if (asset.error) throw new Error('Could not register the uploaded media.');
+    if (asset.error) {
+      await cleanupUploadedOrphan();
+      throw new Error('Could not register the uploaded media.');
+    }
     // Links are written as the user so ownership RLS and publication guards stay authoritative.
     const link = data.target.kind === 'listing'
       ? await (context.supabase as any).from('listing_media').insert({ listing_id: data.target.id, media_id: asset.data.id, role: data.role === 'primary' || data.role === 'installation' ? data.role : 'gallery', position: data.position })
@@ -269,6 +213,7 @@ export const finalizeMediaUpload = createServerFn({ method: 'POST' })
             : await (context.supabase as any).from(data.target.kind === 'category' ? 'categories' : 'attribute_definitions').update({ image_media_id: asset.data.id }).eq('id', data.target.id);
     if (link.error) {
       await (supabaseAdmin as any).from('media_assets').delete().eq('id', asset.data.id);
+      await cleanupUploadedOrphan();
       return { ok: false as const, code: 'invalid' as const, message: link.error.message };
     }
     return { ok: true as const, mediaId: asset.data.id as string, storagePath: storage_path };

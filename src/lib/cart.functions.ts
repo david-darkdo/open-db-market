@@ -26,7 +26,11 @@ export function mapCartItemRow(r: any): CartItemRow {
   const l = r.listing;
   const s = l?.seller;
   const sf = Array.isArray(s?.storefronts) ? s.storefronts[0] : s?.storefronts;
-  const primaryMedia = (l?.listing_media ?? []).find((m: any) => m.role === "primary") ?? l?.listing_media?.[0];
+  const mediaList = Array.isArray(l?.listing_media) ? l.listing_media : [];
+  const primaryMedia =
+    mediaList.find((m: any) => m.role === "primary") ??
+    mediaList.find((m: any) => m?.media?.kind !== "video") ??
+    mediaList[0];
   return {
     item_id: r.id,
     quantity: Number(r.quantity ?? 1),
@@ -50,7 +54,7 @@ export function mapCartItemRow(r: any): CartItemRow {
 }
 
 export const CART_SELECT =
-  "id,quantity,listing_id,listing:listings(id,slug,title,amount,currency_code,price_unit,is_starting_price,status,city,state,seller_id,listing_media(role,media:media_assets(storage_path)),seller:sellers(id,whatsapp_e164,is_verified,storefronts(display_name,slug,city,state)))";
+  "id,quantity,listing_id,listing:listings(id,slug,title,amount,currency_code,price_unit,is_starting_price,status,city,state,seller_id,listing_media(role,media:media_assets(storage_path,kind)),seller:sellers!listings_seller_id_fkey(id,whatsapp_e164,is_verified,storefronts(display_name,slug,city,state)))";
 
 /** One cart row with its listing, primary media, seller and storefront context. Grouping happens in the UI. */
 export const getCartFn = createServerFn({ method: "GET" })

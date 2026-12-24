@@ -156,6 +156,7 @@ export async function uploadMedia(o: {
   const result = await new Promise<any>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', signed.uploadUrl);
+    xhr.timeout = 120_000;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) o.onProgress?.(Math.round((e.loaded / e.total) * 100));
     };
@@ -171,6 +172,7 @@ export async function uploadMedia(o: {
       }
     };
     xhr.onerror = () => reject(new Error('Network error during upload.'));
+    xhr.ontimeout = () => reject(new Error('Upload timed out. Check your connection and try again.'));
     xhr.send(body);
   });
   const fin = await finalizeMediaUpload({ data: { target: o.target, mime, role: o.role, position: o.position ?? 0, result } });

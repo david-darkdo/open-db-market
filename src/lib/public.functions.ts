@@ -283,14 +283,13 @@ export const searchListingsFn = createServerFn({ method: "GET" })
 export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () => {
   try {
     const sb = await db();
-    const [n, c, s, countsRes, showroomsRes] = await Promise.all([
+    const [n, c, s, countsRes] = await Promise.all([
       sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
       sb.from("categories").select("id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path)").eq("is_active", true).order("sort_order"),
       sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
       (sb as any).rpc("get_active_taxonomy_counts_v1"),
-      (sb as any).rpc("search_showrooms_v2", { p_limit: 100, p_offset: 0 }),
     ]);
-    const queryError = n.error || c.error || s.error || countsRes.error || showroomsRes.error;
+    const queryError = n.error || c.error || s.error || countsRes.error;
     if (queryError) throw queryError;
 
     const countPayload = (countsRes?.data ?? {}) as {
@@ -333,16 +332,14 @@ export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () 
       active_count: subCounts.get(sub.id as string) ?? 0,
     }));
 
-    const showrooms = ((showroomsRes?.data ?? []) as any[])
-      .filter((st) => st.slug && Number(st.active_listings_count ?? 0) > 0)
-      .map((st) => ({
-        slug: st.slug as string,
-        display_name: (st.display_name as string) || (st.slug as string),
-        city: (st.city as string | null) ?? null,
-        state: (st.state as string | null) ?? null,
-        is_verified: Boolean(st.is_verified),
-        item_count: Number(st.active_listings_count ?? 0),
-      }));
+    const showrooms: Array<{
+      slug: string;
+      display_name: string;
+      city: string | null;
+      state: string | null;
+      is_verified: boolean;
+      item_count: number;
+    }> = [];
 
     safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
     return { niches: n.data ?? [], categories, subcategories, showrooms };
@@ -1243,7 +1240,7 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           quality_score,
           category:categories(id,name,slug),
           subcategory:subcategories(id,name,slug),
-          seller:sellers!inner(id,is_verified,whatsapp_e164,status),
+          seller:sellers!services_seller_id_fkey!inner(id,is_verified,whatsapp_e164,status),
           service_media(id,position,media:media_assets(storage_path,kind)),
           service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type))
         `,
@@ -1380,7 +1377,7 @@ export const getServiceFn = createServerFn({ method: "GET" })
           is_promoted,
           category:categories(id,name,slug),
           subcategory:subcategories(id,name,slug),
-          seller:sellers(id,is_verified,whatsapp_e164,status,mode),
+          seller:sellers!services_seller_id_fkey(id,is_verified,whatsapp_e164,status,mode),
           service_media(id,position,caption,media:media_assets(storage_path,kind)),
           service_attribute_values(id,value_text,value_number,value_bool,attr:attribute_definitions(key,label,unit,data_type,sort_order))
         `)

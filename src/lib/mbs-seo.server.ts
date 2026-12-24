@@ -163,10 +163,10 @@ export async function getMbsSeoOverview(options?: {
 
     // 1. Fetch properties, Google sitemaps, and Bing Webmaster endpoints in parallel
     const [propRes, sitemapRes, bingSitemapRes, bingCrawlRes, bingAnalyticsRes] = await Promise.all([
-      fetch(`${baseUrl}/v1/properties`, { headers }),
-      fetch(`${baseUrl}/v1/sitemaps?siteUrl=sc-domain:zitromarket.com`, { headers }),
-      fetch(`${baseUrl}/v1/sitemaps?provider=bing&siteUrl=${encodeURIComponent('https://zitromarket.com')}`, { headers }),
-      fetch(`${baseUrl}/v1/crawl-stats?provider=bing&siteUrl=${encodeURIComponent('https://zitromarket.com/')}`, { headers }),
+      fetch(`${baseUrl}/v1/properties`, { headers, signal: AbortSignal.timeout(10000) }),
+      fetch(`${baseUrl}/v1/sitemaps?siteUrl=sc-domain:zitromarket.com`, { headers, signal: AbortSignal.timeout(10000) }),
+      fetch(`${baseUrl}/v1/sitemaps?provider=bing&siteUrl=${encodeURIComponent('https://zitromarket.com')}`, { headers, signal: AbortSignal.timeout(10000) }),
+      fetch(`${baseUrl}/v1/crawl-stats?provider=bing&siteUrl=${encodeURIComponent('https://zitromarket.com/')}`, { headers, signal: AbortSignal.timeout(10000) }),
       fetch(`${baseUrl}/v1/search-analytics`, {
         method: 'POST',
         headers,
@@ -177,6 +177,7 @@ export async function getMbsSeoOverview(options?: {
           endDate: end,
           dimensions: ['date'],
         }),
+        signal: AbortSignal.timeout(10000),
       }),
     ]);
 
@@ -272,6 +273,7 @@ export async function getMbsSeoOverview(options?: {
           endDate: end,
           dimensions: ['date'],
         }),
+        signal: AbortSignal.timeout(10000),
       }),
       fetch(`${baseUrl}/v1/search-analytics`, {
         method: 'POST',
@@ -283,6 +285,7 @@ export async function getMbsSeoOverview(options?: {
           dimensions: ['page'],
           rowLimit: 20,
         }),
+        signal: AbortSignal.timeout(10000),
       }),
     ]);
 
@@ -391,6 +394,7 @@ export async function inspectMbsUrl(
         site_url: siteUrl,
         inspection_url: inspectionUrl,
       }),
+      signal: AbortSignal.timeout(10000),
     });
 
     const data = await res.json();
@@ -455,6 +459,7 @@ export async function submitMbsSitemap(
         feedpath: sitemapPath,
         sitemap_url: sitemapPath,
       }),
+      signal: AbortSignal.timeout(10000),
     });
 
     const data = await res.json();

@@ -40,7 +40,7 @@ function CartPage() {
 }
 
 function CartBody() {
-  const { data = [], isLoading } = useCartItems();
+  const { data = [], isLoading, isError, refetch } = useCartItems();
   const { setQuantity, removeItem, clearAll } = useCartMutations();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -88,10 +88,18 @@ function CartBody() {
         )}
       </div>
       {!data.length && (
-        <div className="py-16 text-center">
-          <p className="text-sm text-muted-foreground">Your cart is empty.</p>
-          <Button asChild variant="outline" className="mt-4"><Link to="/" search={{ category: '' }}>Browse the feed</Link></Button>
-        </div>
+        isError ? (
+          <div className="py-16 text-center">
+            <p className="text-sm font-medium text-destructive">We could not load your cart right now.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Please check your connection and try again.</p>
+            <Button type="button" variant="outline" className="mt-4" onClick={() => void refetch()}>Try again</Button>
+          </div>
+        ) : (
+          <div className="py-16 text-center">
+            <p className="text-sm text-muted-foreground">Your cart is empty.</p>
+            <Button asChild variant="outline" className="mt-4"><Link to="/" search={{ category: '' }}>Browse the feed</Link></Button>
+          </div>
+        )
       )}
       <div className="space-y-5">
         {[...groups.values()].map(({ seller, items }) => {
@@ -123,15 +131,25 @@ function CartBody() {
                   const lineTotal = (Number(i.amount) || 0) * i.quantity;
                   return (
                     <li key={i.item_id} className="flex items-center gap-3 py-3">
-                      <Link to="/p/$slug" params={{ slug: i.slug }} className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted">
-                        {thumb ? (
-                          <img src={thumb} alt={i.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
-                        ) : (
+                      {i.slug ? (
+                        <Link to="/p/$slug" params={{ slug: i.slug }} className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted">
+                          {thumb ? (
+                            <img src={thumb} alt={i.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                          ) : (
+                            <ShoppingCart className="size-5 text-muted-foreground/60" />
+                          )}
+                        </Link>
+                      ) : (
+                        <div className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted">
                           <ShoppingCart className="size-5 text-muted-foreground/60" />
-                        )}
-                      </Link>
+                        </div>
+                      )}
                       <div className="min-w-0 flex-1">
-                        <Link to="/p/$slug" params={{ slug: i.slug }} className="block truncate text-sm font-semibold hover:text-primary">{i.title}</Link>
+                        {i.slug ? (
+                          <Link to="/p/$slug" params={{ slug: i.slug }} className="block truncate text-sm font-semibold hover:text-primary">{i.title}</Link>
+                        ) : (
+                          <span className="block truncate text-sm font-semibold text-muted-foreground">{i.title}</span>
+                        )}
                         <p className="text-xs font-bold text-primary">
                           {priceLabel(i)}
                           {i.quantity > 1 && i.amount !== null && (

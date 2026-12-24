@@ -62,6 +62,6 @@ export async function sendWebPush(endpoint: string, keys: {p256dh:string;auth:st
   // Visible, time-sensitive marketplace events must wake Android devices promptly.
   // Promotional campaigns opt into normal priority to respect background delivery quotas.
   TTL:urgency==='high'?'3600':'86400',Urgency:urgency,
- },body});
+ },body,signal:AbortSignal.timeout(8000)});
  return {status:response.status,ok:response.status>=200&&response.status<300};
 }

@@ -59,7 +59,11 @@ export async function destroyAsset(cfg: CloudinaryConfig, a: { publicId: string;
   const params = { public_id: a.publicId, timestamp, type: a.deliveryType ?? 'authenticated', invalidate: 'true' };
   const signature = await signParams(params, cfg.apiSecret);
   const body = new URLSearchParams({ ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])), api_key: cfg.apiKey, signature });
-  const res = await fetcher(`https://api.cloudinary.com/v1_1/${cfg.cloudName}/${a.resourceType}/destroy`, { method: 'POST', body });
+  const res = await fetcher(`https://api.cloudinary.com/v1_1/${cfg.cloudName}/${a.resourceType}/destroy`, {
+    method: 'POST',
+    body,
+    signal: AbortSignal.timeout(10000),
+  });
   if (!res.ok) throw new Error(`Cloudinary destroy failed [${res.status}]`);
   const json = (await res.json()) as { result?: string };
   if (json.result !== 'ok' && json.result !== 'not found') throw new Error(`Cloudinary destroy failed: ${json.result}`);

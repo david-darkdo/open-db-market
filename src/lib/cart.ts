@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/lib/auth';
@@ -66,10 +66,15 @@ export function useCartMembership(listingId: string | undefined) {
   // truth and keeps product-card membership in sync with the vendor-grouped cart.
   const { data: items = [] } = useCartItems();
   const [pending, setPending] = useState(false);
+  const [justAdded, setJustAdded] = useState(false);
 
   const existing = listingId ? items.find((i) => i.listing_id === listingId) : undefined;
-  const inCart = !!existing;
-  const quantity = existing?.quantity ?? 0;
+  useEffect(() => {
+    if (existing && justAdded) setJustAdded(false);
+  }, [existing, justAdded]);
+
+  const inCart = !!existing || justAdded;
+  const quantity = existing?.quantity ?? (justAdded ? 1 : 0);
 
   const syncAllCartCaches = useCallback(() => {
     if (!user?.id) return;
@@ -78,34 +83,39 @@ export function useCartMembership(listingId: string | undefined) {
   }, [qc, user?.id]);
 
   const addOrIncrement = useCallback(async () => {
-    if (!listingId) return;
+    if (!listingId) return undefined;
     if (!user) {
       toast.info('Sign in to add products to your cart.');
-      return;
+      return undefined;
     }
-    if (pending) return;
+    if (pending) return undefined;
     setPending(true);
     const cartKey = ['cart', user.id];
+    const countKey = ['cart-count', user.id];
     const prevCart = qc.getQueryData<CartItemRow[]>(cartKey);
+    const prevCount = qc.getQueryData<number>(countKey);
 
-    // Optimistically update an existing line. New rows are fetched immediately
-    // after the atomic server write so vendor, product and media data stay real.
     if (prevCart && existing) {
       qc.setQueryData<CartItemRow[]>(cartKey, prevCart.map((row) =>
         row.listing_id === listingId
           ? { ...row, quantity: Math.min(99, row.quantity + 1) }
           : row
       ));
+    } else if (!existing && typeof prevCount === 'number') {
+      qc.setQueryData<number>(countKey, prevCount + 1);
     }
 
     try {
       const result = await addToCartFn({ data: { listingId } });
+      if (!existing) setJustAdded(true);
       toast.success(existing ? 'Updated quantity in your cart.' : 'Added to your cart.');
       syncAllCartCaches();
       return result;
     } catch (e) {
       if (prevCart !== undefined) qc.setQueryData(cartKey, prevCart);
+      if (prevCount !== undefined) qc.setQueryData(countKey, prevCount);
       toast.error(e instanceof Error ? e.message : 'Could not add to cart. Please try again.');
+      return undefined;
     } finally {
       setPending(false);
     }
@@ -130,6 +140,7 @@ export function useCartMutations() {
       if (!user) return;
       const qty = Math.floor(nextQty);
       const prev = qc.getQueryData<CartItemRow[]>(cartKey);
+      const prevCount = qc.getQueryData<number>(countKey);
 
       if (prev) {
         if (qty <= 0) {
@@ -149,6 +160,7 @@ export function useCartMutations() {
         sync();
       } catch (e) {
         if (prev !== undefined) qc.setQueryData(cartKey, prev);
+        if (prevCount !== undefined) qc.setQueryData(countKey, prevCount);
         toast.error(e instanceof Error ? e.message : 'Could not update quantity.');
       }
     },
@@ -159,6 +171,7 @@ export function useCartMutations() {
     async (itemId: string) => {
       if (!user) return;
       const prev = qc.getQueryData<CartItemRow[]>(cartKey);
+      const prevCount = qc.getQueryData<number>(countKey);
       if (prev) {
         const next = prev.filter((x) => x.item_id !== itemId);
         qc.setQueryData<CartItemRow[]>(cartKey, next);
@@ -169,6 +182,7 @@ export function useCartMutations() {
         sync();
       } catch (e) {
         if (prev !== undefined) qc.setQueryData(cartKey, prev);
+        if (prevCount !== undefined) qc.setQueryData(countKey, prevCount);
         toast.error(e instanceof Error ? e.message : 'Could not remove item.');
       }
     },
@@ -178,6 +192,7 @@ export function useCartMutations() {
   const clearAll = useCallback(async () => {
     if (!user) return;
     const prev = qc.getQueryData<CartItemRow[]>(cartKey);
+    const prevCount = qc.getQueryData<number>(countKey);
     qc.setQueryData<CartItemRow[]>(cartKey, []);
     qc.setQueryData<number>(countKey, 0);
     try {
@@ -185,6 +200,7 @@ export function useCartMutations() {
       sync();
     } catch (e) {
       if (prev !== undefined) qc.setQueryData(cartKey, prev);
+      if (prevCount !== undefined) qc.setQueryData(countKey, prevCount);
       toast.error(e instanceof Error ? e.message : 'Could not clear cart.');
     }
   }, [user, qc, cartKey, countKey, sync]);

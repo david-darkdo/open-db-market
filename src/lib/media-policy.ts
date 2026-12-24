@@ -292,7 +292,20 @@ export function validateVideoMagicBytes(bytes: Uint8Array): boolean {
       .map(b => String.fromCharCode(b))
       .join('')
       .toLowerCase();
-    if (str.includes('mp4') || str.includes('isom') || str.includes('qt  ') || str.includes('m4v')) return true;
+    if (
+      str.includes('mp4') ||
+      str.includes('isom') ||
+      str.includes('iso2') ||
+      str.includes('iso5') ||
+      str.includes('iso6') ||
+      str.includes('avc1') ||
+      str.includes('hvc1') ||
+      str.includes('3gp') ||
+      str.includes('qt  ') ||
+      str.includes('m4v')
+    ) {
+      return true;
+    }
   }
   if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return true;
   return false;
