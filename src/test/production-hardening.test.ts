@@ -81,6 +81,11 @@ describe('Production hardening invariants', () => {
     const serviceStudio = readRepo('src/components/ServiceStudio.tsx');
     expect(serviceStudio).toContain('signedUrls');
     expect(serviceStudio).toContain('MAX_SERVICE_VIDEOS = 3');
+
+    const gallery = readRepo('src/components/ListingMediaGallery.tsx');
+    const vidThumbSection = gallery.slice(gallery.indexOf('{isVid ? ('), gallery.indexOf('Child Products Section'));
+    expect(vidThumbSection).toContain('<video');
+    expect(vidThumbSection).not.toContain('opacity-60');
   });
 
   it('attaches fetch timeouts on external integrations and removes unused showroom RPC from taxonomy loader', () => {

@@ -323,14 +323,17 @@ export function ListingMediaGallery({
                   {isVid ? (
                     <div className="relative size-full bg-black/80 flex items-center justify-center">
                       {thumbUrl && (
-                        <img
+                        <video
                           src={thumbUrl}
-                          alt=""
-                          className="size-full object-cover opacity-60"
+                          muted
+                          playsInline
+                          preload="metadata"
+                          aria-hidden="true"
+                          className="pointer-events-none size-full object-cover opacity-75"
                         />
                       )}
                       <div className="absolute inset-0 grid place-items-center">
-                        <Video className="size-5 text-white" />
+                        <Video className="size-5 text-white drop-shadow" />
                       </div>
                     </div>
                   ) : (
