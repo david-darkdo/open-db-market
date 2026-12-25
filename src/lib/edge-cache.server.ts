@@ -251,7 +251,8 @@ export function computePublicHtmlGeoBucket(request: Request, url: URL): string {
     const cc = sanitizeBucketPart(loc.country_code);
     const reg = sanitizeBucketPart(loc.region_slug || loc.region_name);
     const city = sanitizeBucketPart(loc.metro_city_name || loc.city_slug || loc.city_name || loc.locality_slug);
-    return `m:${cc}:${reg}:${city}`;
+    const locality = loc.locality_slug ? sanitizeBucketPart(loc.locality_slug) : "";
+    return locality && locality !== city ? `m:${cc}:${reg}:${city}:${locality}` : `m:${cc}:${reg}:${city}`;
   }
 
   const cf = (request as Request & { cf?: Record<string, unknown> }).cf;
@@ -310,9 +311,12 @@ function resolvePublicHtmlTtl(pathname: string): { sMaxAge: number; swr: number 
   if (pathname.startsWith("/l/") || pathname.startsWith("/c/")) {
     return { sMaxAge: 120, swr: 600 };
   }
-  // Keep home / search / product / showroom fresh within 60s so hourly item refreshes
-  // appear right on schedule while absorbing massive traffic spikes at the edge.
-  return { sMaxAge: 60, swr: 300 };
+  if (pathname.startsWith("/p/") || pathname.startsWith("/service/")) {
+    return { sMaxAge: 30, swr: 60 };
+  }
+  // Keep home / search / showroom fresh within 30s so edits, pauses, and hourly refreshes
+  // converge rapidly while absorbing high concurrent traffic at the Cloudflare edge.
+  return { sMaxAge: 30, swr: 90 };
 }
 
 /**

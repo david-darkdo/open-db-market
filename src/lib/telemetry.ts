@@ -213,6 +213,10 @@ export function trackSearchResultClick(input: {
     sourceComponent: input.sourceComponent || "search_result_card",
     referrerSource: "search",
   });
+
+  if ((input.entityType === "product" || input.entityType === "service") && input.entityId) {
+    void triggerPromotionClickBilling(input.entityType, input.entityId, "search_click");
+  }
 }
 
 /**

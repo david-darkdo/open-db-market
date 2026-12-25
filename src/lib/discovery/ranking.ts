@@ -48,9 +48,9 @@ export function computeCandidateDiscoveryScore(
   const verifiedBonus = item.isVerifiedSeller ? 0.6 : 0;
   const explorationJitter = deterministicUnitHash(seed, item.id) * (options.isSearchQuery ? 0.85 : 2.2);
   const visMult = typeof item.visibilityMultiplier === 'number' && Number.isFinite(item.visibilityMultiplier)
-    ? Math.max(0.05, Math.min(8.0, item.visibilityMultiplier))
+    ? Math.max(0.45, Math.min(2.5, item.visibilityMultiplier))
     : 1.0;
-  const promotedBonus = item.isPromoted ? 25.0 : 0;
+  const promotedBonus = item.isPromoted ? 4.0 : 0;
 
   if (options.isSearchQuery) {
     // In search mode, relevance (baseScore) leads, while freshness + quality + deterministic exploration break ties

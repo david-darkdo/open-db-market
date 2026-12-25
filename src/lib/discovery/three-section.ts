@@ -149,9 +149,9 @@ export function allocateThreeSectionDiscoveryPool<T>(
     const boundedPlanBonus = Math.min(2.0, Math.max(0, meta.planWeight ?? 0));
     const jitter = deterministicUnitHash(seed, meta.id) * 1.8;
     const visMult = typeof meta.visibilityMultiplier === 'number' && Number.isFinite(meta.visibilityMultiplier)
-      ? Math.max(0.05, Math.min(8.0, meta.visibilityMultiplier))
+      ? Math.max(0.45, Math.min(2.5, meta.visibilityMultiplier))
       : 1.0;
-    const promotedBoost = meta.isPromoted ? 25.0 : 0;
+    const promotedBoost = meta.isPromoted ? 4.0 : 0;
 
     const rawScore =
       locTierBonus +

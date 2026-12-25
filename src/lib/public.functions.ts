@@ -42,13 +42,50 @@ async function fetchSellerPlanBadgeMap(
 }
 
 
+const DISCOVERY_POOL_LIMIT = 240;
+
+function mapDiscoveryCandidateMeta(item: any) {
+  return {
+    id: item.id,
+    sellerKey: item.seller_slug || item.seller_id || item.seller_name || "seller",
+    categoryKey: item.category_name || item.category_slug || "category",
+    subcategoryKey: item.subcategory_name || item.subcategory_slug || null,
+    baseScore: Number(item.base_score ?? 1),
+    qualityScore: Number(item.quality_score ?? 6),
+    freshnessTimestamp: item.last_discovery_refresh_at ?? item.published_at,
+    publishedAt: item.published_at,
+    isVerifiedSeller: Boolean(item.seller_verified),
+    locationTier: item.location_tier !== null ? Number(item.location_tier) : null,
+    distanceKm: item.distance_km !== null ? Number(item.distance_km) : null,
+    visibilityMultiplier: item.visibility_multiplier !== undefined && item.visibility_multiplier !== null ? Number(item.visibility_multiplier) : null,
+    isPromoted: Boolean(item.is_promoted),
+    visibilityTier: item.visibility_tier ?? null,
+  };
+}
+
+async function getCachedActiveTaxonomyCounts(sb: any) {
+  const { cachedEdgeJson } = await import("./edge-cache.server");
+  const data = await cachedEdgeJson<Record<string, unknown>>({
+    key: "taxonomy-counts:v1",
+    sMaxAge: 120,
+    staleWhileRevalidate: 600,
+    shouldCache: (v) => Boolean(v && typeof v === "object"),
+    loader: async () => {
+      const { data: countsData, error } = await (sb as any).rpc("get_active_taxonomy_counts_v1");
+      if (error) throw error;
+      return (countsData ?? {}) as Record<string, unknown>;
+    },
+  });
+  return { data, error: null as null };
+}
+
 async function getCachedDiscoveryCandidates(sb: any, args: Record<string, unknown>, limit: number) {
   const { cachedEdgeJson } = await import("./edge-cache.server");
   const key = `disc-v3:${JSON.stringify([args, limit])}`;
   return cachedEdgeJson<any[]>({
     key,
-    sMaxAge: 60,
-    staleWhileRevalidate: 300,
+    sMaxAge: 30,
+    staleWhileRevalidate: 60,
     shouldCache: (rows) => Array.isArray(rows) && rows.length > 0,
     loader: async () => {
       const { data, error } = await sb.rpc("get_discovery_feed_candidates_v3", { ...args, p_limit: limit });
@@ -67,92 +104,90 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const { quantizeCoordForCache } = await import("./edge-cache.server");
 
-      // Discovery candidate pool with 30% / 30% / 40% cohort distribution when no search query
-      if (!data?.q?.trim()) {
-        const poolLimit = Math.min(1800, Math.max(300, Math.ceil((page * pageSize) / 240) * 300));
-        const candidates = await getCachedDiscoveryCandidates(sb, {
-          p_mode: "product",
-          p_category: data?.category || null,
-          p_subcategory: data?.subcategory || null,
-          p_country_code: data?.country_code || null,
-          p_state: data?.state || null,
-          p_city: data?.city || null,
-          p_viewer_city: data?.viewer_city || data?.city || null,
-          p_viewer_state: data?.viewer_state || data?.state || null,
-          p_viewer_country_code: data?.viewer_country_code || data?.country_code || null,
-          p_viewer_lat: quantizeCoordForCache(data?.user_lat, 0.1),
-          p_viewer_lng: quantizeCoordForCache(data?.user_lng, 0.1),
-        }, poolLimit);
+      const startIndex = (page - 1) * pageSize;
+      const hasPriceFilter =
+        data?.min != null ||
+        data?.max != null ||
+        (data as any)?.min_price != null ||
+        (data as any)?.max_price != null;
+      const hasNicheFilter = Boolean(data?.niche?.trim());
+      const poolArgs = {
+        p_mode: "product",
+        p_category: data?.category || null,
+        p_subcategory: data?.subcategory || null,
+        p_country_code: data?.country_code || null,
+        p_state: data?.state || null,
+        p_city: data?.city || null,
+        p_viewer_city: data?.viewer_city || data?.city || null,
+        p_viewer_state: data?.viewer_state || data?.state || null,
+        p_viewer_country_code: data?.viewer_country_code || data?.country_code || null,
+        p_viewer_lat: quantizeCoordForCache(data?.user_lat, 0.1),
+        p_viewer_lng: quantizeCoordForCache(data?.user_lng, 0.1),
+      };
+
+      // Fixed 240-item discovery pool keeps pages 1..10 coherent without mid-scroll cohort reshuffle
+      // or excessive RPC payloads; explicit query/price/niche filters and tail pages >= 11 go to SQL.
+      let excludedPoolIds: Set<string> | null = null;
+      if (!data?.q?.trim() && !hasPriceFilter && !hasNicheFilter) {
+        const candidates = await getCachedDiscoveryCandidates(sb, poolArgs, DISCOVERY_POOL_LIMIT);
         if (candidates && candidates.length > 0) {
           const rawCand = candidates as any[];
-          const allocation = allocateThreeSectionDiscoveryPool(
-            rawCand,
-            (item) => ({
-              id: item.id,
-              sellerKey: item.seller_slug || item.seller_id || item.seller_name || "seller",
-              categoryKey: item.category_name || item.category_slug || "category",
-              subcategoryKey: item.subcategory_name || item.subcategory_slug || null,
-              baseScore: Number(item.base_score ?? 1),
-              qualityScore: Number(item.quality_score ?? 6),
-              freshnessTimestamp: item.last_discovery_refresh_at ?? item.published_at,
-              publishedAt: item.published_at,
-              isVerifiedSeller: Boolean(item.seller_verified),
-              locationTier: item.location_tier !== null ? Number(item.location_tier) : null,
-              distanceKm: item.distance_km !== null ? Number(item.distance_km) : null,
-              visibilityMultiplier: item.visibility_multiplier !== undefined && item.visibility_multiplier !== null ? Number(item.visibility_multiplier) : null,
-              isPromoted: Boolean(item.is_promoted),
-              visibilityTier: item.visibility_tier ?? null,
-            }),
-            {
-              seed: data?.seed?.trim() || "zitro-product-discovery",
-              sellerCooldownTarget: 10,
-              maxPerSellerInShortWindow: 2,
-              categoryCooldownTarget: 6,
-              maxPerCategoryInWindow: 2,
+          if (startIndex < DISCOVERY_POOL_LIMIT) {
+            const allocation = allocateThreeSectionDiscoveryPool(
+              rawCand,
+              mapDiscoveryCandidateMeta,
+              {
+                seed: data?.seed?.trim() || "zitro-product-discovery",
+                sellerCooldownTarget: 10,
+                maxPerSellerInShortWindow: 2,
+                categoryCooldownTarget: 6,
+                maxPerCategoryInWindow: 2,
+              }
+            );
+
+            const formatted = allocation.stream.map((r: any) => ({
+              id: r.id,
+              listing_id: r.id,
+              slug: r.slug,
+              title: r.title,
+              amount: r.amount,
+              currency_code: r.currency_code || "NGN",
+              price_unit: r.price_unit,
+              is_starting_price: r.is_starting_price,
+              city: r.city,
+              state: r.state,
+              country_code: r.country_code,
+              seller_id: r.seller_id,
+              seller_name: r.seller_name,
+              seller_slug: r.seller_slug,
+              seller_verified: r.seller_verified,
+              seller_avatar_path: r.seller_avatar_path,
+              seller_plan_name: r.seller_plan_name,
+              seller_plan_icon_key: r.seller_plan_icon_key,
+              primary_path: r.primary_path ?? r.primary_media_path ?? null,
+              primary_media_path: r.primary_path ?? r.primary_media_path ?? null,
+              category_name: r.category_name,
+              subcategory_name: r.subcategory_name,
+              published_at: r.published_at,
+              last_discovery_refresh_at: r.last_discovery_refresh_at,
+              quality_score: r.quality_score ?? 6,
+              location_tier: r.location_tier,
+              distance_km: r.distance_km,
+            }));
+
+            const total = Number(rawCand[0]?.total_candidates ?? formatted.length);
+            const pagedRows = formatted.slice(startIndex, startIndex + pageSize);
+            if (pagedRows.length > 0 || startIndex >= total) {
+              const hasMore = startIndex + pagedRows.length < total && pagedRows.length > 0;
+              safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=30, stale-while-revalidate=60");
+              return {
+                rows: pagedRows,
+                total,
+                hasMore,
+              };
             }
-          );
-
-          const formatted = allocation.stream.map((r: any) => ({
-            id: r.id,
-            listing_id: r.id,
-            slug: r.slug,
-            title: r.title,
-            amount: r.amount,
-            currency_code: r.currency_code || "NGN",
-            price_unit: r.price_unit,
-            is_starting_price: r.is_starting_price,
-            city: r.city,
-            state: r.state,
-            country_code: r.country_code,
-            seller_id: r.seller_id,
-            seller_name: r.seller_name,
-            seller_slug: r.seller_slug,
-            seller_verified: r.seller_verified,
-            seller_avatar_path: r.seller_avatar_path,
-            seller_plan_name: r.seller_plan_name,
-            seller_plan_icon_key: r.seller_plan_icon_key,
-            primary_path: r.primary_path ?? r.primary_media_path ?? null,
-            primary_media_path: r.primary_path ?? r.primary_media_path ?? null,
-            category_name: r.category_name,
-            subcategory_name: r.subcategory_name,
-            published_at: r.published_at,
-            last_discovery_refresh_at: r.last_discovery_refresh_at,
-            quality_score: r.quality_score ?? 6,
-            location_tier: r.location_tier,
-            distance_km: r.distance_km,
-          }));
-
-          const total = Number(rawCand[0]?.total_candidates ?? formatted.length);
-          const startIndex = (page - 1) * pageSize;
-          const pagedRows = formatted.slice(startIndex, startIndex + pageSize);
-          if (pagedRows.length > 0 || startIndex >= total) {
-            const hasMore = startIndex + pagedRows.length < total && pagedRows.length > 0;
-            safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
-            return {
-              rows: pagedRows,
-              total,
-              hasMore,
-            };
+          } else {
+            excludedPoolIds = new Set(rawCand.map((r: any) => r.id).filter(Boolean));
           }
         }
       }
@@ -178,7 +213,7 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       const { data: rows, error } = await (sb as any).rpc("search_listings_active", rpcArgs);
       if (error) throw error;
 
-      const rawRows = (rows ?? []) as any[];
+      const rawRows = ((rows ?? []) as any[]).filter((r) => !excludedPoolIds || !excludedPoolIds.has(r.listing_id));
       if (rawRows.length === 0) {
         return { rows: [], total: 0, hasMore: false };
       }
@@ -300,7 +335,7 @@ export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () 
           sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
           sb.from("categories").select("id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path)").eq("is_active", true).order("sort_order"),
           sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
-          (sb as any).rpc("get_active_taxonomy_counts_v1"),
+          getCachedActiveTaxonomyCounts(sb),
         ]);
         const queryError = n.error || c.error || s.error || countsRes.error;
         if (queryError) throw queryError;
@@ -468,9 +503,34 @@ export const getListingFn = createServerFn({ method: "GET" })
             .neq("id", l.id)
             .limit(8)
         : Promise.resolve({ data: [] as never[], error: null }),
-      sb.rpc("recommend_listings", { p_listing: l.id, p_limit: 20 }).then(
-        (res) => res,
-        (err) => ({ data: [] as never[], error: err }),
+      import("./edge-cache.server").then(({ cachedEdgeJson }) =>
+        cachedEdgeJson<{ ids: string[]; rows: any[] }>({
+          key: `listing-recs:v1:${l.id}`,
+          sMaxAge: 60,
+          staleWhileRevalidate: 300,
+          shouldCache: (v) => Array.isArray(v?.rows),
+          loader: async () => {
+            const rpcRes = await sb.rpc("recommend_listings", { p_listing: l.id, p_limit: 20 });
+            if (rpcRes.error) {
+              console.warn("[getListingFn] recommend_listings rpc error:", rpcRes.error);
+              return { ids: [], rows: [] };
+            }
+            const ids = ((rpcRes.data ?? []) as { listing_id: string }[]).map((r) => r.listing_id);
+            if (!ids.length) return { ids: [], rows: [] };
+            const rowsRes = await (sb as any)
+              .from("listings")
+              .select(
+                "id,slug,title,amount,currency_code,price_unit,is_starting_price,city,seller_id,category_id,subcategory_id,quality_score,last_discovery_refresh_at,published_at,listing_media(role,media:media_assets(storage_path))"
+              )
+              .in("id", ids)
+              .eq("status", "published")
+              .is("quota_paused_at", null);
+            return { ids, rows: (rowsRes?.data ?? []) as any[] };
+          },
+        })
+      ).then(
+        (cached) => ({ data: cached, error: null }),
+        (err) => ({ data: { ids: [] as string[], rows: [] as any[] }, error: err }),
       ),
     ]);
     if ((related as any)?.error) {
@@ -479,19 +539,8 @@ export const getListingFn = createServerFn({ method: "GET" })
     if ((recRpc as any)?.error) {
       console.warn("[getListingFn] recommend_listings rpc error:", (recRpc as any).error);
     }
-    const recIds: string[] = (((recRpc as any)?.data ?? []) as { listing_id: string }[]).map((r) => r.listing_id);
-    const recRows = recIds.length
-      ? (
-          await (sb as any)
-            .from("listings")
-            .select(
-              "id,slug,title,amount,currency_code,price_unit,is_starting_price,city,seller_id,category_id,subcategory_id,quality_score,last_discovery_refresh_at,published_at,listing_media(role,media:media_assets(storage_path))"
-            )
-            .in("id", recIds)
-            .eq("status", "published")
-            .is("quota_paused_at", null)
-        ).data ?? []
-      : [];
+    const recIds: string[] = (recRpc as any)?.data?.ids ?? [];
+    const recRows: any[] = (recRpc as any)?.data?.rows ?? [];
     const badgeMap = await fetchSellerPlanBadgeMap(sb, [
       l.seller_id,
       ...((related.data ?? []) as any[]).map((r) => r.seller_id),
@@ -769,7 +818,7 @@ export const getListingFn = createServerFn({ method: "GET" })
     });
 
     safeSetHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
-    safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+    safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=30, stale-while-revalidate=60");
 
     return {
       lifecycleStatus: "active" as const,
@@ -1122,9 +1171,8 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
       const rawQ = data?.q?.trim() ?? "";
 
       // Discovery candidate pool with 30% / 30% / 40% cohort distribution when no search query
-      if (!rawQ) {
+      if (!rawQ && offset < DISCOVERY_POOL_LIMIT) {
         const { quantizeCoordForCache } = await import("./edge-cache.server");
-        const poolLimit = Math.min(1800, Math.max(300, Math.ceil((offset + pageSize) / 240) * 300));
         const candidates = await getCachedDiscoveryCandidates(sb, {
           p_mode: "service",
           p_category: data?.category || null,
@@ -1137,28 +1185,13 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           p_viewer_country_code: (data as any)?.viewer_country_code || (data as any)?.country_code || null,
           p_viewer_lat: quantizeCoordForCache((data as any)?.user_lat, 0.1),
           p_viewer_lng: quantizeCoordForCache((data as any)?.user_lng, 0.1),
-        }, poolLimit);
+        }, DISCOVERY_POOL_LIMIT);
 
         if (candidates && candidates.length > 0) {
           const rawCand = candidates as any[];
           const allocation = allocateThreeSectionDiscoveryPool(
             rawCand,
-            (item) => ({
-              id: item.id,
-              sellerKey: item.seller_slug || item.seller_id || item.seller_name || "seller",
-              categoryKey: item.category_name || item.category_slug || "category",
-              subcategoryKey: item.subcategory_name || item.subcategory_slug || null,
-              baseScore: Number(item.base_score ?? 1),
-              qualityScore: Number(item.quality_score ?? 6),
-              freshnessTimestamp: item.last_discovery_refresh_at ?? item.published_at,
-              publishedAt: item.published_at,
-              isVerifiedSeller: Boolean(item.seller_verified),
-              locationTier: item.location_tier !== null ? Number(item.location_tier) : null,
-              distanceKm: item.distance_km !== null ? Number(item.distance_km) : null,
-              visibilityMultiplier: item.visibility_multiplier !== undefined && item.visibility_multiplier !== null ? Number(item.visibility_multiplier) : null,
-              isPromoted: Boolean(item.is_promoted),
-              visibilityTier: item.visibility_tier ?? null,
-            }),
+            mapDiscoveryCandidateMeta,
             {
               seed: data?.seed?.trim() || "zitro-services-discovery",
               sellerCooldownTarget: 10,
@@ -1219,7 +1252,7 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
               pagedItems.map((item) => item.primary_media_path),
             );
 
-            safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+            safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=30, stale-while-revalidate=60");
             return {
               items: pagedItems.map((item) => ({
                 ...item,
@@ -1603,7 +1636,7 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
           .neq("id", catRow.id)
           .order("sort_order")
           .limit(24),
-        (sb as any).rpc("get_active_taxonomy_counts_v1"),
+        getCachedActiveTaxonomyCounts(sb),
       ]);
 
       const countPayload = (countsRes?.data ?? {}) as {

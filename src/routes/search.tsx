@@ -1172,7 +1172,7 @@ function SearchPage() {
                   <ListingCard 
                     key={`p-${item.data.listing_id || item.data.id}`} 
                     l={item.data} 
-                    onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: (item.data.id || item.data.listing_id)!, entityType: 'product', rankPosition: idx + 1, sourceComponent: 'search_mixed' })} 
+                    onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: (item.data.id || item.data.listing_id)!, sellerId: item.data.seller_id ?? null, entityType: 'product', rankPosition: idx + 1, sourceComponent: 'search_mixed' })} 
                   />
                 ) : (
                   <ServiceCard
@@ -1200,7 +1200,7 @@ function SearchPage() {
                       seller_plan_name: item.data.seller_plan_name ?? null,
                       seller_plan_icon_key: item.data.seller_plan_icon_key ?? null,
                     }}
-                    onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: item.data.id, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_mixed' })}
+                    onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: item.data.id, sellerId: item.data.seller_id ?? null, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_mixed' })}
                   />
                 )
               )}
@@ -1247,7 +1247,7 @@ function SearchPage() {
                           seller_plan_name: p.seller_plan_name ?? null,
                           seller_plan_icon_key: p.seller_plan_icon_key ?? null,
                         }}
-                        onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: p.id, entityType: 'product', rankPosition: idx + 1, sourceComponent: 'search_products_tab' })}
+                        onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: p.id, sellerId: (p as any).seller_id ?? null, entityType: 'product', rankPosition: idx + 1, sourceComponent: 'search_products_tab' })}
                       />
                       {p.distance_km != null && (
                         <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">
@@ -1316,7 +1316,7 @@ function SearchPage() {
                           seller_plan_name: s.seller_plan_name ?? null,
                           seller_plan_icon_key: s.seller_plan_icon_key ?? null,
                         }}
-                        onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: s.id, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_services_tab' })}
+                        onSelect={() => trackSearchResultClick({ searchEventId: lastSearchEventId, entityId: s.id, sellerId: (s as any).seller_id ?? null, entityType: 'service', rankPosition: idx + 1, sourceComponent: 'search_services_tab' })}
                       />
                       {s.distance_km != null && (
                         <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground px-2">

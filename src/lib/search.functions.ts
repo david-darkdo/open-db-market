@@ -19,33 +19,50 @@ async function attachSearchBadgeMarks<T extends { seller_slug?: string | null }>
   sb: any,
   items: T[],
 ): Promise<Array<T & { seller_id?: string | null; seller_avatar_path?: string | null; seller_plan_name?: string | null; seller_plan_icon_key?: string | null }>> {
-  const slugs = [...new Set(items.map((i) => i.seller_slug).filter((s): s is string => Boolean(s)))];
+  const slugs = [...new Set(items.map((i) => i.seller_slug).filter((s): s is string => Boolean(s)))].sort();
   if (!slugs.length) return items as any;
-  const { data: stores } = await sb
-    .from("storefronts")
-    .select("slug,seller_id,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
-    .in("slug", slugs);
-  const storeBySlug = new Map<string, { seller_id: string; avatar_path: string | null }>();
-  const sellerIds: string[] = [];
-  for (const st of (stores ?? []) as any[]) {
-    if (st?.slug && st?.seller_id) {
-      storeBySlug.set(st.slug, {
-        seller_id: st.seller_id,
-        avatar_path: st.avatar?.storage_path ?? null,
-      });
-      sellerIds.push(st.seller_id);
-    }
-  }
-  const uniqueIds = [...new Set(sellerIds)];
-  const { data: activeMarks } = uniqueIds.length
-    ? await (sb as any).rpc("public_active_seller_plan_marks", { p_seller_ids: uniqueIds })
-    : { data: [] };
-  const markBySeller = new Map<string, { plan_name: string; icon_key: string | null }>();
-  for (const m of (activeMarks ?? []) as any[]) {
-    if (m?.seller_id && !markBySeller.has(m.seller_id)) {
-      markBySeller.set(m.seller_id, { plan_name: m.plan_name, icon_key: m.icon_key ?? null });
-    }
-  }
+  const { cachedEdgeJson } = await import("./edge-cache.server");
+  const resolved = await cachedEdgeJson<{
+    stores: Array<[string, { seller_id: string; avatar_path: string | null }]>;
+    marks: Array<[string, { plan_name: string; icon_key: string | null }]>;
+  }>({
+    key: `search-badges:v1:${slugs.join(",")}`,
+    sMaxAge: 60,
+    staleWhileRevalidate: 180,
+    shouldCache: (v) => v.stores.length > 0,
+    loader: async () => {
+      const { data: stores } = await sb
+        .from("storefronts")
+        .select("slug,seller_id,avatar:media_assets!storefronts_avatar_media_id_fkey(storage_path)")
+        .in("slug", slugs);
+      const storeEntries: Array<[string, { seller_id: string; avatar_path: string | null }]> = [];
+      const sellerIds: string[] = [];
+      for (const st of (stores ?? []) as any[]) {
+        if (st?.slug && st?.seller_id) {
+          storeEntries.push([
+            st.slug,
+            { seller_id: st.seller_id, avatar_path: st.avatar?.storage_path ?? null },
+          ]);
+          sellerIds.push(st.seller_id);
+        }
+      }
+      const uniqueIds = [...new Set(sellerIds)];
+      const { data: activeMarks } = uniqueIds.length
+        ? await (sb as any).rpc("public_active_seller_plan_marks", { p_seller_ids: uniqueIds })
+        : { data: [] };
+      const markEntries: Array<[string, { plan_name: string; icon_key: string | null }]> = [];
+      const seen = new Set<string>();
+      for (const m of (activeMarks ?? []) as any[]) {
+        if (m?.seller_id && !seen.has(m.seller_id)) {
+          seen.add(m.seller_id);
+          markEntries.push([m.seller_id, { plan_name: m.plan_name, icon_key: m.icon_key ?? null }]);
+        }
+      }
+      return { stores: storeEntries, marks: markEntries };
+    },
+  });
+  const storeBySlug = new Map(resolved.stores);
+  const markBySeller = new Map(resolved.marks);
   return items.map((item) => {
     const st = item.seller_slug ? storeBySlug.get(item.seller_slug) : undefined;
     const mark = st ? markBySeller.get(st.seller_id) : undefined;
@@ -316,8 +333,19 @@ async function resolveUnifiedSearchLocation(
       const { isGeoFlagEnabled } = await import("./feature-flags.server");
       const searchV3 = await isGeoFlagEnabled("ff_geo_location_search_v3");
       if (searchV3) {
-        const { data: ctx } = await sb.rpc("resolve_search_location_context_v1", {
-          p_query: input.q.trim(),
+        const { cachedEdgeJson } = await import("./edge-cache.server");
+        const trimmedQ = input.q.trim();
+        const ctx = await cachedEdgeJson<any>({
+          key: `search-loc-ctx:v1:${trimmedQ.toLowerCase()}`,
+          sMaxAge: 300,
+          staleWhileRevalidate: 900,
+          shouldCache: (v) => v !== undefined,
+          loader: async () => {
+            const { data: rpcCtx } = await sb.rpc("resolve_search_location_context_v1", {
+              p_query: trimmedQ,
+            });
+            return rpcCtx ?? null;
+          },
         });
         if (ctx) {
           resolvedViaDb = true;
@@ -391,8 +419,8 @@ export const searchProductsV2Fn = createServerFn({ method: "GET" })
 
       const result = await cachedEdgeJson({
         key: cacheKey,
-        sMaxAge: 60,
-        staleWhileRevalidate: 300,
+        sMaxAge: 30,
+        staleWhileRevalidate: 60,
         shouldCache: (v) => v.items.length > 0 || v.total === 0,
         loader: async () => {
           const sb = await db();
@@ -430,7 +458,7 @@ export const searchProductsV2Fn = createServerFn({ method: "GET" })
           return { items, total, hasMore };
         },
       });
-      safeSetSearchCacheHeader("public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+      safeSetSearchCacheHeader("public, max-age=0, s-maxage=30, stale-while-revalidate=60");
       return result;
     } catch (err) {
       console.error("searchProductsV2Fn exception:", err);
@@ -465,8 +493,8 @@ export const searchServicesV2Fn = createServerFn({ method: "GET" })
 
       const result = await cachedEdgeJson({
         key: cacheKey,
-        sMaxAge: 60,
-        staleWhileRevalidate: 300,
+        sMaxAge: 30,
+        staleWhileRevalidate: 60,
         shouldCache: (v) => v.items.length > 0 || v.total === 0,
         loader: async () => {
           const sb = await db();
@@ -511,7 +539,7 @@ export const searchServicesV2Fn = createServerFn({ method: "GET" })
           return { items, total, hasMore };
         },
       });
-      safeSetSearchCacheHeader("public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+      safeSetSearchCacheHeader("public, max-age=0, s-maxage=30, stale-while-revalidate=60");
       return result;
     } catch (err) {
       console.error("searchServicesV2Fn exception:", err);

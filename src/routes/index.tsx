@@ -45,6 +45,8 @@ const productFeedFirstPageQuery = (
       viewerCountry ?? '',
       viewerState ?? '',
       viewerCity ?? '',
+      viewerLat ?? '',
+      viewerLng ?? '',
     ],
     queryFn: () =>
       searchListingsFn({
@@ -90,6 +92,8 @@ const serviceFeedFirstPageQuery = (
       viewerCountry ?? '',
       viewerState ?? '',
       viewerCity ?? '',
+      viewerLat ?? '',
+      viewerLng ?? '',
     ],
     queryFn: () =>
       getServicesMarketplaceFn({
@@ -290,6 +294,8 @@ function Home() {
       viewerCountry ?? '',
       viewerState ?? '',
       viewerCity ?? '',
+      viewerLat ?? '',
+      viewerLng ?? '',
     ],
     enabled: mode === 'product',
     initialPageParam: 1,
@@ -357,6 +363,8 @@ function Home() {
       viewerCountry ?? '',
       viewerState ?? '',
       viewerCity ?? '',
+      viewerLat ?? '',
+      viewerLng ?? '',
     ],
     enabled: mode === 'service' || shouldLoadAppendedServices,
     initialPageParam: 1,
