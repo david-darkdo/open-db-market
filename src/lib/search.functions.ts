@@ -1,5 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
+import { setResponseHeader } from "@tanstack/react-start/server";
 import { normalizeMarketplaceSearchQuery } from "./discovery";
+
+function safeSetSearchCacheHeader(value: string) {
+  try {
+    setResponseHeader("Cache-Control", value);
+  } catch {
+    // Ignore outside active HTTP context (e.g. unit tests)
+  }
+}
 
 async function db() {
   const { publicDb } = await import("./public-db.server");
@@ -357,43 +366,72 @@ export const searchProductsV2Fn = createServerFn({ method: "GET" })
   .inputValidator((i?: SearchProductsV2Input) => i ?? {})
   .handler(async ({ data }) => {
     try {
-      const sb = await db();
       const limit = Math.max(1, Math.min(data?.limit ?? 24, 60));
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
+      const { cachedEdgeJson, quantizeCoordForCache } = await import("./edge-cache.server");
+      const cacheKey = `v2-prod:${JSON.stringify({
+        q: data?.q?.trim().toLowerCase() || "",
+        cat: data?.category || "",
+        sub: data?.subcategory || "",
+        min: data?.minPrice ?? null,
+        max: data?.maxPrice ?? null,
+        c: data?.countryCode || "",
+        s: data?.state || "",
+        ci: data?.city || "",
+        vc: data?.viewerCountryCode || "",
+        vs: data?.viewerState || "",
+        vci: data?.viewerCity || "",
+        lat: quantizeCoordForCache(data?.lat, 0.1),
+        lng: quantizeCoordForCache(data?.lng, 0.1),
+        eg: data?.expandGlobal ?? true,
+        limit,
+        page,
+      })}`;
 
-      const locCtx = await resolveUnifiedSearchLocation(sb, data);
+      const result = await cachedEdgeJson({
+        key: cacheKey,
+        sMaxAge: 60,
+        staleWhileRevalidate: 300,
+        shouldCache: (v) => v.items.length > 0 || v.total === 0,
+        loader: async () => {
+          const sb = await db();
+          const locCtx = await resolveUnifiedSearchLocation(sb, data);
 
-      const args = {
-        p_query: locCtx.queryText,
-        p_category: data?.category || null,
-        p_subcategory: data?.subcategory || null,
-        p_min_price: data?.minPrice ?? null,
-        p_max_price: data?.maxPrice ?? null,
-        p_city: locCtx.p_city,
-        p_state: locCtx.p_state,
-        p_country_code: locCtx.p_country_code,
-        p_user_lat: locCtx.p_user_lat,
-        p_user_lng: locCtx.p_user_lng,
-        p_viewer_city: locCtx.p_viewer_city,
-        p_viewer_state: locCtx.p_viewer_state,
-        p_viewer_country_code: locCtx.p_viewer_country_code,
-        p_expand_global: locCtx.p_expand_global,
-        p_limit: limit,
-        p_offset: offset,
-      };
+          const args = {
+            p_query: locCtx.queryText,
+            p_category: data?.category || null,
+            p_subcategory: data?.subcategory || null,
+            p_min_price: data?.minPrice ?? null,
+            p_max_price: data?.maxPrice ?? null,
+            p_city: locCtx.p_city,
+            p_state: locCtx.p_state,
+            p_country_code: locCtx.p_country_code,
+            p_user_lat: quantizeCoordForCache(locCtx.p_user_lat, 0.1),
+            p_user_lng: quantizeCoordForCache(locCtx.p_user_lng, 0.1),
+            p_viewer_city: locCtx.p_viewer_city,
+            p_viewer_state: locCtx.p_viewer_state,
+            p_viewer_country_code: locCtx.p_viewer_country_code,
+            p_expand_global: locCtx.p_expand_global,
+            p_limit: limit,
+            p_offset: offset,
+          };
 
-      const { data: rows, error } = await (sb as any).rpc("search_products_v2", args);
-      if (error) {
-        console.error("search_products_v2 error:", error);
-        return { items: [] as ProductV2Item[], total: 0, hasMore: false };
-      }
+          const { data: rows, error } = await (sb as any).rpc("search_products_v2", args);
+          if (error) {
+            console.error("search_products_v2 error:", error);
+            return { items: [] as ProductV2Item[], total: 0, hasMore: false };
+          }
 
-      const items = await attachSearchBadgeMarks(sb, (rows ?? []) as ProductV2Item[]);
-      const total = items.length > 0 ? Number(items[0].total_count) : 0;
-      const hasMore = offset + items.length < total;
+          const items = await attachSearchBadgeMarks(sb, (rows ?? []) as ProductV2Item[]);
+          const total = items.length > 0 ? Number(items[0].total_count) : 0;
+          const hasMore = offset + items.length < total;
 
-      return { items, total, hasMore };
+          return { items, total, hasMore };
+        },
+      });
+      safeSetSearchCacheHeader("public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+      return result;
     } catch (err) {
       console.error("searchProductsV2Fn exception:", err);
       return { items: [] as ProductV2Item[], total: 0, hasMore: false };
@@ -404,50 +442,77 @@ export const searchServicesV2Fn = createServerFn({ method: "GET" })
   .inputValidator((i?: SearchServicesV2Input) => i ?? {})
   .handler(async ({ data }) => {
     try {
-      const sb = await db();
       const limit = Math.max(1, Math.min(data?.limit ?? 24, 60));
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
+      const { cachedEdgeJson, quantizeCoordForCache } = await import("./edge-cache.server");
+      const cacheKey = `v2-svc:${JSON.stringify({
+        q: data?.q?.trim().toLowerCase() || "",
+        cat: data?.category || "",
+        sub: data?.subcategory || "",
+        c: data?.countryCode || "",
+        s: data?.state || "",
+        ci: data?.city || "",
+        vc: data?.viewerCountryCode || "",
+        vs: data?.viewerState || "",
+        vci: data?.viewerCity || "",
+        lat: quantizeCoordForCache(data?.lat, 0.1),
+        lng: quantizeCoordForCache(data?.lng, 0.1),
+        eg: data?.expandGlobal ?? true,
+        limit,
+        page,
+      })}`;
 
-      const locCtx = await resolveUnifiedSearchLocation(sb, data);
+      const result = await cachedEdgeJson({
+        key: cacheKey,
+        sMaxAge: 60,
+        staleWhileRevalidate: 300,
+        shouldCache: (v) => v.items.length > 0 || v.total === 0,
+        loader: async () => {
+          const sb = await db();
+          const locCtx = await resolveUnifiedSearchLocation(sb, data);
 
-      const args = {
-        p_query: locCtx.queryText,
-        p_category: data?.category || null,
-        p_subcategory: data?.subcategory || null,
-        p_city: locCtx.p_city,
-        p_state: locCtx.p_state,
-        p_country_code: locCtx.p_country_code,
-        p_user_lat: locCtx.p_user_lat,
-        p_user_lng: locCtx.p_user_lng,
-        p_viewer_city: locCtx.p_viewer_city,
-        p_viewer_state: locCtx.p_viewer_state,
-        p_viewer_country_code: locCtx.p_viewer_country_code,
-        p_expand_global: locCtx.p_expand_global,
-        p_limit: limit,
-        p_offset: offset,
-      };
+          const args = {
+            p_query: locCtx.queryText,
+            p_category: data?.category || null,
+            p_subcategory: data?.subcategory || null,
+            p_city: locCtx.p_city,
+            p_state: locCtx.p_state,
+            p_country_code: locCtx.p_country_code,
+            p_user_lat: quantizeCoordForCache(locCtx.p_user_lat, 0.1),
+            p_user_lng: quantizeCoordForCache(locCtx.p_user_lng, 0.1),
+            p_viewer_city: locCtx.p_viewer_city,
+            p_viewer_state: locCtx.p_viewer_state,
+            p_viewer_country_code: locCtx.p_viewer_country_code,
+            p_expand_global: locCtx.p_expand_global,
+            p_limit: limit,
+            p_offset: offset,
+          };
 
-      const { data: rows, error } = await (sb as any).rpc("search_services_v2", args);
-      if (error) {
-        console.error("search_services_v2 error:", error);
-        return { items: [] as ServiceV2Item[], total: 0, hasMore: false };
-      }
+          const { data: rows, error } = await (sb as any).rpc("search_services_v2", args);
+          if (error) {
+            console.error("search_services_v2 error:", error);
+            return { items: [] as ServiceV2Item[], total: 0, hasMore: false };
+          }
 
-      const { resolveMediaKindsByPath } = await import("./public-db.server");
-      const rawRows = (rows ?? []) as ServiceV2Item[];
-      const [badgeItems, kindMap] = await Promise.all([
-        attachSearchBadgeMarks(sb, rawRows),
-        resolveMediaKindsByPath(sb, rawRows.map((r) => r.media_path)),
-      ]);
-      const items = badgeItems.map((item) => ({
-        ...item,
-        primary_media_kind: (item.media_path ? kindMap.get(item.media_path) : undefined) ?? "image",
-      }));
-      const total = items.length > 0 ? Number(items[0].total_count) : 0;
-      const hasMore = offset + items.length < total;
+          const { resolveMediaKindsByPath } = await import("./public-db.server");
+          const rawRows = (rows ?? []) as ServiceV2Item[];
+          const [badgeItems, kindMap] = await Promise.all([
+            attachSearchBadgeMarks(sb, rawRows),
+            resolveMediaKindsByPath(sb, rawRows.map((r) => r.media_path)),
+          ]);
+          const items = badgeItems.map((item) => ({
+            ...item,
+            primary_media_kind: (item.media_path ? kindMap.get(item.media_path) : undefined) ?? "image",
+          }));
+          const total = items.length > 0 ? Number(items[0].total_count) : 0;
+          const hasMore = offset + items.length < total;
 
-      return { items, total, hasMore };
+          return { items, total, hasMore };
+        },
+      });
+      safeSetSearchCacheHeader("public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+      return result;
     } catch (err) {
       console.error("searchServicesV2Fn exception:", err);
       return { items: [] as ServiceV2Item[], total: 0, hasMore: false };
@@ -458,39 +523,63 @@ export const searchProvidersV2Fn = createServerFn({ method: "GET" })
   .inputValidator((i?: SearchProvidersV2Input) => i ?? {})
   .handler(async ({ data }) => {
     try {
-      const sb = await db();
       const limit = Math.max(1, Math.min(data?.limit ?? 24, 60));
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
+      const { cachedEdgeJson, quantizeCoordForCache } = await import("./edge-cache.server");
+      const cacheKey = `v2-prov:${JSON.stringify({
+        q: data?.q?.trim().toLowerCase() || "",
+        c: data?.countryCode || "",
+        s: data?.state || "",
+        ci: data?.city || "",
+        vc: data?.viewerCountryCode || "",
+        vs: data?.viewerState || "",
+        vci: data?.viewerCity || "",
+        lat: quantizeCoordForCache(data?.lat, 0.1),
+        lng: quantizeCoordForCache(data?.lng, 0.1),
+        eg: data?.expandGlobal ?? true,
+        limit,
+        page,
+      })}`;
 
-      const locCtx = await resolveUnifiedSearchLocation(sb, data);
+      const result = await cachedEdgeJson({
+        key: cacheKey,
+        sMaxAge: 60,
+        staleWhileRevalidate: 300,
+        loader: async () => {
+          const sb = await db();
+          const locCtx = await resolveUnifiedSearchLocation(sb, data);
 
-      const args = {
-        p_query: locCtx.queryText,
-        p_city: locCtx.p_city,
-        p_state: locCtx.p_state,
-        p_country_code: locCtx.p_country_code,
-        p_user_lat: locCtx.p_user_lat,
-        p_user_lng: locCtx.p_user_lng,
-        p_viewer_city: locCtx.p_viewer_city,
-        p_viewer_state: locCtx.p_viewer_state,
-        p_viewer_country_code: locCtx.p_viewer_country_code,
-        p_expand_global: locCtx.p_expand_global,
-        p_limit: limit,
-        p_offset: offset,
-      };
+          const args = {
+            p_query: locCtx.queryText,
+            p_city: locCtx.p_city,
+            p_state: locCtx.p_state,
+            p_country_code: locCtx.p_country_code,
+            p_user_lat: quantizeCoordForCache(locCtx.p_user_lat, 0.1),
+            p_user_lng: quantizeCoordForCache(locCtx.p_user_lng, 0.1),
+            p_viewer_city: locCtx.p_viewer_city,
+            p_viewer_state: locCtx.p_viewer_state,
+            p_viewer_country_code: locCtx.p_viewer_country_code,
+            p_expand_global: locCtx.p_expand_global,
+            p_limit: limit,
+            p_offset: offset,
+          };
 
-      const { data: rows, error } = await (sb as any).rpc("search_providers_v2", args);
-      if (error) {
-        console.error("search_providers_v2 error:", error);
-        return { items: [] as ProviderV2Item[], total: 0, hasMore: false };
-      }
+          const { data: rows, error } = await (sb as any).rpc("search_providers_v2", args);
+          if (error) {
+            console.error("search_providers_v2 error:", error);
+            return { items: [] as ProviderV2Item[], total: 0, hasMore: false };
+          }
 
-      const items = (rows ?? []) as ProviderV2Item[];
-      const total = items.length > 0 ? Number(items[0].total_count) : 0;
-      const hasMore = offset + items.length < total;
+          const items = (rows ?? []) as ProviderV2Item[];
+          const total = items.length > 0 ? Number(items[0].total_count) : 0;
+          const hasMore = offset + items.length < total;
 
-      return { items, total, hasMore };
+          return { items, total, hasMore };
+        },
+      });
+      safeSetSearchCacheHeader("public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+      return result;
     } catch (err) {
       console.error("searchProvidersV2Fn exception:", err);
       return { items: [] as ProviderV2Item[], total: 0, hasMore: false };
@@ -501,39 +590,63 @@ export const searchShowroomsV2Fn = createServerFn({ method: "GET" })
   .inputValidator((i?: SearchShowroomsV2Input) => i ?? {})
   .handler(async ({ data }) => {
     try {
-      const sb = await db();
       const limit = Math.max(1, Math.min(data?.limit ?? 24, 60));
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
+      const { cachedEdgeJson, quantizeCoordForCache } = await import("./edge-cache.server");
+      const cacheKey = `v2-show:${JSON.stringify({
+        q: data?.q?.trim().toLowerCase() || "",
+        c: data?.countryCode || "",
+        s: data?.state || "",
+        ci: data?.city || "",
+        vc: data?.viewerCountryCode || "",
+        vs: data?.viewerState || "",
+        vci: data?.viewerCity || "",
+        lat: quantizeCoordForCache(data?.lat, 0.1),
+        lng: quantizeCoordForCache(data?.lng, 0.1),
+        eg: data?.expandGlobal ?? true,
+        limit,
+        page,
+      })}`;
 
-      const locCtx = await resolveUnifiedSearchLocation(sb, data);
+      const result = await cachedEdgeJson({
+        key: cacheKey,
+        sMaxAge: 60,
+        staleWhileRevalidate: 300,
+        loader: async () => {
+          const sb = await db();
+          const locCtx = await resolveUnifiedSearchLocation(sb, data);
 
-      const args = {
-        p_query: locCtx.queryText,
-        p_city: locCtx.p_city,
-        p_state: locCtx.p_state,
-        p_country_code: locCtx.p_country_code,
-        p_user_lat: locCtx.p_user_lat,
-        p_user_lng: locCtx.p_user_lng,
-        p_viewer_city: locCtx.p_viewer_city,
-        p_viewer_state: locCtx.p_viewer_state,
-        p_viewer_country_code: locCtx.p_viewer_country_code,
-        p_expand_global: locCtx.p_expand_global,
-        p_limit: limit,
-        p_offset: offset,
-      };
+          const args = {
+            p_query: locCtx.queryText,
+            p_city: locCtx.p_city,
+            p_state: locCtx.p_state,
+            p_country_code: locCtx.p_country_code,
+            p_user_lat: quantizeCoordForCache(locCtx.p_user_lat, 0.1),
+            p_user_lng: quantizeCoordForCache(locCtx.p_user_lng, 0.1),
+            p_viewer_city: locCtx.p_viewer_city,
+            p_viewer_state: locCtx.p_viewer_state,
+            p_viewer_country_code: locCtx.p_viewer_country_code,
+            p_expand_global: locCtx.p_expand_global,
+            p_limit: limit,
+            p_offset: offset,
+          };
 
-      const { data: rows, error } = await (sb as any).rpc("search_showrooms_v2", args);
-      if (error) {
-        console.error("search_showrooms_v2 error:", error);
-        return { items: [] as ShowroomV2Item[], total: 0, hasMore: false };
-      }
+          const { data: rows, error } = await (sb as any).rpc("search_showrooms_v2", args);
+          if (error) {
+            console.error("search_showrooms_v2 error:", error);
+            return { items: [] as ShowroomV2Item[], total: 0, hasMore: false };
+          }
 
-      const items = (rows ?? []) as ShowroomV2Item[];
-      const total = items.length > 0 ? Number(items[0].total_count) : 0;
-      const hasMore = offset + items.length < total;
+          const items = (rows ?? []) as ShowroomV2Item[];
+          const total = items.length > 0 ? Number(items[0].total_count) : 0;
+          const hasMore = offset + items.length < total;
 
-      return { items, total, hasMore };
+          return { items, total, hasMore };
+        },
+      });
+      safeSetSearchCacheHeader("public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+      return result;
     } catch (err) {
       console.error("searchShowroomsV2Fn exception:", err);
       return { items: [] as ShowroomV2Item[], total: 0, hasMore: false };
@@ -544,58 +657,84 @@ export const searchLocationFeedV2Fn = createServerFn({ method: "GET" })
   .inputValidator((i?: SearchLocationFeedV2Input) => i ?? {})
   .handler(async ({ data }) => {
     try {
-      const sb = await db();
       const limit = Math.max(1, Math.min(data?.limit ?? 24, 100));
       const page = Math.max(1, Math.floor(data?.page ?? 1));
       const offset = (page - 1) * limit;
+      const { cachedEdgeJson, quantizeCoordForCache } = await import("./edge-cache.server");
+      const cacheKey = `v2-loc:${JSON.stringify({
+        q: data?.q?.trim().toLowerCase() || "",
+        cat: data?.category || "",
+        c: data?.countryCode || "",
+        s: data?.state || "",
+        ci: data?.city || "",
+        minLat: quantizeCoordForCache(data?.minLat, 0.05),
+        maxLat: quantizeCoordForCache(data?.maxLat, 0.05),
+        minLng: quantizeCoordForCache(data?.minLng, 0.05),
+        maxLng: quantizeCoordForCache(data?.maxLng, 0.05),
+        vlat: quantizeCoordForCache(data?.viewerLat, 0.1),
+        vlng: quantizeCoordForCache(data?.viewerLng, 0.1),
+        r: data?.radiusKm ?? null,
+        limit,
+        page,
+      })}`;
 
-      const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
-      const queryText = normalized?.raw || (data?.q ? data.q.trim() : null) || null;
+      const result = await cachedEdgeJson({
+        key: cacheKey,
+        sMaxAge: 60,
+        staleWhileRevalidate: 300,
+        loader: async () => {
+          const sb = await db();
+          const normalized = data?.q ? normalizeMarketplaceSearchQuery(data.q) : null;
+          const queryText = normalized?.raw || (data?.q ? data.q.trim() : null) || null;
 
-      const args = {
-        p_query: queryText,
-        p_min_lat: data?.minLat ?? null,
-        p_max_lat: data?.maxLat ?? null,
-        p_min_lng: data?.minLng ?? null,
-        p_max_lng: data?.maxLng ?? null,
-        p_category: data?.category || null,
-        p_limit: limit,
-        p_offset: offset,
-        p_city: data?.city || null,
-        p_state: data?.state || null,
-        p_country_code: data?.countryCode || null,
-        p_viewer_lat: data?.viewerLat ?? null,
-        p_viewer_lng: data?.viewerLng ?? null,
-        p_radius_km: data?.radiusKm ?? null,
-      };
+          const args = {
+            p_query: queryText,
+            p_min_lat: data?.minLat ?? null,
+            p_max_lat: data?.maxLat ?? null,
+            p_min_lng: data?.minLng ?? null,
+            p_max_lng: data?.maxLng ?? null,
+            p_category: data?.category || null,
+            p_limit: limit,
+            p_offset: offset,
+            p_city: data?.city || null,
+            p_state: data?.state || null,
+            p_country_code: data?.countryCode || null,
+            p_viewer_lat: data?.viewerLat ?? null,
+            p_viewer_lng: data?.viewerLng ?? null,
+            p_radius_km: data?.radiusKm ?? null,
+          };
 
-      const { data: rows, error } = await (sb as any).rpc("search_location_feed_nearby_v3", args);
-      if (error) {
-        console.error("search_location_feed_v2 error:", error);
-        return { items: [] as LocationFeedV2Item[], total: 0, hasMore: false };
-      }
+          const { data: rows, error } = await (sb as any).rpc("search_location_feed_nearby_v3", args);
+          if (error) {
+            console.error("search_location_feed_v2 error:", error);
+            return { items: [] as LocationFeedV2Item[], total: 0, hasMore: false };
+          }
 
-      const { resolveMediaKindsByPath } = await import("./public-db.server");
-      const rawRows = (rows ?? []) as LocationFeedV2Item[];
-      const [badgeItems, kindMap] = await Promise.all([
-        attachSearchBadgeMarks(sb, rawRows),
-        resolveMediaKindsByPath(
-          sb,
-          rawRows.filter((r) => r.entity_type === "service").map((r) => r.primary_media_path),
-        ),
-      ]);
-      const items = badgeItems.map((item) =>
-        item.entity_type === "service"
-          ? {
-              ...item,
-              primary_media_kind: (item.primary_media_path ? kindMap.get(item.primary_media_path) : undefined) ?? "image",
-            }
-          : item,
-      );
-      const total = items.length > 0 ? Number(items[0].total_count) : 0;
-      const hasMore = offset + items.length < total;
+          const { resolveMediaKindsByPath } = await import("./public-db.server");
+          const rawRows = (rows ?? []) as LocationFeedV2Item[];
+          const [badgeItems, kindMap] = await Promise.all([
+            attachSearchBadgeMarks(sb, rawRows),
+            resolveMediaKindsByPath(
+              sb,
+              rawRows.filter((r) => r.entity_type === "service").map((r) => r.primary_media_path),
+            ),
+          ]);
+          const items = badgeItems.map((item) =>
+            item.entity_type === "service"
+              ? {
+                  ...item,
+                  primary_media_kind: (item.primary_media_path ? kindMap.get(item.primary_media_path) : undefined) ?? "image",
+                }
+              : item,
+          );
+          const total = items.length > 0 ? Number(items[0].total_count) : 0;
+          const hasMore = offset + items.length < total;
 
-      return { items, total, hasMore };
+          return { items, total, hasMore };
+        },
+      });
+      safeSetSearchCacheHeader("public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+      return result;
     } catch (err) {
       console.error("searchLocationFeedV2Fn exception:", err);
       return { items: [] as LocationFeedV2Item[], total: 0, hasMore: false };
@@ -685,13 +824,24 @@ export const searchLocationsFn = createServerFn({ method: "POST" })
 export const listCountriesFn = createServerFn({ method: "GET" })
   .handler(async () => {
     try {
-      const sb = await db();
-      const { data: rows, error } = await (sb as any).rpc("geo_list_countries", { p_query: null, p_limit: 250, p_offset: 0 });
-      if (error) {
-        console.error("listCountries error:", error);
-        return { countries: [] };
-      }
-      return { countries: rows || [] };
+      const { cachedEdgeJson } = await import("./edge-cache.server");
+      const result = await cachedEdgeJson({
+        key: "geo-countries:v1",
+        sMaxAge: 600,
+        staleWhileRevalidate: 1800,
+        shouldCache: (v) => v.countries.length > 0,
+        loader: async () => {
+          const sb = await db();
+          const { data: rows, error } = await (sb as any).rpc("geo_list_countries", { p_query: null, p_limit: 250, p_offset: 0 });
+          if (error) {
+            console.error("listCountries error:", error);
+            return { countries: [] };
+          }
+          return { countries: rows || [] };
+        },
+      });
+      safeSetSearchCacheHeader("public, max-age=0, s-maxage=600, stale-while-revalidate=1800");
+      return result;
     } catch (err: any) {
       console.error("listCountriesFn exception:", err);
       return { countries: [] };
@@ -702,13 +852,24 @@ export const listRegionsFn = createServerFn({ method: "POST" })
   .inputValidator((i: { countryCode: string }) => i)
   .handler(async ({ data }) => {
     try {
-      const sb = await db();
-      const { data: rows, error } = await (sb as any).rpc("geo_list_regions", { p_country_code: data.countryCode, p_query: null, p_limit: 250, p_offset: 0 });
-      if (error) {
-        console.error("listRegions error:", error);
-        return { regions: [] };
-      }
-      return { regions: rows || [] };
+      const cc = (data.countryCode || "").trim().toUpperCase();
+      if (!cc) return { regions: [] };
+      const { cachedEdgeJson } = await import("./edge-cache.server");
+      return await cachedEdgeJson({
+        key: `geo-regions:${cc}`,
+        sMaxAge: 600,
+        staleWhileRevalidate: 1800,
+        shouldCache: (v) => v.regions.length > 0,
+        loader: async () => {
+          const sb = await db();
+          const { data: rows, error } = await (sb as any).rpc("geo_list_regions", { p_country_code: cc, p_query: null, p_limit: 250, p_offset: 0 });
+          if (error) {
+            console.error("listRegions error:", error);
+            return { regions: [] };
+          }
+          return { regions: rows || [] };
+        },
+      });
     } catch (err: any) {
       console.error("listRegionsFn exception:", err);
       return { regions: [] };

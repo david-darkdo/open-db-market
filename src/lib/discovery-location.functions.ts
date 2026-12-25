@@ -97,6 +97,93 @@ export type DiscoveryBootstrapResult = {
   edgeLocation: CanonicalLocation | null;
 };
 
+async function resolveDiscoveryBootstrapInternal(opts?: {
+  setPrivateHeader?: boolean;
+}): Promise<DiscoveryBootstrapResult> {
+  if (opts?.setPrivateHeader) {
+    try {
+      setResponseHeader("Cache-Control", "private, no-store");
+    } catch {
+      // Safe outside active HTTP response context
+    }
+  }
+
+  const { getGeoFeatureFlags } = await import("./feature-flags.server");
+  const flags = await getGeoFeatureFlags();
+  const request = (() => {
+    try {
+      return getRequest();
+    } catch {
+      return undefined;
+    }
+  })();
+
+  const cookiePayload = parseDiscoveryCookieHeader(request?.headers.get("cookie"));
+  let edgeLocation: CanonicalLocation | null = null;
+
+  const edge = extractCloudflareEdgeGeo(request);
+  if (edge && (edge.countryCode || edge.cityName || (edge.latitude !== null && edge.longitude !== null))) {
+    try {
+      const { cachedEdgeJson, quantizeCoordForCache } = await import("./edge-cache.server");
+      const qLat = quantizeCoordForCache(edge.latitude, 0.1);
+      const qLng = quantizeCoordForCache(edge.longitude, 0.1);
+      const edgeCacheKey = `edge-loc:${(edge.countryCode || "xx").toLowerCase()}:${(edge.regionName || "any").toLowerCase()}:${(edge.cityName || "any").toLowerCase()}:${qLat ?? "n"}:${qLng ?? "n"}`;
+
+      edgeLocation = await cachedEdgeJson<CanonicalLocation | null>({
+        key: edgeCacheKey,
+        sMaxAge: 300,
+        staleWhileRevalidate: 900,
+        shouldCache: (v) => v !== null,
+        loader: async () => {
+          const { publicDb } = await import("./public-db.server");
+          const sb = publicDb();
+          const { data: rows } = await (sb as any).rpc("resolve_edge_location_v1", {
+            p_country_code: edge.countryCode,
+            p_region_name: edge.regionName,
+            p_city_name: edge.cityName,
+            p_lat: edge.latitude,
+            p_lng: edge.longitude,
+          });
+          const first = Array.isArray(rows) ? rows[0] : null;
+          if (!first) return null;
+          return normalizeCanonicalLocationRow({
+            ...first,
+            location_precision: "approximate_ip",
+          });
+        },
+      });
+    } catch (err) {
+      console.warn("[discovery-location] edge location resolution fallback:", err);
+    }
+  }
+
+  if (cookiePayload) {
+    return { flags, resolved: cookiePayload, edgeLocation };
+  }
+
+  if (edgeLocation) {
+    return {
+      flags,
+      resolved: {
+        location: edgeLocation,
+        source: "edge",
+        updatedAt: Date.now(),
+      },
+      edgeLocation,
+    };
+  }
+
+  return {
+    flags,
+    resolved: {
+      location: WORLDWIDE_LOCATION,
+      source: "worldwide",
+      updatedAt: Date.now(),
+    },
+    edgeLocation: null,
+  };
+}
+
 /**
  * Resolve initial visitor discovery location safely on the server:
  *   1. Functional user selection cookie (`zm_disc_loc`) if set.
@@ -107,74 +194,15 @@ export type DiscoveryBootstrapResult = {
  * location cookie or edge detection can ever be cached and served to another visitor.
  */
 export const getDiscoveryBootstrapFn = createServerFn({ method: "GET" }).handler(
-  async (): Promise<DiscoveryBootstrapResult> => {
-    try {
-      setResponseHeader("Cache-Control", "private, no-store");
-    } catch {
-      // Safe outside active HTTP response context
-    }
+  async (): Promise<DiscoveryBootstrapResult> =>
+    resolveDiscoveryBootstrapInternal({ setPrivateHeader: true }),
+);
 
-    const { getGeoFeatureFlags } = await import("./feature-flags.server");
-    const flags = await getGeoFeatureFlags();
-    const request = (() => {
-      try {
-        return getRequest();
-      } catch {
-        return undefined;
-      }
-    })();
-
-    const cookiePayload = parseDiscoveryCookieHeader(request?.headers.get("cookie"));
-    let edgeLocation: CanonicalLocation | null = null;
-
-    const edge = extractCloudflareEdgeGeo(request);
-    if (edge && (edge.countryCode || edge.cityName || (edge.latitude !== null && edge.longitude !== null))) {
-      try {
-        const { publicDb } = await import("./public-db.server");
-        const sb = publicDb();
-        const { data: rows } = await (sb as any).rpc("resolve_edge_location_v1", {
-          p_country_code: edge.countryCode,
-          p_region_name: edge.regionName,
-          p_city_name: edge.cityName,
-          p_lat: edge.latitude,
-          p_lng: edge.longitude,
-        });
-        const first = Array.isArray(rows) ? rows[0] : null;
-        if (first) {
-          edgeLocation = normalizeCanonicalLocationRow({
-            ...first,
-            location_precision: "approximate_ip",
-          });
-        }
-      } catch (err) {
-        console.warn("[discovery-location] edge location resolution fallback:", err);
-      }
-    }
-
-    if (cookiePayload) {
-      return { flags, resolved: cookiePayload, edgeLocation };
-    }
-
-    if (edgeLocation) {
-      return {
-        flags,
-        resolved: {
-          location: edgeLocation,
-          source: "edge",
-          updatedAt: Date.now(),
-        },
-        edgeLocation,
-      };
-    }
-
-    return {
-      flags,
-      resolved: {
-        location: WORLDWIDE_LOCATION,
-        source: "worldwide",
-        updatedAt: Date.now(),
-      },
-      edgeLocation: null,
-    };
-  },
+/**
+ * Loader-safe variant used inside public route SSR loaders (`/`, `/search`) so it does not
+ * override outer HTML `Cache-Control` (outer Worker edge cache already keys by geo bucket).
+ */
+export const getLoaderDiscoveryContextFn = createServerFn({ method: "GET" }).handler(
+  async (): Promise<DiscoveryBootstrapResult> =>
+    resolveDiscoveryBootstrapInternal({ setPrivateHeader: false }),
 );

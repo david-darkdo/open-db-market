@@ -29,6 +29,7 @@ import { formatMoney, publicMediaUrl } from '@/lib/format';
 import { uploadMedia, signedUrls, type MySeller, slugify, SERVICE_MEDIA_ACCEPT } from '@/lib/seller';
 import { parseDbError } from '@/lib/db-errors';
 import { FileDropzone } from '@/components/FileDropzone';
+import { ValidationNotice } from '@/components/ValidationNotice';
 import { MEDIA_LIMITS, resolveMediaMime, resourceTypeForMime, validateUploadRequest } from '@/lib/media-policy';
 import { runUploadBatch, type UploadReporter } from '@/lib/upload-batch';
 import { attributeError, attributeValueColumns, fetchAllPages } from '@/lib/catalogue';
@@ -291,6 +292,7 @@ function ServiceWizard({
   const [attrValues, setAttrValues] = useState<Record<string, string>>({});
 
   const [busy, setBusy] = useState(false);
+  const [busyStage, setBusyStage] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const uploadLock = useRef(false);
@@ -459,6 +461,7 @@ function ServiceWizard({
     }
 
     setBusy(true);
+    setBusyStage('Saving service details…');
     setError('');
     setMessage('');
 
@@ -527,8 +530,8 @@ function ServiceWizard({
       }
 
       setCurrent(saved);
-      await qc.invalidateQueries({ queryKey: ['service-attr-values', saved.id] });
-      await onSaved(saved);
+      void qc.invalidateQueries({ queryKey: ['service-attr-values', saved.id] });
+      void onSaved(saved);
       setMessage('Service draft saved successfully.');
       return saved;
     } catch (err: any) {
@@ -536,13 +539,15 @@ function ServiceWizard({
       return null;
     } finally {
       setBusy(false);
+      setBusyStage('');
     }
   };
 
   // Publish Service
   const publishService = async () => {
     if (!title.trim() || !description.trim()) {
-      setError('Title and description are required to publish.');
+      setStep('details');
+      setError('Service title and description are required before publishing.');
       return;
     }
 
@@ -559,6 +564,7 @@ function ServiceWizard({
     if (!s) return;
 
     setBusy(true);
+    setBusyStage('Publishing to showroom…');
     setError('');
 
     try {
@@ -571,12 +577,13 @@ function ServiceWizard({
 
       if (pubErr) throw pubErr;
       setCurrent(data as ServiceRow);
-      await onSaved(data as ServiceRow);
+      void onSaved(data as ServiceRow);
       setMessage('Published! Your service is live on your showroom and in search.');
     } catch (err: any) {
       setError(parseDbError(err).message);
     } finally {
       setBusy(false);
+      setBusyStage('');
     }
   };
 
@@ -591,35 +598,46 @@ function ServiceWizard({
       }
       const serviceId = targetService.id;
       setBusy(true);
+      setBusyStage('Uploading portfolio media…');
       setError('');
       setMessage('');
-      let pos = mediaItems.length;
+      const basePos = mediaItems.length;
       const MAX_SERVICE_VIDEOS = 3;
-      let videoCount = mediaItems.filter((m: any) => m.media?.kind === 'video').length;
+      let plannedVideos = mediaItems.filter((m: any) => m.media?.kind === 'video').length;
+      const posByFile = new Map<File, number>();
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i]!;
+        const bad = validateUploadRequest('service', file);
+        if (bad) throw new Error(bad);
+        const mime = resolveMediaMime(file);
+        const rt = mime ? resourceTypeForMime(mime) : null;
+        if (rt === 'video') {
+          plannedVideos++;
+          if (plannedVideos > MAX_SERVICE_VIDEOS) {
+            throw new Error(`Maximum ${MAX_SERVICE_VIDEOS} videos allowed per service.`);
+          }
+        }
+        posByFile.set(file, basePos + i);
+      }
+
       const successful = await runUploadBatch(
         files,
         async (file, onProgress) => {
           const bad = validateUploadRequest('service', file);
           if (bad) throw new Error(bad);
-          const mime = resolveMediaMime(file);
-          const rt = mime ? resourceTypeForMime(mime) : null;
-          if (rt === 'video' && videoCount >= MAX_SERVICE_VIDEOS) {
-            throw new Error(`Maximum ${MAX_SERVICE_VIDEOS} videos allowed per service.`);
-          }
           await uploadMedia({
             target: { kind: 'service', id: serviceId },
             file,
-            position: pos,
+            position: posByFile.get(file) ?? basePos,
             onProgress,
           });
-          pos++;
-          if (rt === 'video') videoCount++;
         },
         report,
-        (err) => parseDbError(err).message
+        (err) => parseDbError(err).message,
+        { concurrency: 2 }
       );
       if (successful) {
-        await qc.invalidateQueries({
+        void qc.invalidateQueries({
           predicate: (q) =>
             ['service-media', 'seller-services', 'showroom', 'public-feed', 'public-search', 'seller-subscription-state'].includes(
               String(q.queryKey[0])
@@ -633,6 +651,7 @@ function ServiceWizard({
     } finally {
       uploadLock.current = false;
       setBusy(false);
+      setBusyStage('');
     }
   };
 
@@ -730,14 +749,16 @@ function ServiceWizard({
 
       {/* Notifications */}
       {error && (
-        <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive">
-          <p className="font-semibold">{error}</p>
-          {error.includes('Coin') || error.includes('6 ') || error.includes('3 ') ? (
-            <Button asChild size="sm" variant="outline" className="mt-2 text-xs">
-              <Link to="/wallet">Open Zitro Wallet</Link>
-            </Button>
-          ) : null}
-        </div>
+        <ValidationNotice
+          className="mt-4"
+          title="Please check your service details"
+          message={error}
+          items={
+            error.includes('title') || error.includes('description')
+              ? [{ label: error, step: 0, onJump: () => setStep('details') }]
+              : undefined
+          }
+        />
       )}
       {message && (
         <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-600">
@@ -1271,11 +1292,11 @@ function ServiceWizard({
             </Button>
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" disabled={busy} onClick={saveDraft}>
-                {busy ? 'Saving…' : 'Save as Draft'}
+                {busy ? (busyStage || 'Saving…') : 'Save as Draft'}
               </Button>
               <Button size="sm" disabled={busy} onClick={publishService}>
                 {busy
-                  ? 'Publishing…'
+                  ? (busyStage || 'Publishing…')
                   : current?.status === 'published'
                   ? 'Update Published Service'
                   : 'Publish to Showroom'}

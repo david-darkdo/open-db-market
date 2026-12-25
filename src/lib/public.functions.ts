@@ -42,17 +42,20 @@ async function fetchSellerPlanBadgeMap(
 }
 
 
-const discoveryFeedCache = new Map<string, { at: number; rows: any[] }>();
 async function getCachedDiscoveryCandidates(sb: any, args: Record<string, unknown>, limit: number) {
-  const key = JSON.stringify([args, limit]);
-  const cached = discoveryFeedCache.get(key);
-  if (cached && Date.now() - cached.at < 60_000) return cached.rows;
-  const { data, error } = await sb.rpc("get_discovery_feed_candidates_v3", { ...args, p_limit: limit });
-  if (error) throw error;
-  const rows = Array.isArray(data) ? data : [];
-  if (discoveryFeedCache.size >= 24) discoveryFeedCache.clear();
-  discoveryFeedCache.set(key, { at: Date.now(), rows });
-  return rows;
+  const { cachedEdgeJson } = await import("./edge-cache.server");
+  const key = `disc-v3:${JSON.stringify([args, limit])}`;
+  return cachedEdgeJson<any[]>({
+    key,
+    sMaxAge: 60,
+    staleWhileRevalidate: 300,
+    shouldCache: (rows) => Array.isArray(rows) && rows.length > 0,
+    loader: async () => {
+      const { data, error } = await sb.rpc("get_discovery_feed_candidates_v3", { ...args, p_limit: limit });
+      if (error) throw error;
+      return Array.isArray(data) ? data : [];
+    },
+  });
 }
 
 export const searchListingsFn = createServerFn({ method: "GET" })
@@ -62,9 +65,11 @@ export const searchListingsFn = createServerFn({ method: "GET" })
       const sb = await db();
       const pageSize = Math.max(1, Math.min(data?.limit ?? 24, 60));
       const page = Math.max(1, Math.floor(data?.page ?? 1));
+      const { quantizeCoordForCache } = await import("./edge-cache.server");
 
       // Discovery candidate pool with 30% / 30% / 40% cohort distribution when no search query
       if (!data?.q?.trim()) {
+        const poolLimit = Math.min(1800, Math.max(300, Math.ceil((page * pageSize) / 240) * 300));
         const candidates = await getCachedDiscoveryCandidates(sb, {
           p_mode: "product",
           p_category: data?.category || null,
@@ -75,9 +80,9 @@ export const searchListingsFn = createServerFn({ method: "GET" })
           p_viewer_city: data?.viewer_city || data?.city || null,
           p_viewer_state: data?.viewer_state || data?.state || null,
           p_viewer_country_code: data?.viewer_country_code || data?.country_code || null,
-          p_viewer_lat: data?.user_lat ?? null,
-          p_viewer_lng: data?.user_lng ?? null,
-        }, 3000);
+          p_viewer_lat: quantizeCoordForCache(data?.user_lat, 0.1),
+          p_viewer_lng: quantizeCoordForCache(data?.user_lng, 0.1),
+        }, poolLimit);
         if (candidates && candidates.length > 0) {
           const rawCand = candidates as any[];
           const allocation = allocateThreeSectionDiscoveryPool(
@@ -140,13 +145,15 @@ export const searchListingsFn = createServerFn({ method: "GET" })
           const total = Number(rawCand[0]?.total_candidates ?? formatted.length);
           const startIndex = (page - 1) * pageSize;
           const pagedRows = formatted.slice(startIndex, startIndex + pageSize);
-          const hasMore = startIndex + pagedRows.length < total && pagedRows.length > 0;
-
-          return {
-            rows: pagedRows,
-            total,
-            hasMore,
-          };
+          if (pagedRows.length > 0 || startIndex >= total) {
+            const hasMore = startIndex + pagedRows.length < total && pagedRows.length > 0;
+            safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+            return {
+              rows: pagedRows,
+              total,
+              hasMore,
+            };
+          }
         }
       }
 
@@ -282,67 +289,77 @@ export const searchListingsFn = createServerFn({ method: "GET" })
 
 export const getTaxonomyFn = createServerFn({ method: "GET" }).handler(async () => {
   try {
-    const sb = await db();
-    const [n, c, s, countsRes] = await Promise.all([
-      sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
-      sb.from("categories").select("id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path)").eq("is_active", true).order("sort_order"),
-      sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
-      (sb as any).rpc("get_active_taxonomy_counts_v1"),
-    ]);
-    const queryError = n.error || c.error || s.error || countsRes.error;
-    if (queryError) throw queryError;
+    const { cachedEdgeJson } = await import("./edge-cache.server");
+    const payload = await cachedEdgeJson({
+      key: "taxonomy:v1",
+      sMaxAge: 120,
+      staleWhileRevalidate: 600,
+      loader: async () => {
+        const sb = await db();
+        const [n, c, s, countsRes] = await Promise.all([
+          sb.from("niches").select("id,name,slug,mode,description").eq("is_active", true).order("sort_order"),
+          sb.from("categories").select("id,name,slug,niche_id,image_media_id,media:media_assets!categories_image_media_id_fkey(storage_path)").eq("is_active", true).order("sort_order"),
+          sb.from("subcategories").select("id,name,slug,category_id").eq("is_active", true).order("sort_order"),
+          (sb as any).rpc("get_active_taxonomy_counts_v1"),
+        ]);
+        const queryError = n.error || c.error || s.error || countsRes.error;
+        if (queryError) throw queryError;
 
-    const countPayload = (countsRes?.data ?? {}) as {
-      product_categories?: Array<{ category_id: string; count: number }>;
-      product_subcategories?: Array<{ subcategory_id: string; count: number }>;
-      service_categories?: Array<{ category_id: string; count: number }>;
-      service_subcategories?: Array<{ subcategory_id: string; count: number }>;
-    };
+        const countPayload = (countsRes?.data ?? {}) as {
+          product_categories?: Array<{ category_id: string; count: number }>;
+          product_subcategories?: Array<{ subcategory_id: string; count: number }>;
+          service_categories?: Array<{ category_id: string; count: number }>;
+          service_subcategories?: Array<{ subcategory_id: string; count: number }>;
+        };
 
-    const catCounts = new Map<string, number>();
-    const subCounts = new Map<string, number>();
+        const catCounts = new Map<string, number>();
+        const subCounts = new Map<string, number>();
 
-    for (const row of [...(countPayload.product_categories ?? []), ...(countPayload.service_categories ?? [])]) {
-      if (row.category_id) catCounts.set(row.category_id, (catCounts.get(row.category_id) ?? 0) + Number(row.count ?? 0));
-    }
-    for (const row of [...(countPayload.product_subcategories ?? []), ...(countPayload.service_subcategories ?? [])]) {
-      if (row.subcategory_id) subCounts.set(row.subcategory_id, (subCounts.get(row.subcategory_id) ?? 0) + Number(row.count ?? 0));
-    }
+        for (const row of [...(countPayload.product_categories ?? []), ...(countPayload.service_categories ?? [])]) {
+          if (row.category_id) catCounts.set(row.category_id, (catCounts.get(row.category_id) ?? 0) + Number(row.count ?? 0));
+        }
+        for (const row of [...(countPayload.product_subcategories ?? []), ...(countPayload.service_subcategories ?? [])]) {
+          if (row.subcategory_id) subCounts.set(row.subcategory_id, (subCounts.get(row.subcategory_id) ?? 0) + Number(row.count ?? 0));
+        }
 
-    const catSlugById = new Map<string, string>();
-    const categories = (c.data ?? []).map((cat: any) => {
-      catSlugById.set(cat.id as string, cat.slug as string);
-      return {
-        id: cat.id as string,
-        name: cat.name as string,
-        slug: cat.slug as string,
-        niche_id: cat.niche_id as string,
-        image_media_id: (cat.image_media_id as string | null) ?? null,
-        image_path: (cat.media?.storage_path as string | null) ?? null,
-        active_count: catCounts.get(cat.id as string) ?? 0,
-      };
+        const catSlugById = new Map<string, string>();
+        const categories = (c.data ?? []).map((cat: any) => {
+          catSlugById.set(cat.id as string, cat.slug as string);
+          return {
+            id: cat.id as string,
+            name: cat.name as string,
+            slug: cat.slug as string,
+            niche_id: cat.niche_id as string,
+            image_media_id: (cat.image_media_id as string | null) ?? null,
+            image_path: (cat.media?.storage_path as string | null) ?? null,
+            active_count: catCounts.get(cat.id as string) ?? 0,
+          };
+        });
+
+        const subcategories = (s.data ?? []).map((sub: any) => ({
+          id: sub.id as string,
+          name: sub.name as string,
+          slug: sub.slug as string,
+          category_id: sub.category_id as string,
+          category_slug: catSlugById.get(sub.category_id as string) ?? "",
+          active_count: subCounts.get(sub.id as string) ?? 0,
+        }));
+
+        const showrooms: Array<{
+          slug: string;
+          display_name: string;
+          city: string | null;
+          state: string | null;
+          is_verified: boolean;
+          item_count: number;
+        }> = [];
+
+        return { niches: n.data ?? [], categories, subcategories, showrooms };
+      },
     });
 
-    const subcategories = (s.data ?? []).map((sub: any) => ({
-      id: sub.id as string,
-      name: sub.name as string,
-      slug: sub.slug as string,
-      category_id: sub.category_id as string,
-      category_slug: catSlugById.get(sub.category_id as string) ?? "",
-      active_count: subCounts.get(sub.id as string) ?? 0,
-    }));
-
-    const showrooms: Array<{
-      slug: string;
-      display_name: string;
-      city: string | null;
-      state: string | null;
-      is_verified: boolean;
-      item_count: number;
-    }> = [];
-
-    safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
-    return { niches: n.data ?? [], categories, subcategories, showrooms };
+    safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=120, stale-while-revalidate=600");
+    return payload;
   } catch (err) {
     console.error("getTaxonomyFn error:", err);
     throw err;
@@ -1106,6 +1123,8 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
 
       // Discovery candidate pool with 30% / 30% / 40% cohort distribution when no search query
       if (!rawQ) {
+        const { quantizeCoordForCache } = await import("./edge-cache.server");
+        const poolLimit = Math.min(1800, Math.max(300, Math.ceil((offset + pageSize) / 240) * 300));
         const candidates = await getCachedDiscoveryCandidates(sb, {
           p_mode: "service",
           p_category: data?.category || null,
@@ -1116,9 +1135,9 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           p_viewer_city: (data as any)?.viewer_city || data?.city || null,
           p_viewer_state: (data as any)?.viewer_state || data?.state || null,
           p_viewer_country_code: (data as any)?.viewer_country_code || (data as any)?.country_code || null,
-          p_viewer_lat: (data as any)?.user_lat ?? null,
-          p_viewer_lng: (data as any)?.user_lng ?? null,
-        }, 3000);
+          p_viewer_lat: quantizeCoordForCache((data as any)?.user_lat, 0.1),
+          p_viewer_lng: quantizeCoordForCache((data as any)?.user_lng, 0.1),
+        }, poolLimit);
 
         if (candidates && candidates.length > 0) {
           const rawCand = candidates as any[];
@@ -1192,22 +1211,25 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           const total = Number(rawCand[0]?.total_candidates ?? formatted.length);
           const startIndex = offset;
           const pagedItems = formatted.slice(startIndex, startIndex + pageSize);
-          const hasMore = startIndex + pagedItems.length < total && pagedItems.length > 0;
-          const { resolveMediaKindsByPath } = await import("./public-db.server");
-          const kindMap = await resolveMediaKindsByPath(
-            sb,
-            pagedItems.map((item) => item.primary_media_path),
-          );
+          if (pagedItems.length > 0 || startIndex >= total) {
+            const hasMore = startIndex + pagedItems.length < total && pagedItems.length > 0;
+            const { resolveMediaKindsByPath } = await import("./public-db.server");
+            const kindMap = await resolveMediaKindsByPath(
+              sb,
+              pagedItems.map((item) => item.primary_media_path),
+            );
 
-          return {
-            items: pagedItems.map((item) => ({
-              ...item,
-              primary_media_kind:
-                (item.primary_media_path ? kindMap.get(item.primary_media_path) : undefined) ?? "image",
-            })),
-            total,
-            hasMore,
-          };
+            safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+            return {
+              items: pagedItems.map((item) => ({
+                ...item,
+                primary_media_kind:
+                  (item.primary_media_path ? kindMap.get(item.primary_media_path) : undefined) ?? "image",
+              })),
+              total,
+              hasMore,
+            };
+          }
         }
       }
       if (rawQ) {
@@ -1527,6 +1549,22 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
       const catSlug = (data.category ?? "").trim();
       if (!catSlug) return null;
 
+      const subSlug = (data.sub ?? "").trim();
+      const lookupRedirect = async (oldPath: string) => {
+        const { data: redir } = await (sb as any)
+          .from("seo_url_redirects")
+          .select("target_path,http_status")
+          .eq("old_path", oldPath)
+          .maybeSingle();
+        if (redir?.target_path) {
+          return {
+            redirectTo: redir.target_path as string,
+            statusCode: (redir.http_status === 302 ? 302 : 301) as 301 | 302,
+          };
+        }
+        return null;
+      };
+
       const { data: catRow, error: catErr } = await sb
         .from("categories")
         .select(
@@ -1536,7 +1574,10 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
         .eq("is_active", true)
         .maybeSingle();
 
-      if (catErr || !catRow) return null;
+      if (catErr) return null;
+      if (!catRow) {
+        return await lookupRedirect(subSlug ? `/c/${catSlug}/${subSlug}` : `/c/${catSlug}`);
+      }
 
       const nicheObj = (catRow as any).niche as {
         id: string;
@@ -1591,10 +1632,11 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
       }));
 
       let activeSub: (typeof subcategories)[number] | null = null;
-      const subSlug = (data.sub ?? "").trim();
       if (subSlug) {
         const foundSub = subcategories.find((s) => s.slug === subSlug);
-        if (!foundSub) return null;
+        if (!foundSub) {
+          return await lookupRedirect(`/c/${catSlug}/${subSlug}`);
+        }
         activeSub = foundSub;
       }
 

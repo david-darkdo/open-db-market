@@ -77,11 +77,11 @@ async function handleCron(request: Request): Promise<Response> {
       sb = publicDb();
     }
 
-    // Refresh pre-aggregated location SEO landing eligibility stats on scheduled cron runs
+    // Drain incremental location SEO refresh signals without rescanning when clean
     let locationStatsRefresh: unknown = null;
     try {
       if (typeof sb?.rpc === 'function') {
-        const refreshRes = await sb.rpc('refresh_geo_seo_landing_stats');
+        const refreshRes = await sb.rpc('process_pending_geo_seo_refresh');
         if (!refreshRes?.error) {
           locationStatsRefresh = refreshRes?.data ?? null;
         }

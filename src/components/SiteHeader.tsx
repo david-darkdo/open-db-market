@@ -43,25 +43,25 @@ export function SiteHeader() {
   const signOut = useSignOut();
   const [open, setOpen] = useState(false);
   const [showroomLinkCopied, setShowroomLinkCopied] = useState(false);
-  const { data: isAdmin } = useIsAdmin(user?.id);
+  const { data: isAdmin } = useIsAdmin(open ? user?.id : undefined);
   const { data: isPaymentReviewer } = useQuery({
     queryKey: ['is-payment-reviewer', user?.id],
-    enabled: !!user?.id,
+    enabled: !!user?.id && open,
     queryFn: async () => {
       const { data, error } = await (supabase as any).rpc('is_payment_reviewer');
       return !error && data === true;
     },
-    staleTime: 30_000,
+    staleTime: 5 * 60_000,
   });
   const { data: seller } = useMySeller(user?.id);
-  const { data: marketerAccess } = useMyMarketerAccess(!!user?.id);
-  const { data: csAccess } = useMyCustomerServiceAccess(!!user?.id);
-  const { activePlan } = useSubscriptionState(user?.id, seller?.id);
+  const { data: marketerAccess } = useMyMarketerAccess(!!user?.id && open);
+  const { data: csAccess } = useMyCustomerServiceAccess(!!user?.id && open);
+  const { activePlan } = useSubscriptionState(open ? user?.id : undefined, open ? seller?.id : undefined);
   const { data: walletSummary } = useQuery({
     queryKey: ['user-wallet-summary', user?.id],
-    enabled: !!user?.id,
+    enabled: !!user?.id && open,
     queryFn: () => (user?.id ? fetchWalletSummary(user.id) : null),
-    staleTime: 30_000,
+    staleTime: 60_000,
   });
   const close = () => setOpen(false);
   const copyShowroomLink = async () => {

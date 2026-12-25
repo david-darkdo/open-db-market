@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { runWithEdgeExecutionContext, servePublicHtmlWithEdgeCache } from "./lib/edge-cache.server";
 import { SITE_ORIGIN } from "./lib/seo";
 
 type ServerEntry = {
@@ -105,45 +106,48 @@ export function canonicalizeRequestRedirect(requestUrl: URL, canonicalOrigin = S
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    if (request.method === 'GET' || request.method === 'HEAD') {
-      const url = new URL(request.url);
+    return runWithEdgeExecutionContext(ctx, async () => {
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        const url = new URL(request.url);
 
-      // Single-hop permanent 301 canonical host/protocol + trailing-slash redirect
-      const canonicalRedirectUrl = canonicalizeRequestRedirect(url);
-      if (canonicalRedirectUrl) {
-        return Response.redirect(canonicalRedirectUrl, 301);
-      }
+        // Single-hop permanent 301 canonical host/protocol + trailing-slash redirect
+        const canonicalRedirectUrl = canonicalizeRequestRedirect(url);
+        if (canonicalRedirectUrl) {
+          return Response.redirect(canonicalRedirectUrl, 301);
+        }
 
-      // Authoritative IndexNow key verification endpoint at /{INDEXNOW_KEY}.txt
-      const key = resolveIndexNowKeyFromRuntime(env);
-      if (key && /^[A-Za-z0-9-]{8,128}$/.test(key) && url.pathname === `/${key}.txt`) {
-        return new Response(request.method === 'HEAD' ? null : key, {
-          status: 200,
-          headers: {
-            'Content-Type': 'text/plain; charset=utf-8',
-            'Cache-Control': 'public, max-age=300',
-          },
-        });
-      }
-    }
-
-    const response = await fetchHandler(request, env, ctx);
-    const lifecycleStatus = response.headers.get('X-Zitro-Http-Status');
-    if (lifecycleStatus && (request.method === 'GET' || request.method === 'HEAD')) {
-      const url = new URL(request.url);
-      if (!url.pathname.startsWith('/_server')) {
-        const statusCode = Number(lifecycleStatus);
-        if (statusCode === 410 || statusCode === 404) {
-          const headers = new Headers(response.headers);
-          headers.delete('X-Zitro-Http-Status');
-          return new Response(request.method === 'HEAD' ? null : response.body, {
-            status: statusCode,
-            headers,
+        // Authoritative IndexNow key verification endpoint at /{INDEXNOW_KEY}.txt
+        const key = resolveIndexNowKeyFromRuntime(env);
+        if (key && /^[A-Za-z0-9-]{8,128}$/.test(key) && url.pathname === `/${key}.txt`) {
+          return new Response(request.method === 'HEAD' ? null : key, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+            },
           });
         }
+
+        return servePublicHtmlWithEdgeCache(request, url, async () => {
+          const response = await fetchHandler(request, env, ctx);
+          const lifecycleStatus = response.headers.get('X-Zitro-Http-Status');
+          if (lifecycleStatus && !url.pathname.startsWith('/_server')) {
+            const statusCode = Number(lifecycleStatus);
+            if (statusCode === 410 || statusCode === 404) {
+              const headers = new Headers(response.headers);
+              headers.delete('X-Zitro-Http-Status');
+              return new Response(request.method === 'HEAD' ? null : response.body, {
+                status: statusCode,
+                headers,
+              });
+            }
+          }
+          return response;
+        });
       }
-    }
-    return response;
+
+      return fetchHandler(request, env, ctx);
+    });
   },
   scheduled(_controller: { cron: string; scheduledTime: number }, env: unknown, ctx: { waitUntil(promise: Promise<unknown>): void }) {
     const secret = process.env['CRON_SECRET'] || '';

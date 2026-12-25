@@ -2,6 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 import { brokeredPreviewStorage } from './previewAuthStorage';
+import { fetchWithTimeout } from '@/lib/fetch-timeout';
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith('sb_publishable_') || value.startsWith('sb_secret_');
@@ -38,10 +39,10 @@ function createSupabaseFetch(supabaseUrl: string, supabaseKey: string): typeof f
       if (url.startsWith(`${publicUrl}/`)) {
         const target = serverUrl + url.slice(publicUrl.length);
         const request = typeof input === 'string' || input instanceof URL ? target : new Request(target, input);
-        return fetch(request, { ...init, headers });
+        return fetchWithTimeout(request, init, headers, 20_000);
       }
     }
-    return fetch(input, { ...init, headers });
+    return fetchWithTimeout(input, init, headers, 20_000);
   };
 }
 

@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { fetchWithTimeout } from "./fetch-timeout";
 
 /** Anonymous (publishable-key) client for public SSR reads. RLS applies as `anon`. Call only inside handlers. */
 export function publicDb() {
@@ -12,7 +13,7 @@ export function publicDb() {
         const h = new Headers(init?.headers);
         if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`) h.delete("Authorization");
         h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
+        return fetchWithTimeout(input, init, h, 12_000);
       },
     },
   });

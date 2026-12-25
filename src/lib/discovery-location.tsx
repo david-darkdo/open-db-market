@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -148,40 +149,39 @@ function persistLocalDiscoveryPayload(payload: DiscoveryLocationPayload) {
 
 export function DiscoveryLocationProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  const [flags, setFlags] = useState<GeoFeatureFlags>(DEFAULT_GEO_FEATURE_FLAGS);
-  const [manualLoc, setManualLoc] = useState<CanonicalLocation | null>(null);
+  const [manualOverride, setManualOverride] = useState<CanonicalLocation | null | undefined>(undefined);
   const [accountLoc, setAccountLoc] = useState<CanonicalLocation | null>(null);
   const [gpsLoc, setGpsLoc] = useState<CanonicalLocation | null>(null);
-  const [edgeLoc, setEdgeLoc] = useState<CanonicalLocation | null>(null);
-  const [ready, setReady] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const [gpsPending, setGpsPending] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
-  // 1. Bootstrap server flags + edge location + local manual selection (never auto-requests GPS)
+  const bootstrapQuery = useQuery({
+    queryKey: ["discovery-bootstrap"],
+    queryFn: () => getDiscoveryBootstrapFn(),
+    staleTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
+  });
+
+  const flags = bootstrapQuery.data?.flags ?? DEFAULT_GEO_FEATURE_FLAGS;
+  const edgeLoc = bootstrapQuery.data?.edgeLocation ?? null;
+  const bootResolved = bootstrapQuery.data?.resolved;
+  const serverManualLoc =
+    bootResolved?.source === "manual"
+      ? bootResolved.location
+      : bootResolved?.location?.entity_type === "worldwide" && edgeLoc
+        ? WORLDWIDE_LOCATION
+        : null;
+  const manualLoc = manualOverride !== undefined ? manualOverride : serverManualLoc;
+  const ready = Boolean(bootstrapQuery.data || bootstrapQuery.isFetched || mounted);
+
+  // Sync client-only localStorage selection once mounted (SSR relies on zm_disc_loc cookie + edge geo)
   useEffect(() => {
-    let active = true;
+    setMounted(true);
     const stored = readLocalDiscoveryPayload();
-    if (stored) {
-      setManualLoc(stored.location);
+    if (stored && !serverManualLoc) {
+      setManualOverride(stored.location);
     }
-
-    getDiscoveryBootstrapFn()
-      .then((res) => {
-        if (!active) return;
-        setFlags(res.flags);
-        setEdgeLoc(res.edgeLocation);
-        if (!stored && res.resolved.source === "manual") {
-          setManualLoc(res.resolved.location);
-        }
-        setReady(true);
-      })
-      .catch(() => {
-        if (active) setReady(true);
-      });
-
-    return () => {
-      active = false;
-    };
   }, []);
 
   // 2. Load saved account discovery preference when signed in (read-only; never modifies seller/listing locations)
@@ -245,7 +245,7 @@ export function DiscoveryLocationProvider({ children }: { children: ReactNode })
   const setManualLocation = useCallback(
     (loc: CanonicalLocation) => {
       setGpsError(null);
-      setManualLoc(loc);
+      setManualOverride(loc);
       const payload: DiscoveryLocationPayload = {
         location: loc,
         source: loc.entity_type === "worldwide" ? "worldwide" : "manual",
@@ -263,7 +263,7 @@ export function DiscoveryLocationProvider({ children }: { children: ReactNode })
 
   const resetToDetected = useCallback(() => {
     setGpsError(null);
-    setManualLoc(null);
+    setManualOverride(null);
     setGpsLoc(null);
     if (typeof window !== "undefined") {
       try {
@@ -368,7 +368,7 @@ export function DiscoveryLocationProvider({ children }: { children: ReactNode })
       if (canonical) {
         setGpsLoc(canonical);
         // Clear stale manual selection so explicit GPS click takes effect immediately
-        setManualLoc(null);
+        setManualOverride(null);
         if (typeof window !== "undefined") {
           try {
             window.localStorage.removeItem(STORAGE_KEY);

@@ -28,6 +28,7 @@ const LazyMarketplaceMap = lazy(() =>
   import('@/components/map/MarketplaceMap').then(({ MarketplaceMap }) => ({ default: MarketplaceMap }))
 );
 import { useDiscoveryLocation } from '@/lib/discovery-location';
+import { getLoaderDiscoveryContextFn } from '@/lib/discovery-location.functions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -92,15 +93,41 @@ type SearchFilters = {
 
 const SEARCH_PAGE_SIZE = 24;
 
+function quantizeSearchCoord(v: number | null | undefined): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  return Math.round(v * 10) / 10;
+}
+
 const taxonomyQuery = queryOptions({
   queryKey: ['taxonomy'],
   queryFn: () => getTaxonomyFn(),
   staleTime: 5 * 60_000,
 });
 
-const defaultProductsFirstPageQuery = (category: string, sub: string, country: string, state: string, city: string) =>
+const defaultProductsFirstPageQuery = (
+  category: string,
+  sub: string,
+  country: string,
+  state: string,
+  city: string,
+  viewerCountry?: string,
+  viewerState?: string,
+  viewerCity?: string,
+  viewerLat?: number,
+  viewerLng?: number,
+) =>
   queryOptions({
-    queryKey: ['default-search-products-first', category, sub, country, state, city],
+    queryKey: [
+      'default-search-products-first',
+      category,
+      sub,
+      country,
+      state,
+      city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     queryFn: () =>
       searchListingsFn({
         data: {
@@ -110,18 +137,44 @@ const defaultProductsFirstPageQuery = (category: string, sub: string, country: s
           country_code: country || undefined,
           state,
           city,
+          viewer_country_code: viewerCountry,
+          viewer_state: viewerState,
+          viewer_city: viewerCity,
+          user_lat: viewerLat,
+          user_lng: viewerLng,
           kind: 'product',
           page: 1,
           limit: SEARCH_PAGE_SIZE,
-          seed: `default-prod-${category || 'all'}-${sub || 'all'}`,
+          seed: `default-prod-${category || 'all'}-${sub || 'all'}-${country || viewerCountry || 'all'}`,
         },
       }),
     staleTime: 30_000,
   });
 
-const defaultServicesFirstPageQuery = (category: string, sub: string, country: string, state: string, city: string) =>
+const defaultServicesFirstPageQuery = (
+  category: string,
+  sub: string,
+  country: string,
+  state: string,
+  city: string,
+  viewerCountry?: string,
+  viewerState?: string,
+  viewerCity?: string,
+  viewerLat?: number,
+  viewerLng?: number,
+) =>
   queryOptions({
-    queryKey: ['default-search-services-first', category, sub, country, state, city],
+    queryKey: [
+      'default-search-services-first',
+      category,
+      sub,
+      country,
+      state,
+      city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     queryFn: () =>
       getServicesMarketplaceFn({
         data: {
@@ -131,9 +184,14 @@ const defaultServicesFirstPageQuery = (category: string, sub: string, country: s
           country_code: country || undefined,
           state,
           city,
+          viewer_country_code: viewerCountry,
+          viewer_state: viewerState,
+          viewer_city: viewerCity,
+          user_lat: viewerLat,
+          user_lng: viewerLng,
           page: 1,
           limit: SEARCH_PAGE_SIZE,
-          seed: `default-svc-${category || 'all'}-${sub || 'all'}`,
+          seed: `default-svc-${category || 'all'}-${sub || 'all'}-${country || viewerCountry || 'all'}`,
         },
       }),
     staleTime: 30_000,
@@ -170,18 +228,62 @@ export const Route = createFileRoute('/search')({
     return { ...rest, tab: tab || (legacyType === 'services' ? 'services' : undefined) } as SearchFilters;
   },
   loader: async ({ context, deps }) => {
+    const boot = await context.queryClient.ensureQueryData({
+      queryKey: ['discovery-bootstrap'],
+      queryFn: () => getLoaderDiscoveryContextFn(),
+      staleTime: 5 * 60_000,
+    });
+    const bootLoc = boot?.resolved?.location;
+    const useLocal = Boolean(
+      (boot?.flags?.ff_geo_location_search_v3 || boot?.flags?.ff_geo_local_first_feed) &&
+      bootLoc &&
+      bootLoc.entity_type !== 'worldwide'
+    );
+    const viewerCountry = useLocal ? bootLoc?.country_code || undefined : undefined;
+    const viewerState = useLocal ? bootLoc?.region_name || undefined : undefined;
+    const viewerCity = useLocal ? bootLoc?.metro_city_name || bootLoc?.city_name || undefined : undefined;
+    const viewerLat = useLocal ? quantizeSearchCoord(bootLoc?.latitude) : undefined;
+    const viewerLng = useLocal ? quantizeSearchCoord(bootLoc?.longitude) : undefined;
+    const loadedGeo = {
+      country: viewerCountry ?? '',
+      state: viewerState ?? '',
+      city: viewerCity ?? '',
+    };
+
     const taxonomyPromise = context.queryClient.ensureQueryData(taxonomyQuery);
     const hasQuery = Boolean(deps.q && deps.q.trim().length > 0);
 
     const productsPromise = !hasQuery
       ? context.queryClient.ensureQueryData(
-          defaultProductsFirstPageQuery(deps.category, deps.sub, deps.country || '', deps.state, deps.city)
+          defaultProductsFirstPageQuery(
+            deps.category,
+            deps.sub,
+            deps.country || '',
+            deps.state,
+            deps.city,
+            viewerCountry,
+            viewerState,
+            viewerCity,
+            viewerLat,
+            viewerLng,
+          )
         )
       : Promise.resolve({ rows: [], total: 0, hasMore: false });
 
     const servicesPromise = !hasQuery
       ? context.queryClient.ensureQueryData(
-          defaultServicesFirstPageQuery(deps.category, deps.sub, deps.country || '', deps.state, deps.city)
+          defaultServicesFirstPageQuery(
+            deps.category,
+            deps.sub,
+            deps.country || '',
+            deps.state,
+            deps.city,
+            viewerCountry,
+            viewerState,
+            viewerCity,
+            viewerLat,
+            viewerLng,
+          )
         )
       : Promise.resolve({ items: [], total: 0, hasMore: false });
 
@@ -190,7 +292,7 @@ export const Route = createFileRoute('/search')({
       productsPromise,
       servicesPromise,
     ]);
-    return { taxonomy, firstProducts, firstServices };
+    return { taxonomy, firstProducts, firstServices, loadedGeo };
   },
   head: () =>
     pageHead(
@@ -222,8 +324,13 @@ function SearchPage() {
   const viewerCountry = useViewerGeo ? discLoc.country_code || undefined : undefined;
   const viewerState = useViewerGeo ? discLoc.region_name || undefined : undefined;
   const viewerCity = useViewerGeo ? discLoc.metro_city_name || discLoc.city_name || undefined : undefined;
-  const viewerLat = useViewerGeo && discLoc.latitude !== null ? discLoc.latitude : undefined;
-  const viewerLng = useViewerGeo && discLoc.longitude !== null ? discLoc.longitude : undefined;
+  const viewerLat = useViewerGeo ? quantizeSearchCoord(discLoc.latitude) : undefined;
+  const viewerLng = useViewerGeo ? quantizeSearchCoord(discLoc.longitude) : undefined;
+  const matchesLoadedGeo =
+    Boolean(loaderData?.loadedGeo) &&
+    (viewerCountry ?? '') === loaderData.loadedGeo.country &&
+    (viewerState ?? '') === loaderData.loadedGeo.state &&
+    (viewerCity ?? '') === loaderData.loadedGeo.city;
 
   // STATE DETERMINATION:
   // State 1: Default Search Experience (No submitted keyword and no explicit tab)
@@ -274,7 +381,7 @@ function SearchPage() {
     enabled: !hasSubmittedQuery,
     initialPageParam: 1,
     initialData: () =>
-      !hasSubmittedQuery && !useViewerGeo && search.min_price == null && search.max_price == null && loaderData?.firstProducts?.rows
+      !hasSubmittedQuery && matchesLoadedGeo && search.min_price == null && search.max_price == null && loaderData?.firstProducts?.rows
         ? {
             pages: [loaderData.firstProducts],
             pageParams: [1],
@@ -336,7 +443,7 @@ function SearchPage() {
     enabled: !hasSubmittedQuery,
     initialPageParam: 1,
     initialData: () =>
-      !hasSubmittedQuery && !useViewerGeo && loaderData?.firstServices?.items
+      !hasSubmittedQuery && matchesLoadedGeo && loaderData?.firstServices?.items
         ? {
             pages: [loaderData.firstServices],
             pageParams: [1],

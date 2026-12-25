@@ -142,9 +142,28 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider
         onChange={(ev) => {
-          router.invalidate();
+          if (ev === "SIGNED_IN" || ev === "SIGNED_OUT") {
+            router.invalidate();
+          }
           if (ev !== "SIGNED_OUT") {
-            queryClient.invalidateQueries();
+            if (ev === "SIGNED_IN" || ev === "USER_UPDATED") {
+              queryClient.invalidateQueries({
+                predicate: (query) => {
+                  const head = String(query.queryKey[0] ?? "");
+                  return (
+                    head.startsWith("my-") ||
+                    head.startsWith("seller-") ||
+                    head.startsWith("user-") ||
+                    head.startsWith("is-") ||
+                    head.startsWith("cart-") ||
+                    head.startsWith("wallet") ||
+                    head.startsWith("listing-like") ||
+                    head.startsWith("showroom-follow") ||
+                    head.startsWith("notifications")
+                  );
+                },
+              });
+            }
             supabase.auth
               .getUser()
               .then(({ data }) => {

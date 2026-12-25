@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { ArrowLeft, ArrowRight, Check, RefreshCw, Star, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Check, RefreshCw, Star, Trash2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,7 @@ import { fetchSellerEnrichmentProgress } from '@/lib/coins';
 import { resolveMediaMime, resourceTypeForMime, MEDIA_LIMITS, PHOTO_FORMATS_ERROR } from '@/lib/media-policy';
 import { consumePendingProductMediaFiles, subscribePendingProductMediaFiles } from '@/lib/pending-product-media';
 import { FileDropzone } from '@/components/FileDropzone';
+import { ValidationNotice } from '@/components/ValidationNotice';
 import { createSafePreview, runUploadBatch, selectionKey, type UploadReporter } from '@/lib/upload-batch';
 import { applicableAttributes, attributeError, attributeValueColumns, fetchAllPages, validFamily } from '@/lib/catalogue';
 import { LocationSelector, locationNames, useLocationReference, type LocationValue } from '@/components/LocationSelector';
@@ -51,7 +52,12 @@ export type StagedProductMediaItem = {
 };
 
 function Err({ m }: { m?: string | undefined }) {
-  return m ? <p className="mt-1 text-sm text-destructive">{m}</p> : null;
+  return m ? (
+    <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+      <AlertCircle className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+      <span>{m}</span>
+    </p>
+  ) : null;
 }
 
 export function ListingWizard({
@@ -87,6 +93,7 @@ export function ListingWizard({
   const [values, setValues] = useState<Record<string, string>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [busyStage, setBusyStage] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const uploadLock = useRef(false);
@@ -552,7 +559,17 @@ export function ListingWizard({
     );
   };
 
-  const validate = (s: number, forPublish = false) => {
+  const stepForErrorKey = (key: string): number => {
+    if (key === 'media') return 0;
+    if (key === 'category') return 1;
+    if (key === 'subcategory') return 2;
+    if (key === 'family') return 3;
+    if (key.startsWith('attr:')) return 4;
+    if (key === 'title' || key === 'price' || key === 'currency') return 5;
+    return 6;
+  };
+
+  const computeValidation = (s: number, forPublish = false): { ok: boolean; errors: Record<string, string> } => {
     const e: Record<string, string> = {};
     if (s >= 0) {
       if (totalMediaCount === 0) {
@@ -603,7 +620,7 @@ export function ListingWizard({
         const v = values[a.id] ?? '';
         const bad = attributeError(a, v);
         if (bad) e[`attr:${a.id}`] = bad;
-        else if (forPublish && a.is_required && !v) e[`attr:${a.id}`] = 'Required to publish.';
+        else if (forPublish && a.is_required && !v) e[`attr:${a.id}`] = `"${a.label}" is required to publish.`;
       }
     }
     if (s >= 5) {
@@ -616,36 +633,33 @@ export function ListingWizard({
       if (!location.country) e['location'] = 'Choose a country.';
       if (origin && !/^[A-Za-z]{2}$/.test(origin)) e['origin'] = 'Use a two-letter country code, e.g. CN.';
     }
-    setErrs(e);
-    return Object.keys(e).length === 0;
+    return { ok: Object.keys(e).length === 0, errors: e };
   };
 
-  const firstBadStep = (e: Record<string, string>) =>
-    e['media']
-      ? 0
-      : e['category']
-        ? 1
-        : e['subcategory']
-          ? 2
-          : e['family']
-            ? 3
-            : Object.keys(e).some(k => k.startsWith('attr:'))
-              ? 4
-              : e['title'] || e['price'] || e['currency']
-                ? 5
-                : 6;
+  const validate = (s: number, forPublish = false) => {
+    const result = computeValidation(s, forPublish);
+    setErrs(result.errors);
+    return result.ok;
+  };
+
+  const firstBadStep = (e: Record<string, string>) => {
+    const keys = Object.keys(e);
+    if (!keys.length) return 6;
+    return Math.min(...keys.map(stepForErrorKey));
+  };
 
   async function uploadToPersistedListing(targetListing: Listing, files: File[], report?: UploadReporter): Promise<number> {
     if (!files.length || uploadLock.current) return 0;
     uploadLock.current = true;
     setBusy(true);
+    setBusyStage('Uploading media…');
     setError('');
     try {
-      let pos = media.length;
-      let hasPrimary = media.some(m => m.role === 'primary');
+      const startPos = media.length;
+      const hasExistingPrimary = media.some(m => m.role === 'primary');
       const existingImages = media.filter(m => (m as any).media_assets?.resource_type === 'image' || m.role === 'primary');
-      let imageCount = existingImages.length;
-      let videoCount = media.filter(m => (m as any).media_assets?.resource_type === 'video').length;
+      const existingImageCount = existingImages.length;
+      const existingVideoCount = media.filter(m => (m as any).media_assets?.resource_type === 'video').length;
 
       // Sort so images always upload before videos when both are selected in one batch
       const orderedFiles = [...files].sort((a, b) => {
@@ -657,8 +671,46 @@ export function ListingWizard({
       const firstFile = orderedFiles[0];
       const firstMime = firstFile ? resolveMediaMime(firstFile) : null;
       const firstRt = firstMime ? resourceTypeForMime(firstMime) : null;
-      if (imageCount === 0 && firstRt === 'video') {
+      if (existingImageCount === 0 && firstRt === 'video') {
         throw new Error('A valid product image must be uploaded before adding a video. The first product asset must be an image.');
+      }
+
+      // Pre-assign deterministic positions and primary assignment to stay race-free under concurrency 2
+      let plannedVideos = existingVideoCount;
+      const plannedPrimaryIndex = !hasExistingPrimary
+        ? orderedFiles.findIndex((f) => {
+            const rt = resourceTypeForMime(resolveMediaMime(f) ?? '');
+            const stagedMatch = stagedMedia.find(s => s.file === f);
+            const desiredRole = stagedMatch?.role ?? role;
+            return rt === 'image' && desiredRole !== 'installation';
+          })
+        : -1;
+      const planByFile = new Map<File, { position: number; resolvedRole: ProductMediaRole; isVideo: boolean }>();
+      for (let i = 0; i < orderedFiles.length; i++) {
+        const f = orderedFiles[i]!;
+        const mime = resolveMediaMime(f);
+        const rt = mime ? resourceTypeForMime(mime) : null;
+        if (!mime || !rt) throw new Error(PHOTO_FORMATS_ERROR);
+        const isVideo = rt === 'video';
+        if (isVideo) {
+          plannedVideos++;
+          if (plannedVideos > MAX_PRODUCT_VIDEOS) {
+            throw new Error(`Maximum ${MAX_PRODUCT_VIDEOS} videos allowed per product.`);
+          }
+          if (f.size > MEDIA_LIMITS.video.maxBytes) throw new Error('Video must be 100 MB or smaller.');
+        } else {
+          if (f.size > MAX_IMAGE_BYTES) throw new Error('Photo must be 10 MB or smaller.');
+        }
+        const stagedMatch = stagedMedia.find(s => s.file === f);
+        const desiredRole = stagedMatch?.role ?? role;
+        const resolvedRole: ProductMediaRole = isVideo
+          ? desiredRole === 'installation'
+            ? 'installation'
+            : 'gallery'
+          : i === plannedPrimaryIndex
+            ? 'primary'
+            : desiredRole;
+        planByFile.set(f, { position: startPos + i, resolvedRole, isVideo });
       }
 
       const batchReporter: UploadReporter = (file, status) => {
@@ -682,65 +734,60 @@ export function ListingWizard({
           ),
         );
       };
-      const successful = await runUploadBatch(
-        orderedFiles,
-        async (file, onProgress) => {
-          const mime = resolveMediaMime(file);
-          const rt = mime ? resourceTypeForMime(mime) : null;
-          if (!mime || !rt) throw new Error(PHOTO_FORMATS_ERROR);
 
-          if (rt === 'video') {
-            if (imageCount === 0) {
-              throw new Error('A valid product image must be uploaded before adding a video. The first product asset must be an image.');
+      const uploadSingleFile = async (file: File, onProgress: (pct: number) => void) => {
+        const plan = planByFile.get(file);
+        if (!plan) throw new Error(PHOTO_FORMATS_ERROR);
+        const stagedMatch = stagedMedia.find(s => s.file === file);
+        await uploadListingPhoto({
+          sellerId: seller.id,
+          listingId: targetListing.id,
+          file,
+          role: plan.resolvedRole,
+          position: plan.position,
+          onProgress: pct => {
+            onProgress(pct);
+            if (stagedMatch) {
+              setStagedMedia(prev => prev.map(item => (item.id === stagedMatch.id ? { ...item, progress: pct } : item)));
             }
-            if (videoCount >= MAX_PRODUCT_VIDEOS) {
-              throw new Error(`Maximum ${MAX_PRODUCT_VIDEOS} videos allowed per product.`);
-            }
-            if (file.size > MEDIA_LIMITS.video.maxBytes) throw new Error('Video must be 100 MB or smaller.');
-          } else {
-            if (file.size > MAX_IMAGE_BYTES) throw new Error('Photo must be 10 MB or smaller.');
-          }
+          },
+        });
+        if (stagedMatch) {
+          setStagedMedia(prev =>
+            prev.map(item => (item.id === stagedMatch.id ? { ...item, uploaded: true, progress: 100, error: null } : item)),
+          );
+        }
+      };
 
-          const isVideo = rt === 'video';
-          const stagedMatch = stagedMedia.find(s => s.file === file);
-          const desiredRole = stagedMatch?.role ?? role;
-          const r: ProductMediaRole = isVideo
-            ? desiredRole === 'installation'
-              ? 'installation'
-              : 'gallery'
-            : !hasPrimary && desiredRole !== 'installation'
-              ? 'primary'
-              : desiredRole;
+      // Upload primary image first if none is persisted yet, then upload remaining assets concurrently (2x faster)
+      let successful = 0;
+      const mustLeadPrimary = existingImageCount === 0 && orderedFiles.length > 1;
+      const leadBatch = mustLeadPrimary ? [orderedFiles[0]!] : [];
+      const parallelBatch = mustLeadPrimary ? orderedFiles.slice(1) : orderedFiles;
 
-          await uploadListingPhoto({
-            sellerId: seller.id,
-            listingId: targetListing.id,
-            file,
-            role: r,
-            position: pos,
-            onProgress: pct => {
-              onProgress(pct);
-              if (stagedMatch) {
-                setStagedMedia(prev => prev.map(item => (item.id === stagedMatch.id ? { ...item, progress: pct } : item)));
-              }
-            },
-          });
-          pos++;
-          if (r === 'primary') hasPrimary = true;
-          if (rt === 'image') imageCount++;
-          if (rt === 'video') videoCount++;
-          if (stagedMatch) {
-            setStagedMedia(prev =>
-              prev.map(item => (item.id === stagedMatch.id ? { ...item, uploaded: true, progress: 100, error: null } : item)),
-            );
-          }
-        },
-        batchReporter,
-        x => parseDbError(x).message,
-      );
+      if (leadBatch.length > 0) {
+        successful += await runUploadBatch(
+          leadBatch,
+          uploadSingleFile,
+          batchReporter,
+          x => parseDbError(x).message,
+          { concurrency: 1 },
+        );
+        if (successful === 0) return 0;
+      }
+
+      if (parallelBatch.length > 0) {
+        successful += await runUploadBatch(
+          parallelBatch,
+          uploadSingleFile,
+          batchReporter,
+          x => parseDbError(x).message,
+          { concurrency: 2 },
+        );
+      }
 
       if (successful) {
-        await qc.invalidateQueries({
+        void qc.invalidateQueries({
           predicate: q =>
             [
               'editor-media',
@@ -761,15 +808,20 @@ export function ListingWizard({
     } finally {
       uploadLock.current = false;
       setBusy(false);
+      setBusyStage('');
     }
   }
 
   async function saveDraft(options: { notifyParent?: boolean } = {}): Promise<Listing | null> {
-    if (!validate(6)) {
-      setStep(s => Math.min(s, 6));
+    const check = computeValidation(6);
+    setErrs(check.errors);
+    if (!check.ok) {
+      setStep(firstBadStep(check.errors));
+      setError('Complete the highlighted fields before saving your product.');
       return null;
     }
     setBusy(true);
+    setBusyStage('Saving product details…');
     setError('');
     setMessage('');
     try {
@@ -793,10 +845,6 @@ export function ListingWizard({
         is_starting_price: starting,
         ...(current?.status === 'published' ? {} : { status: 'draft' as const }),
       };
-      // Save the listing and its selected specifications in one database transaction.
-      // The RPC temporarily moves an already-published listing to draft inside the
-      // transaction, synchronizes its attributes, then restores publication. This avoids
-      // listings_guard validating stale attribute rows before the new selections attach.
       const rows = attrs
         .filter(a => values[a.id] !== undefined && values[a.id] !== '')
         .map(a => ({ attribute_id: a.id, ...attributeValueColumns(a, values[a.id]!) }));
@@ -808,14 +856,13 @@ export function ListingWizard({
       if (r.error) throw r.error;
       const savedListing = r.data as unknown as Listing;
       if (!savedListing?.id) throw new Error('The listing save did not return the saved product.');
-      // Retain the exact product ID returned by the transaction. Retries update this
-      // same listing rather than creating a detached duplicate.
       setCurrent(savedListing);
-      await qc.invalidateQueries({ queryKey: ['editor-values', savedListing.id] });
+      void qc.invalidateQueries({ queryKey: ['editor-values', savedListing.id] });
 
       // Upload any staged media that has not been uploaded yet (idempotent: already uploaded files are skipped)
       const pendingFiles = stagedMedia.filter(item => !item.uploaded).map(item => item.file);
       if (pendingFiles.length > 0) {
+        setBusyStage(`Uploading ${pendingFiles.length} file${pendingFiles.length === 1 ? '' : 's'}…`);
         const uploaded = await uploadToPersistedListing(r.data, pendingFiles);
         if (uploaded !== pendingFiles.length) {
           setError('Your draft is saved, but one or more media files failed to upload. Retry the failed files from the media step; successful uploads have been retained.');
@@ -823,7 +870,7 @@ export function ListingWizard({
         }
       }
 
-      if (options.notifyParent) await onSaved(r.data);
+      if (options.notifyParent) void onSaved(r.data);
       setMessage('Draft saved');
       return r.data;
     } catch (x) {
@@ -831,11 +878,18 @@ export function ListingWizard({
       return null;
     } finally {
       setBusy(false);
+      setBusyStage('');
     }
   }
 
   const next = async () => {
-    if (!validate(step)) return;
+    const check = computeValidation(step);
+    setErrs(check.errors);
+    if (!check.ok) {
+      setError('Complete the highlighted step details to continue.');
+      return;
+    }
+    setError('');
     if (step === 6) {
       const l = await saveDraft();
       if (!l) return;
@@ -844,32 +898,39 @@ export function ListingWizard({
   };
 
   async function publish() {
-    if (!validate(6, true)) {
-      setStep(firstBadStep(errs));
-      setError('Some details need attention before publishing.');
+    const check = computeValidation(6, true);
+    setErrs(check.errors);
+    if (!check.ok) {
+      const targetStep = firstBadStep(check.errors);
+      setStep(targetStep);
+      setError('Some details are missing before publishing. Check the items below.');
       return;
     }
     const l = await saveDraft();
     if (!l) return;
 
-    // Verify primary photo exists in persisted media
-    const latestMedia = await supabase
-      .from('listing_media')
-      .select('id,role')
-      .eq('listing_id', l.id);
-    if (!latestMedia.data?.some(m => m.role === 'primary')) {
-      setStep(0);
-      setError('Choose a primary photo before publishing.');
-      return;
-    }
-
     setBusy(true);
+    setBusyStage('Publishing to showroom…');
     setError('');
     try {
+      if (!media.some(m => m.role === 'primary')) {
+        const latestMedia = await supabase
+          .from('listing_media')
+          .select('id,role')
+          .eq('listing_id', l.id)
+          .eq('role', 'primary')
+          .limit(1);
+        if (!latestMedia.data?.length) {
+          setStep(0);
+          setError('Choose a primary photo before publishing.');
+          return;
+        }
+      }
+
       const r = await supabase.from('listings').update({ status: 'published' }).eq('id', l.id).select().single();
       if (r.error) throw r.error;
       setCurrent(r.data);
-      await onSaved(r.data);
+      void onSaved(r.data);
       const storeSlug = seller.store?.slug;
       if (!storeSlug) throw new Error('Your store page is not available yet.');
       await navigate({ to: '/s/$slug', params: { slug: storeSlug }, replace: true });
@@ -877,6 +938,7 @@ export function ListingWizard({
       setError(parseDbError(x, labels).message);
     } finally {
       setBusy(false);
+      setBusyStage('');
     }
   }
 
@@ -992,21 +1054,18 @@ export function ListingWizard({
       </ol>
 
       {taxonomyError && (
-        <div role="alert" className="mb-4 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-          <p className="font-semibold">Product taxonomy or specifications could not load.</p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="mt-2"
-            onClick={() => {
+        <ValidationNotice
+          className="mb-4"
+          title="Product taxonomy or specifications could not load."
+          message="Check your network connection and retry loading the category list."
+          action={{
+            label: 'Retry loading specifications',
+            onClick: () => {
               void refetchTax();
               if (category) void refetchCategoryAttrs();
-            }}
-          >
-            Retry loading specifications
-          </Button>
-        </div>
+            },
+          }}
+        />
       )}
 
       {/* STEP 1 — Select Media */}
@@ -1135,7 +1194,7 @@ export function ListingWizard({
                     <p className="mt-1 truncate text-center text-[11px] font-semibold uppercase">
                       {item.resourceType === 'video' ? 'Video' : item.role}
                     </p>
-                    {item.error && <p role="alert" className="px-1 text-center text-[10px] text-destructive">{item.error}</p>}
+                    {item.error && <p role="alert" className="px-1 text-center text-[10px] font-medium text-amber-800 dark:text-amber-300">{item.error}</p>}
                     <div className="mt-1 flex items-center justify-center gap-1">
                       <Button
                         type="button"
@@ -1655,14 +1714,24 @@ export function ListingWizard({
       )}
 
       {error && (
-        <div role="alert" className="mt-5 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-xs text-destructive">
-          <p className="font-semibold">{error}</p>
-          {(error.includes('Coin') || error.includes('ENRICHMENT') || error.includes('published items')) && (
-            <Button asChild size="sm" className="mt-3">
-              <Link to="/wallet">Open Zitro Wallet</Link>
-            </Button>
-          )}
-        </div>
+        <ValidationNotice
+          className="mt-5"
+          title={Object.keys(errs).length > 0 ? 'Missing or incomplete details' : 'Notice'}
+          message={error}
+          items={Object.entries(errs).map(([key, msg]) => {
+            const targetStep = stepForErrorKey(key);
+            return {
+              label: msg,
+              step: targetStep,
+              onJump: targetStep !== step ? () => setStep(targetStep) : undefined,
+            };
+          })}
+          action={
+            error.includes('Coin') || error.includes('ENRICHMENT') || error.includes('published items')
+              ? { label: 'Open Zitro Wallet', onClick: () => void navigate({ to: '/wallet' }) }
+              : undefined
+          }
+        />
       )}
       {message && (
         <p role="status" className="mt-5 text-sm font-semibold text-primary">
@@ -1679,19 +1748,19 @@ export function ListingWizard({
         )}
         {step < PRODUCT_CREATION_STEPS.length - 1 && (
           <Button disabled={busy || isTaxonomyLoading} onClick={() => void next()}>
-            {step === 6 ? (busy ? 'Saving…' : 'Review Product') : step === 7 ? 'Proceed to Publish' : 'Next'}
+            {step === 6 ? (busy ? (busyStage || 'Saving…') : 'Review Product') : step === 7 ? 'Proceed to Publish' : 'Next'}
             <ArrowRight className="size-4" />
           </Button>
         )}
         {step >= 5 && (
           <Button variant="secondary" disabled={busy || isTaxonomyLoading} onClick={() => void saveDraft({ notifyParent: true })}>
-            {current?.status === 'published' ? 'Save changes' : 'Save draft'}
+            {busy ? (busyStage || 'Saving…') : current?.status === 'published' ? 'Save changes' : 'Save draft'}
           </Button>
         )}
         {(step === 7 || step === 8) && current?.status !== 'published' && (
           <Button disabled={busy || isTaxonomyLoading} onClick={() => void publish()}>
             <Check className="size-4" />
-            Publish Product
+            {busy ? (busyStage || 'Publishing…') : 'Publish Product'}
           </Button>
         )}
         {current?.status === 'published' && (

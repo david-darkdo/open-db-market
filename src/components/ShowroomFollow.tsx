@@ -18,6 +18,6 @@ export function ShowroomFollow({ sellerId, isOwner, count }: { sellerId: string;
       if (r.error) setError('Could not update follow.'); else { await qc.invalidateQueries({queryKey:['follows']}); await qc.invalidateQueries({queryKey:['showroom']}); } setBusy(false);
     }}><UserPlus className="size-4" />{following ? 'Unfollow' : 'Follow'}</Button> : <Button asChild size="sm" variant="outline"><Link to="/auth" search={{redirect:'/profile'}}>Sign in to follow</Link></Button>}</div>
     {isOwner && showList && <ul className="divide-y text-sm">{follows?.map(f => <li key={f.user_id} className="py-2">Member {f.user_id.slice(0,8)} · followed {new Date(f.created_at).toLocaleDateString()}</li>)}{!follows?.length && <li className="text-muted-foreground">No followers yet.</li>}</ul>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {error && <p role="status" className="text-xs font-medium text-amber-800 dark:text-amber-300">{error}</p>}
   </div>;
 }

@@ -78,9 +78,9 @@ export function useSubscriptionState(userId: string | undefined, sellerId: strin
     queryKey: ['seller-subscription-state', userId, sellerId],
     enabled: Boolean(userId && sellerId),
     queryFn: () => fetchSellerSubscriptionState(userId!, sellerId!),
-    staleTime: 0,
-    // Polling also covers approvals when database change streaming is unavailable.
-    refetchInterval: 4000,
+    staleTime: 30_000,
+    // Poll only while a payment submission is actively processing; Realtime handles settled updates.
+    refetchInterval: (query) => (query.state.data?.processingSubmission ? 8000 : false),
   });
 
   useEffect(() => {

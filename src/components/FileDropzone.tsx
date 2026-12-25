@@ -145,13 +145,18 @@ export function FileDropzone({ title, mobileTitle, guidance, accept, multiple = 
           <input ref={input} type="file" className="hidden" accept={accept} multiple={multiple} disabled={unavailable} aria-label={title} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void select(files); }} />
         </div>
       )}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+          <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+          <span>{error}</span>
+        </p>
+      )}
       {entries.length > 0 && (
         <ul aria-label="Selected files" className="divide-y rounded-lg border text-xs">
           {entries.map(({ file, status, previewUrl }, index) => (
             <li key={index} className="flex min-w-0 items-start gap-2.5 px-3 py-3">
               {status.state === 'error' ? (
-                <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
+                <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
               ) : status.state === 'uploaded' ? (
                 <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
               ) : previewUrl ? (
@@ -161,7 +166,7 @@ export function FileDropzone({ title, mobileTitle, guidance, accept, multiple = 
               )}
               <div className="min-w-0 flex-1">
                 <p className="break-all font-semibold">{file.name}</p>
-                <p role={status.state === 'error' ? 'alert' : 'status'} className={status.state === 'error' ? 'mt-1 text-destructive' : 'mt-1 text-muted-foreground'}>
+                <p role={status.state === 'error' ? 'alert' : 'status'} className={status.state === 'error' ? 'mt-1 font-medium text-amber-800 dark:text-amber-300' : 'mt-1 text-muted-foreground'}>
                   {status.message ?? (status.state === 'uploaded' ? 'Uploaded' : status.state === 'selected' ? 'Ready to edit' : status.state === 'uploading' ? (status.progress === 100 ? 'Finishing…' : `Uploading · ${status.progress ?? 0}%`) : 'Waiting…')}
                 </p>
                 {status.state === 'uploading' && <progress aria-label={`Upload progress for ${file.name}`} max={100} value={status.progress ?? 0} className="mt-2 h-1.5 w-full accent-primary" />}

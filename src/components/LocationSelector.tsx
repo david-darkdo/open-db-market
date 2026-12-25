@@ -414,13 +414,13 @@ export function LocationSelector({
         </p>
       )}
       {fieldError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-xs font-medium text-amber-800 dark:text-amber-300">
           {fieldError}
         </p>
       )}
       {(error || citiesError) && (
-        <p role="alert" className="text-sm text-destructive">
-          Locations could not load.
+        <p role="alert" className="text-xs font-medium text-amber-800 dark:text-amber-300">
+          Locations could not load. Check your connection and retry.
         </p>
       )}
       <p className="text-[10px] text-muted-foreground">

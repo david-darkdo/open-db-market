@@ -11,14 +11,41 @@ import { useDiscoveryLocation } from '@/lib/discovery-location';
 import { buildSeoHead } from '@/lib/seo';
 import { buildOrganizationJsonLd, buildWebSiteJsonLd } from '@/lib/structured-data';
 import { searchListingsFn, getTaxonomyFn, getServicesMarketplaceFn } from '@/lib/public.functions';
+import { getLoaderDiscoveryContextFn } from '@/lib/discovery-location.functions';
 
 type FeedMode = 'product' | 'service';
 
 const FEED_PAGE_SIZE = 24;
 
-const productFeedFirstPageQuery = (category: string, sub: string, country: string, state: string, city: string) =>
+function quantizeViewerCoord(v: number | null | undefined): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  return Math.round(v * 10) / 10;
+}
+
+const productFeedFirstPageQuery = (
+  category: string,
+  sub: string,
+  country: string,
+  state: string,
+  city: string,
+  viewerCountry?: string,
+  viewerState?: string,
+  viewerCity?: string,
+  viewerLat?: number,
+  viewerLng?: number,
+) =>
   queryOptions({
-    queryKey: ['public-feed-products-first', category, sub, country, state, city],
+    queryKey: [
+      'public-feed-products-first',
+      category,
+      sub,
+      country,
+      state,
+      city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     queryFn: () =>
       searchListingsFn({
         data: {
@@ -27,17 +54,43 @@ const productFeedFirstPageQuery = (category: string, sub: string, country: strin
           country_code: country || undefined,
           state: state || undefined,
           city: city || undefined,
+          viewer_country_code: viewerCountry,
+          viewer_state: viewerState,
+          viewer_city: viewerCity,
+          user_lat: viewerLat,
+          user_lng: viewerLng,
           page: 1,
           limit: FEED_PAGE_SIZE,
-          seed: `feed-prod-${category || 'all'}-${sub || 'all'}-${country || 'all'}`,
+          seed: `feed-prod-${category || 'all'}-${sub || 'all'}-${country || viewerCountry || 'all'}`,
         },
       }),
     staleTime: 30_000,
   });
 
-const serviceFeedFirstPageQuery = (category: string, sub: string, country: string, state: string, city: string) =>
+const serviceFeedFirstPageQuery = (
+  category: string,
+  sub: string,
+  country: string,
+  state: string,
+  city: string,
+  viewerCountry?: string,
+  viewerState?: string,
+  viewerCity?: string,
+  viewerLat?: number,
+  viewerLng?: number,
+) =>
   queryOptions({
-    queryKey: ['public-feed-services-first', category, sub, country, state, city],
+    queryKey: [
+      'public-feed-services-first',
+      category,
+      sub,
+      country,
+      state,
+      city,
+      viewerCountry ?? '',
+      viewerState ?? '',
+      viewerCity ?? '',
+    ],
     queryFn: () =>
       getServicesMarketplaceFn({
         data: {
@@ -46,9 +99,14 @@ const serviceFeedFirstPageQuery = (category: string, sub: string, country: strin
           country_code: country || undefined,
           state: state || undefined,
           city: city || undefined,
+          viewer_country_code: viewerCountry,
+          viewer_state: viewerState,
+          viewer_city: viewerCity,
+          user_lat: viewerLat,
+          user_lng: viewerLng,
           page: 1,
           limit: FEED_PAGE_SIZE,
-          seed: `feed-svc-${category || 'all'}-${sub || 'all'}-${country || 'all'}`,
+          seed: `feed-svc-${category || 'all'}-${sub || 'all'}-${country || viewerCountry || 'all'}`,
         },
       }),
     staleTime: 30_000,
@@ -125,17 +183,60 @@ export const Route = createFileRoute('/')({
     city: search.city,
   }),
   loader: async ({ context, deps }) => {
-    const taxonomy = await context.queryClient.ensureQueryData(taxonomyQuery);
+    const [boot, taxonomy] = await Promise.all([
+      context.queryClient.ensureQueryData({
+        queryKey: ['discovery-bootstrap'],
+        queryFn: () => getLoaderDiscoveryContextFn(),
+        staleTime: 5 * 60_000,
+      }),
+      context.queryClient.ensureQueryData(taxonomyQuery),
+    ]);
+
+    const bootLoc = boot?.resolved?.location;
+    const useLocal = Boolean(boot?.flags?.ff_geo_local_first_feed && bootLoc && bootLoc.entity_type !== 'worldwide');
+    const viewerCountry = useLocal ? bootLoc?.country_code || undefined : undefined;
+    const viewerState = useLocal ? bootLoc?.region_name || undefined : undefined;
+    const viewerCity = useLocal ? bootLoc?.metro_city_name || bootLoc?.city_name || undefined : undefined;
+    const viewerLat = useLocal ? quantizeViewerCoord(bootLoc?.latitude) : undefined;
+    const viewerLng = useLocal ? quantizeViewerCoord(bootLoc?.longitude) : undefined;
+    const loadedGeo = {
+      country: viewerCountry ?? '',
+      state: viewerState ?? '',
+      city: viewerCity ?? '',
+    };
+
     if (deps.mode === 'service') {
       const services = await context.queryClient.ensureQueryData(
-        serviceFeedFirstPageQuery(deps.category, deps.sub, deps.country, deps.state, deps.city)
+        serviceFeedFirstPageQuery(
+          deps.category,
+          deps.sub,
+          deps.country,
+          deps.state,
+          deps.city,
+          viewerCountry,
+          viewerState,
+          viewerCity,
+          viewerLat,
+          viewerLng,
+        )
       );
-      return { taxonomy, mode: deps.mode, services, products: { rows: [], total: 0, hasMore: false } };
+      return { taxonomy, mode: deps.mode, services, products: { rows: [], total: 0, hasMore: false }, loadedGeo };
     }
     const products = await context.queryClient.ensureQueryData(
-      productFeedFirstPageQuery(deps.category, deps.sub, deps.country, deps.state, deps.city)
+      productFeedFirstPageQuery(
+        deps.category,
+        deps.sub,
+        deps.country,
+        deps.state,
+        deps.city,
+        viewerCountry,
+        viewerState,
+        viewerCity,
+        viewerLat,
+        viewerLng,
+      )
     );
-    return { taxonomy, mode: deps.mode, products, services: { items: [], total: 0, hasMore: false } };
+    return { taxonomy, mode: deps.mode, products, services: { items: [], total: 0, hasMore: false }, loadedGeo };
   },
   pendingComponent: HomeSkeleton,
   errorComponent: HomeError,
@@ -168,8 +269,13 @@ function Home() {
   const viewerCountry = useLocalFirst ? discLoc.country_code || undefined : undefined;
   const viewerState = useLocalFirst ? discLoc.region_name || undefined : undefined;
   const viewerCity = useLocalFirst ? discLoc.metro_city_name || discLoc.city_name || undefined : undefined;
-  const viewerLat = useLocalFirst && discLoc.latitude !== null ? discLoc.latitude : undefined;
-  const viewerLng = useLocalFirst && discLoc.longitude !== null ? discLoc.longitude : undefined;
+  const viewerLat = useLocalFirst ? quantizeViewerCoord(discLoc.latitude) : undefined;
+  const viewerLng = useLocalFirst ? quantizeViewerCoord(discLoc.longitude) : undefined;
+  const matchesLoadedGeo =
+    Boolean(loaderData?.loadedGeo) &&
+    (viewerCountry ?? '') === loaderData.loadedGeo.country &&
+    (viewerState ?? '') === loaderData.loadedGeo.state &&
+    (viewerCity ?? '') === loaderData.loadedGeo.city;
 
   const { data: taxData } = useQuery({ ...taxonomyQuery, initialData: loaderData?.taxonomy });
 
@@ -188,7 +294,7 @@ function Home() {
     enabled: mode === 'product',
     initialPageParam: 1,
     initialData: () =>
-      mode === 'product' && !useLocalFirst && loaderData?.products?.rows
+      mode === 'product' && matchesLoadedGeo && loaderData?.products?.rows
         ? {
             pages: [loaderData.products],
             pageParams: [1],
@@ -231,7 +337,7 @@ function Home() {
       return undefined;
     },
     staleTime: 30_000,
-    retry: 2,
+    retry: 1,
   });
 
   // In the default product feed, do not even request services until every
@@ -255,7 +361,7 @@ function Home() {
     enabled: mode === 'service' || shouldLoadAppendedServices,
     initialPageParam: 1,
     initialData: () =>
-      mode === 'service' && !useLocalFirst && loaderData?.services?.items
+      mode === 'service' && matchesLoadedGeo && loaderData?.services?.items
         ? {
             pages: [loaderData.services],
             pageParams: [1],
@@ -298,7 +404,7 @@ function Home() {
       return undefined;
     },
     staleTime: 30_000,
-    retry: 2,
+    retry: 1,
   });
 
   // Deduplicated continuous stream across all loaded pages
