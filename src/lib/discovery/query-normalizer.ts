@@ -11,41 +11,89 @@ export const MARKETPLACE_CONCEPT_SYNONYMS: Record<string, string[]> = {
   toilet: ['water closet', 'wc', 'commode', 'sanitary ware', 'lavatory', 'smart toilet', 'bidet'],
   toilets: ['toilet', 'water closet', 'wc', 'commode', 'sanitary ware'],
   commode: ['toilet', 'water closet', 'wc', 'sanitary ware', 'lavatory'],
-  lavatory: ['toilet', 'water closet', 'wc', 'wash basin', 'basin', 'sanitary ware'],
-  bidet: ['smart toilet', 'toilet', 'water closet', 'sanitary ware'],
-  basin: ['wash hand basin', 'washbasin', 'wash basin', 'countertop basin', 'pedestal basin', 'vanity basin', 'sink'],
+  lavatory: ['toilet', 'water closet', 'wc', 'wash basin', 'wash hand basin', 'sanitary ware'],
+  bidet: ['shattaf', 'bidet sprayer', 'smart toilet', 'toilet', 'water closet'],
+  shattaf: ['bidet sprayer', 'toilet spray', 'hand spray', 'bidet'],
+  basin: ['wash hand basin', 'washbasin', 'wash basin', 'countertop basin', 'pedestal basin', 'vanity basin'],
   basins: ['basin', 'wash hand basin', 'washbasin', 'wash basin', 'countertop basin', 'pedestal basin'],
-  washbasin: ['wash basin', 'wash hand basin', 'basin', 'countertop basin', 'pedestal basin', 'vanity'],
+  washbasin: ['wash basin', 'wash hand basin', 'basin', 'countertop basin', 'pedestal basin', 'vanity basin'],
   'wash hand basin': ['wash basin', 'hand basin', 'bathroom sink', 'ceramic basin', 'washbasin', 'basin', 'countertop basin', 'pedestal basin', 'vanity basin'],
   'wash basin': ['wash hand basin', 'washbasin', 'hand basin', 'bathroom sink', 'ceramic basin', 'basin'],
   vanity: ['vanity basin', 'cabinet basin', 'wash basin', 'bathroom cabinet', 'countertop basin'],
   pedestal: ['pedestal basin', 'wash hand basin', 'wash basin', 'standing basin'],
-  sink: ['kitchen sink', 'wash basin', 'workstation sink', 'nano sink', 'double bowl', 'single bowl'],
-  sinks: ['sink', 'kitchen sink', 'wash basin', 'workstation sink', 'nano sink'],
-  'kitchen sink': ['sink', 'workstation sink', 'nano sink', 'double bowl', 'single bowl', 'stainless sink'],
+  sink: ['kitchen sink', 'workstation sink', 'nano sink', 'double bowl sink', 'single bowl sink'],
+  sinks: ['sink', 'kitchen sink', 'workstation sink', 'nano sink', 'double bowl sink'],
+  'kitchen sink': ['sink', 'workstation sink', 'nano sink', 'double bowl sink', 'single bowl sink', 'stainless sink'],
   faucet: ['tap', 'mixer', 'water tap', 'pillar tap', 'kitchen mixer', 'basin mixer'],
   tap: ['faucet', 'mixer', 'water tap', 'pillar tap', 'basin mixer'],
   mixer: ['faucet', 'tap', 'basin mixer', 'kitchen mixer', 'shower mixer'],
-  tile: ['tiles', 'porcelain', 'ceramic', 'vitrified', 'floor tile', 'wall tile', 'marble', 'slab'],
-  tiles: ['tile', 'porcelain', 'ceramic', 'vitrified', 'floor tile', 'wall tile', 'marble', 'slab'],
-  porcelain: ['tile', 'tiles', 'vitrified', 'ceramic', 'glazed', 'polished', 'matt', 'floor tile'],
+  jacuzzi: ['whirlpool bathtub', 'spa bath', 'freestanding bathtub', 'bathtub'],
+  bathtub: ['freestanding tub', 'jacuzzi', 'whirlpool bath', 'soaking tub'],
+  tile: ['tiles', 'floor tile', 'wall tile', 'porcelain tile', 'ceramic tile', 'vitrified tile'],
+  tiles: ['tile', 'floor tiles', 'wall tiles', 'porcelain tile', 'ceramic tile', 'vitrified tile'],
+  porcelain: ['tile', 'tiles', 'vitrified', 'ceramic', 'glazed', 'floor tile'],
   ceramic: ['tile', 'tiles', 'porcelain', 'wall tile', 'floor tile', 'glazed'],
   vitrified: ['porcelain', 'tile', 'tiles', 'floor tile', 'polished tile'],
-  marble: ['tile', 'tiles', 'porcelain', 'granite', 'onyx', 'carrara', 'calacatta', 'stone', 'slab'],
-  granite: ['marble', 'stone', 'tile', 'tiles', 'porcelain', 'slab'],
+  marble: ['marble slab', 'carrara', 'calacatta', 'granite slab', 'onyx'],
+  granite: ['granite slab', 'marble slab', 'stone countertop', 'granite tile'],
   door: ['doors', 'security door', 'pivot door', 'wooden door', 'flush door', 'steel door', 'armored door', 'turkey door'],
   doors: ['door', 'security door', 'pivot door', 'wooden door', 'flush door', 'steel door', 'armored door', 'turkey door'],
-  'turkey door': ['security door', 'armored door', 'steel door', 'pivot door', 'luxury door', 'entrance door'],
-  'turkish door': ['security door', 'turkey door', 'armored door', 'steel door', 'pivot door'],
-  'turkish security door': ['security door', 'turkey door', 'armored door', 'steel door', 'pivot door', 'entrance door', 'doors'],
-  'security door': ['armored door', 'steel door', 'turkey door', 'pivot door', 'entrance door', 'doors'],
-  'armored door': ['security door', 'steel door', 'turkey door', 'pivot door', 'doors'],
-  'pivot door': ['security door', 'entrance door', 'luxury door', 'turkey door', 'armored door'],
+  'turkey door': ['security door', 'armored door', 'turkish security door', 'steel door', 'bulletproof door'],
+  'turkish door': ['security door', 'turkey door', 'turkish security door', 'armored door', 'steel door'],
+  'turkish security door': ['security door', 'turkey door', 'armored door', 'steel door', 'bulletproof door'],
+  'security door': ['armored door', 'armoured door', 'steel door', 'turkey door', 'israeli security door', 'cast door'],
+  'armored door': ['armoured door', 'security door', 'steel door', 'turkey door', 'bulletproof door'],
+  'armoured door': ['armored door', 'security door', 'steel door', 'turkey door', 'bulletproof door'],
+  'cast door': ['caster security door', 'cast aluminum door', 'israeli security door', 'security door'],
+  'caster door': ['cast door', 'cast aluminum door', 'security door'],
+  'israeli door': ['israeli security door', 'israel door', 'armored door', 'cast door'],
+  'pivot door': ['architectural pivot door', 'luxury entrance door', 'double pivot door'],
   'interior door': ['room door', 'wooden door', 'wpc door', 'flush door', 'panel door', 'mdf door'],
   'room door': ['interior door', 'wooden door', 'wpc door', 'flush door', 'panel door'],
-  'flush door': ['interior door', 'wooden door', 'wpc door', 'room door', 'mdf door'],
+  'flush door': ['interior door', 'wooden door', 'wpc door', 'room door', 'mdf door', 'hdf door'],
   wpc: ['wood plastic composite', 'waterproof door', 'interior door', 'flush door', 'fluted panel'],
-  pop: ['plaster of paris', 'gypsum', 'ceiling', 'suspended ceiling', 'drywall', 'screeding'],
+  pop: ['plaster of paris', 'gypsum', 'pop ceiling', 'suspended ceiling', 'cornice', 'screeding'],
+  'tile gum': ['tile adhesive', 'tile cement', 'ceramic adhesive', 'tile grout'],
+  metrotile: ['stone coated roof', 'gerard roof', 'stone coated metal tile', 'shingle roof'],
+  aluzinc: ['galvalume', 'galvanized roofing sheet', 'longspan sheet', 'corrugated roof'],
+  longspan: ['aluminium roofing sheet', 'aluminum longspan', 'step tile', 'roofing coil'],
+  rebar: ['iron rod', 'tmt bar', 'reinforcement bar', 'deformed bar', 'steel bar'],
+  'iron rod': ['tmt deformed rebar', 'reinforcement bar', 'rebar', 'steel rod'],
+  'stainless handrail': ['staircase railing', 'glass balustrade', 'stainless pipe', 'staircase pipe'],
+  sandcrete: ['hollow block', '9 inch block', '6 inch block', 'cement block'],
+  settee: ['sofa', 'couch', 'sectional sofa', 'living room sofa', 'l shaped sofa'],
+  couch: ['sofa', 'settee', 'sectional', 'lounge chair'],
+  'center table': ['coffee table', 'centre table', 'living room table'],
+  'centre table': ['coffee table', 'center table', 'living room table'],
+  orthopaedic: ['orthopedic', 'orthopaedic mattress', 'high density foam', 'memory foam mattress'],
+  orthopedic: ['orthopaedic', 'orthopaedic mattress', 'memory foam mattress', 'pocket spring'],
+  duvet: ['comforter', 'quilt', 'bedspread', 'duvet cover'],
+  'uv marble': ['marble sheet', 'pvc marble', 'carbon slate', 'decorative wall panel'],
+  'carbon slate': ['bamboo charcoal board', 'uv marble sheet', 'decorative wall panel'],
+  'fluted panel': ['wpc wall panel', 'wood slat panel', 'acoustic slat wall', 'pvc wall panel'],
+  senator: ['senator wear', 'kaftan', 'caftan', 'tailored native suit', 'nigerian native attire'],
+  kaftan: ['senator wear', 'caftan', 'mens native wear', 'agbada'],
+  agbada: ['grand agbada', 'babanriga', '3 piece native wear', 'kaftan'],
+  bubu: ['boubou gown', 'iro and buba', 'ankara gown', 'kaftan dress'],
+  'aso oke': ['aso-oke', 'ashoke', 'handwoven native textile', 'gele', 'fila cap'],
+  ashoke: ['aso oke', 'aso-oke', 'gele', 'ipele', 'fila'],
+  gele: ['auto gele', 'pre-tied headtie', 'aso oke headtie', 'bridal headgear'],
+  ankara: ['african wax print', 'hollandais', 'vlisco', 'cotton wax fabric'],
+  'bone straight': ['virgin human hair', 'super double drawn', 'straight human hair wig'],
+  'pam slippers': ['palm slippers', 'leather slides', 'mens leather slippers', 'babouche'],
+  tokunbo: ['uk used', 'foreign used', 'london used', 'refurbished'],
+  'uk used': ['foreign used', 'london used', 'tokunbo', 'certified pre owned'],
+  'home titer': ['home theatre', 'home theater', 'soundbar', 'bluetooth speaker', 'surround sound'],
+  'home theatre': ['home theater', 'home titer', 'soundbar', 'surround speaker system'],
+  airpods: ['earbuds', 'tws earbuds', 'wireless earphones', 'bluetooth earbuds'],
+  earpods: ['earbuds', 'airpods', 'tws wireless earbuds', 'bluetooth earphones'],
+  mifi: ['pocket wifi', '4g router', '5g modem', 'portable modem'],
+  starlink: ['satellite internet kit', 'starlink router', 'broadband kit'],
+  'power station': ['portable lithium power station', 'solar generator', 'ecoflow', 'bluetti'],
+  'mini ups': ['router ups', 'dc backup battery', 'wifi backup ups'],
+  stabilizer: ['automatic voltage regulator', 'avr stabilizer', 'surge protector'],
+  'deep freezer': ['chest freezer', 'upright freezer', 'commercial freezer'],
+  'rechargeable fan': ['solar fan', 'ac dc standing fan', 'battery fan'],
   plumber: ['plumbing', 'pipe fitting', 'sanitary installation', 'water heater', 'drainage', 'leak repair'],
   plumbing: ['plumber', 'pipe fitting', 'sanitary installation', 'bathroom installation'],
   tiler: ['tiling', 'tile installation', 'flooring', 'marble installation'],
@@ -436,12 +484,10 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
   // Sort definitions longest first so "trade fair" matches before "fair", "abu dhabi" before "abu"
   const sortedLocationDefs = [...KNOWN_LOCATION_DEFINITIONS].sort((a, b) => b.key.length - a.key.length);
 
+  // Pass 1: Explicit prepositional location ("in abuja", "near maitama", "from china") takes precedence
   for (const loc of sortedLocationDefs) {
     const escaped = loc.key.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
-    // Check prepositional match first: "in china", "near maitama", "from germany"
     const prepRegex = new RegExp(`\\b(?:in|at|near|around|from|to)\\s+${escaped}\\b`, 'i');
-    const directRegex = new RegExp(`\\b${escaped}\\b`, 'i');
-
     if (prepRegex.test(textWithoutLocation)) {
       parsedLocationHint = {
         matchedText: loc.key,
@@ -453,21 +499,30 @@ export function normalizeMarketplaceSearchQuery(rawInput: string | null | undefi
       inferredLocation = loc.cityName || loc.countryName;
       textWithoutLocation = textWithoutLocation.replace(prepRegex, ' ').replace(/\s+/g, ' ').trim();
       break;
-    } else if (directRegex.test(textWithoutLocation)) {
-      parsedLocationHint = {
-        matchedText: loc.key,
-        countryCode: loc.countryCode,
-        countryName: loc.countryName,
-        stateName: loc.stateName,
-        cityName: loc.cityName,
-      };
-      inferredLocation = loc.cityName || loc.countryName;
-      // If location is at end of query (e.g. "tiles abuja"), strip it from textWithoutLocation
-      const endRegex = new RegExp(`\\s+${escaped}$`, 'i');
-      if (endRegex.test(textWithoutLocation)) {
-        textWithoutLocation = textWithoutLocation.replace(endRegex, '').trim();
+    }
+  }
+
+  // Pass 2: Direct location fallback when no prepositional location matched (ignore product-style modifiers like "turkey door")
+  if (!parsedLocationHint) {
+    for (const loc of sortedLocationDefs) {
+      const escaped = loc.key.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+      const directRegex = new RegExp(`\\b${escaped}\\b`, 'i');
+      const productModifierRegex = new RegExp(`\\b${escaped}\\s+(?:door|doors|lock|locks|marble|granite|tile|tiles)\\b`, 'i');
+      if (directRegex.test(textWithoutLocation) && !productModifierRegex.test(textWithoutLocation)) {
+        parsedLocationHint = {
+          matchedText: loc.key,
+          countryCode: loc.countryCode,
+          countryName: loc.countryName,
+          stateName: loc.stateName,
+          cityName: loc.cityName,
+        };
+        inferredLocation = loc.cityName || loc.countryName;
+        const endRegex = new RegExp(`\\s+${escaped}$`, 'i');
+        if (endRegex.test(textWithoutLocation)) {
+          textWithoutLocation = textWithoutLocation.replace(endRegex, '').trim();
+        }
+        break;
       }
-      break;
     }
   }
 

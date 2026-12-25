@@ -1,4 +1,4 @@
-import { createFileRoute, notFound, stripSearchParams } from '@tanstack/react-router';
+import { createFileRoute, notFound, redirect, stripSearchParams } from '@tanstack/react-router';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { getCategoryLandingFn } from '@/lib/public.functions';
@@ -14,6 +14,9 @@ const categoryLandingQuery = (category: string, page: number) =>
     queryFn: async () => {
       const res = await getCategoryLandingFn({ data: { category, page } });
       if (!res) throw notFound();
+      if ('redirectTo' in res) {
+        throw redirect({ href: res.redirectTo, statusCode: res.statusCode });
+      }
       return res;
     },
     staleTime: 60_000,
@@ -28,7 +31,7 @@ export const Route = createFileRoute('/c/$category/')({
   loader: ({ context, params, deps }) =>
     context.queryClient.ensureQueryData(categoryLandingQuery(params.category, deps.page)),
   head: ({ loaderData, params }) => {
-    if (!loaderData) return unavailableHead('Category unavailable');
+    if (!loaderData || 'redirectTo' in loaderData) return unavailableHead('Category unavailable');
     const cat = loaderData.category;
     const isEmpty = loaderData.total === 0;
     const page = loaderData.page;
@@ -37,8 +40,8 @@ export const Route = createFileRoute('/c/$category/')({
     const description =
       cat.description ||
       (loaderData.mode === 'service'
-        ? `Hire verified ${cat.name.toLowerCase()} professionals and service providers on Zitro Market.`
-        : `Shop verified ${cat.name.toLowerCase()} from trusted showrooms and suppliers on Zitro Market.`);
+        ? `Hire verified ${cat.name.toLowerCase()} specialists and service providers across Nigeria and worldwide on Zitro Market.`
+        : `Shop verified ${cat.name.toLowerCase()} from trusted showrooms and suppliers across Nigeria and worldwide on Zitro Market.`);
 
     const crumbs = [
       { name: 'Home', path: '/' },

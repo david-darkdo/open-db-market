@@ -65,11 +65,11 @@ describe('Global Sanitary Ware & Mirrors Taxonomy + Edit Round-Trip (0109)', () 
 
     const smartSinkAttrs = applicableAttributes(PILOT_FAMILY_SCHEMA, CAT_SANITARY, SUB_SINKS, FAM_SMART_SINK);
     expect(smartSinkAttrs.some(a => a.id === 'cat-flush')).toBe(false);
-    expect(smartSinkAttrs.map(a => a.id)).toEqual(['smsink_installation', 'smsink_material', 'smsink_length_cm', 'smsink_smart_features']);
+    expect(smartSinkAttrs.map(a => a.id)).toEqual(['cat-brand', 'smsink_installation', 'smsink_material', 'smsink_length_cm', 'smsink_smart_features']);
 
     const mirrorAttrs = applicableAttributes(PILOT_FAMILY_SCHEMA, CAT_SANITARY, SUB_MIRRORS, FAM_MIRRORS);
     expect(mirrorAttrs.some(a => a.id === 'cat-flush')).toBe(false);
-    expect(mirrorAttrs.map(a => a.id)).toEqual(['mirror_type', 'mirror_shape', 'mirror_features', 'mirror_width_cm', 'mirror_height_cm']);
+    expect(mirrorAttrs.map(a => a.id)).toEqual(['cat-brand', 'mirror_type', 'mirror_shape', 'mirror_features', 'mirror_width_cm', 'mirror_height_cm']);
   });
 
   it('validates decimal mirror height/width measurements within permitted bounds', () => {
@@ -93,6 +93,7 @@ describe('Global Sanitary Ware & Mirrors Taxonomy + Edit Round-Trip (0109)', () 
     expect(attributeValueColumns(widthAttr, '36.5')).toEqual({ value_text: null, value_number: 36.5, value_bool: null });
 
     const savedRows = [
+      { attribute_id: 'cat-brand', value_text: 'TOTO', value_number: null, value_bool: null },
       { attribute_id: 'seat_type', value_text: 'Electric Smart Bidet Seat', value_number: null, value_bool: null },
       { attribute_id: 'seat_material', value_text: 'Duroplast', value_number: null, value_bool: null },
       { attribute_id: 'seat_smart_features', value_text: 'Soft-Close Lid & Hinges|Heated Seat', value_number: null, value_bool: null },

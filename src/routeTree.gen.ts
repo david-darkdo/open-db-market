@@ -19,6 +19,7 @@ import { Route as CreateRouteImport } from './routes/create'
 import { Route as IndexnowDottxtRouteImport } from './routes/indexnow[.]txt'
 import { Route as MapRouteImport } from './routes/map'
 import { Route as MarketerRouteImport } from './routes/marketer'
+import { Route as PaymentReviewRouteImport } from './routes/payment-review'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ReferralsRouteImport } from './routes/referrals'
 import { Route as SavedRouteImport } from './routes/saved'
@@ -118,6 +119,11 @@ const MapRoute = MapRouteImport.update({
 const MarketerRoute = MarketerRouteImport.update({
   id: '/marketer',
   path: '/marketer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaymentReviewRoute = PaymentReviewRouteImport.update({
+  id: '/payment-review',
+  path: '/payment-review',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfileRoute = ProfileRouteImport.update({
@@ -393,6 +399,7 @@ export interface FileRoutesByFullPath {
   '/indexnow.txt': typeof IndexnowDottxtRoute
   '/map': typeof MapRoute
   '/marketer': typeof MarketerRoute
+  '/payment-review': typeof PaymentReviewRoute
   '/profile': typeof ProfileRoute
   '/referrals': typeof ReferralsRoute
   '/saved': typeof SavedRoute
@@ -454,6 +461,7 @@ export interface FileRoutesByTo {
   '/indexnow.txt': typeof IndexnowDottxtRoute
   '/map': typeof MapRoute
   '/marketer': typeof MarketerRoute
+  '/payment-review': typeof PaymentReviewRoute
   '/profile': typeof ProfileRoute
   '/referrals': typeof ReferralsRoute
   '/saved': typeof SavedRoute
@@ -518,6 +526,7 @@ export interface FileRoutesById {
   '/indexnow.txt': typeof IndexnowDottxtRoute
   '/map': typeof MapRoute
   '/marketer': typeof MarketerRoute
+  '/payment-review': typeof PaymentReviewRoute
   '/profile': typeof ProfileRoute
   '/referrals': typeof ReferralsRoute
   '/saved': typeof SavedRoute
@@ -582,6 +591,7 @@ export interface FileRouteTypes {
     | '/indexnow.txt'
     | '/map'
     | '/marketer'
+    | '/payment-review'
     | '/profile'
     | '/referrals'
     | '/saved'
@@ -643,6 +653,7 @@ export interface FileRouteTypes {
     | '/indexnow.txt'
     | '/map'
     | '/marketer'
+    | '/payment-review'
     | '/profile'
     | '/referrals'
     | '/saved'
@@ -706,6 +717,7 @@ export interface FileRouteTypes {
     | '/indexnow.txt'
     | '/map'
     | '/marketer'
+    | '/payment-review'
     | '/profile'
     | '/referrals'
     | '/saved'
@@ -770,6 +782,7 @@ export interface RootRouteChildren {
   IndexnowDottxtRoute: typeof IndexnowDottxtRoute
   MapRoute: typeof MapRoute
   MarketerRoute: typeof MarketerRoute
+  PaymentReviewRoute: typeof PaymentReviewRoute
   ProfileRoute: typeof ProfileRoute
   ReferralsRoute: typeof ReferralsRoute
   SavedRoute: typeof SavedRoute
@@ -869,6 +882,13 @@ declare module '@tanstack/react-router' {
       path: '/marketer'
       fullPath: '/marketer'
       preLoaderRoute: typeof MarketerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/payment-review': {
+      id: '/payment-review'
+      path: '/payment-review'
+      fullPath: '/payment-review'
+      preLoaderRoute: typeof PaymentReviewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/profile': {
@@ -1315,6 +1335,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexnowDottxtRoute: IndexnowDottxtRoute,
   MapRoute: MapRoute,
   MarketerRoute: MarketerRoute,
+  PaymentReviewRoute: PaymentReviewRoute,
   ProfileRoute: ProfileRoute,
   ReferralsRoute: ReferralsRoute,
   SavedRoute: SavedRoute,

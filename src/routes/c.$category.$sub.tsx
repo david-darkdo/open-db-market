@@ -1,4 +1,4 @@
-import { createFileRoute, notFound, stripSearchParams } from '@tanstack/react-router';
+import { createFileRoute, notFound, redirect, stripSearchParams } from '@tanstack/react-router';
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { getCategoryLandingFn } from '@/lib/public.functions';
@@ -13,7 +13,11 @@ const subcategoryLandingQuery = (category: string, sub: string, page: number) =>
     queryKey: ['public-subcategory-landing', category, sub, page],
     queryFn: async () => {
       const res = await getCategoryLandingFn({ data: { category, sub, page } });
-      if (!res || !res.subcategory) throw notFound();
+      if (!res) throw notFound();
+      if ('redirectTo' in res) {
+        throw redirect({ href: res.redirectTo, statusCode: res.statusCode });
+      }
+      if (!res.subcategory) throw notFound();
       return res;
     },
     staleTime: 60_000,
@@ -28,7 +32,7 @@ export const Route = createFileRoute('/c/$category/$sub')({
   loader: ({ context, params, deps }) =>
     context.queryClient.ensureQueryData(subcategoryLandingQuery(params.category, params.sub, deps.page)),
   head: ({ loaderData, params }) => {
-    if (!loaderData || !loaderData.subcategory) return unavailableHead('Subcategory unavailable');
+    if (!loaderData || 'redirectTo' in loaderData || !loaderData.subcategory) return unavailableHead('Subcategory unavailable');
     const cat = loaderData.category;
     const sub = loaderData.subcategory;
     const isEmpty = loaderData.total === 0;
@@ -39,8 +43,8 @@ export const Route = createFileRoute('/c/$category/$sub')({
       sub.description ||
       cat.description ||
       (loaderData.mode === 'service'
-        ? `Hire verified ${sub.name.toLowerCase()} specialists in ${cat.name.toLowerCase()} on Zitro Market.`
-        : `Shop verified ${sub.name.toLowerCase()} in ${cat.name.toLowerCase()} from trusted showrooms on Zitro Market.`);
+        ? `Hire verified ${sub.name.toLowerCase()} specialists in ${cat.name.toLowerCase()} across Nigeria and worldwide on Zitro Market.`
+        : `Shop verified ${sub.name.toLowerCase()} in ${cat.name.toLowerCase()} from trusted showrooms across Nigeria and worldwide on Zitro Market.`);
 
     const crumbs = [
       { name: 'Home', path: '/' },

@@ -9,6 +9,7 @@ import {
   searchLocationFeedV2Fn,
   logSearchEventFn,
 } from '@/lib/search.functions';
+import { MARKETPLACE_CONCEPT_SYNONYMS, normalizeMarketplaceSearchQuery } from '@/lib/discovery/query-normalizer';
 import { ACTIVE_MAP_PROVIDER, OPENFREEMAP_POSITRON } from '@/lib/map-provider';
 
 describe('Zitro Market — Phase 2B Global Search Intelligence & Location Discovery', () => {
@@ -175,6 +176,36 @@ describe('Zitro Market — Phase 2B Global Search Intelligence & Location Discov
       expect(migCode).toContain('CREATE OR REPLACE FUNCTION public.search_location_feed_v2');
       expect(migCode).toContain('CREATE TABLE IF NOT EXISTS public.search_events');
       expect(migCode).toContain('GRANT EXECUTE ON FUNCTION public.search_products_v2 TO anon, authenticated, service_role');
+    });
+  });
+
+  describe('7. Four-Niche Nigeria & International Search Terminology Precision', () => {
+    it('expands Building Materials, Furniture, Fashion, and Electronics equivalents without generic cross-category noise', () => {
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['turkey door']).toContain('turkish security door');
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['cast door']).toContain('cast aluminum door');
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['iron rod']).toContain('tmt deformed rebar');
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['orthopaedic']).toContain('orthopedic');
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['uv marble']).toContain('carbon slate');
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['senator']).toContain('kaftan');
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['aso oke']).toContain('ashoke');
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['tokunbo']).toContain('uk used');
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['home titer']).toContain('home theatre');
+
+      // False-positive guard: generic fillers must not pollute narrow concept maps
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['wc']).not.toContain('bathroom');
+      expect(MARKETPLACE_CONCEPT_SYNONYMS['tile']).not.toContain('marble');
+    });
+
+    it('normalizes mixed Nigerian trade expressions and typos cleanly alongside dimensions', () => {
+      const doorQuery = normalizeMarketplaceSearchQuery('turkey door 120x210cm in Abuja');
+      expect(doorQuery.inferredLocation).toBe('Abuja');
+      expect(doorQuery.expandedTerms).toEqual(expect.arrayContaining(['turkish security door', 'armored door']));
+
+      const mattressQuery = normalizeMarketplaceSearchQuery('orthopaedic mattress');
+      expect(mattressQuery.expandedTerms).toContain('orthopedic');
+
+      const audioTypo = normalizeMarketplaceSearchQuery('home titer');
+      expect(audioTypo.expandedTerms).toContain('home theatre');
     });
   });
 });

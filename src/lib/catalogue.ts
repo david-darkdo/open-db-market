@@ -50,24 +50,41 @@ function sortCatalogueAttributes<T extends CatalogueAttribute>(rows: T[]): T[] {
 }
 
 /**
- * Resolve one specification schema for the selected product:
- * - When a product family is selected and has active family-specific attributes (`a.family_id === family`),
- *   those family-specific attributes are authoritative and replace inherited category/subcategory defaults,
- *   ordered by `sort_order`.
- * - Otherwise, return active category/subcategory-level attributes (`!a.family_id`) matching the selected
- *   category and subcategory, ordered by `sort_order`.
+ * Resolve the effective specification schema for a selected product.
+ *
+ * Shared category and subcategory specifications remain applicable to every product
+ * in that branch. Family-specific definitions extend that shared schema and
+ * override a shared definition only when both share the same semantic `key`.
+ * Returns all active matching specifications ordered by `sort_order` without truncation.
  */
 export function applicableAttributes<T extends CatalogueAttribute>(rows: T[], category: string, subcategory: string, family = ''): T[] {
   const active = rows.filter(a => a.is_active);
-  if (family) {
-    const specific = active.filter(a => a.family_id === family && (!category || !a.category_id || a.category_id === category));
-    if (specific.length > 0) {
-      return sortCatalogueAttributes(specific).slice(0, 6);
-    }
+  const shared = active.filter(
+    a =>
+      !a.family_id &&
+      a.category_id === category &&
+      (!a.subcategory_id || a.subcategory_id === subcategory),
+  );
+  const specific = family
+    ? active.filter(
+        a =>
+          a.family_id === family &&
+          (!category || !a.category_id || a.category_id === category),
+      )
+    : [];
+
+  const byKey = new Map<string, T>();
+  const unkeyed = new Map<string, T>();
+  for (const attribute of shared) {
+    if (attribute.key) byKey.set(attribute.key, attribute);
+    else unkeyed.set(attribute.id, attribute);
   }
-  return sortCatalogueAttributes(
-    active.filter(a => !a.family_id && a.category_id === category && (!a.subcategory_id || a.subcategory_id === subcategory)),
-  ).slice(0, 6);
+  for (const attribute of specific) {
+    if (attribute.key) byKey.set(attribute.key, attribute);
+    else unkeyed.set(attribute.id, attribute);
+  }
+
+  return sortCatalogueAttributes([...byKey.values(), ...unkeyed.values()]);
 }
 export function validFamily(f: { category_id: string; subcategory_id: string | null; is_active: boolean }, category: string, subcategory: string) {
   return f.is_active && f.category_id === category && (!f.subcategory_id || f.subcategory_id === subcategory);

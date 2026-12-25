@@ -5,16 +5,17 @@ describe('catalogue relationships', () => {
   it('selects category attributes and matching subcategory only', () => {
     expect(applicableAttributes([attr, { ...attr, id: 'b', subcategory_id: 'floor', sort_order: 2 }, { ...attr, id: 'c', subcategory_id: 'wall', sort_order: 3 }], 'tiles', 'floor').map(a => a.id)).toEqual(['a', 'b']);
   });
-  it('uses family specifications instead of inherited generic specifications when a family schema exists', () => {
-    const generic = [
-      { ...attr, id: 'generic-condition', category_id: 'phones', sort_order: 1 },
-      { ...attr, id: 'generic-colour', category_id: 'phones', sort_order: 2 },
-      { ...attr, id: 'generic-warranty', category_id: 'phones', sort_order: 3 },
-      { ...attr, id: 'generic-box', category_id: 'phones', sort_order: 4 },
+  it('merges shared category/subcategory specifications with family specifications instead of hiding shared attributes', () => {
+    const shared = [
+      { ...attr, id: 'generic-condition', key: 'condition', category_id: 'phones', sort_order: 1 },
+      { ...attr, id: 'generic-colour', key: 'colour', category_id: 'phones', sort_order: 2 },
+      { ...attr, id: 'generic-warranty', key: 'warranty', category_id: 'phones', sort_order: 3 },
+      { ...attr, id: 'generic-box', key: 'box_contents', category_id: 'phones', sort_order: 4 },
     ];
     const familySpecs = Array.from({ length: 6 }, (_, i) => ({
       ...attr,
       id: `family-${i + 1}`,
+      key: `family_spec_${i + 1}`,
       category_id: 'phones',
       family_id: 'family-a',
       subcategory_id: 'budget-smartphones',
@@ -23,14 +24,34 @@ describe('catalogue relationships', () => {
     const otherFamilySpecs = Array.from({ length: 6 }, (_, i) => ({
       ...attr,
       id: `other-family-${i + 1}`,
+      key: `other_spec_${i + 1}`,
       category_id: 'phones',
       family_id: 'family-b',
       subcategory_id: 'flagship-smartphones',
       sort_order: (i + 1) * 10,
     }));
-    const resolved = applicableAttributes([...generic, ...otherFamilySpecs, ...familySpecs.slice().reverse()], 'phones', 'budget-smartphones', 'family-a');
-    expect(resolved.map(a => a.id)).toEqual(familySpecs.map(a => a.id));
-    expect(resolved).toHaveLength(6);
+    const resolved = applicableAttributes([...shared, ...otherFamilySpecs, ...familySpecs.slice().reverse()], 'phones', 'budget-smartphones', 'family-a');
+    expect(resolved.map(a => a.id)).toEqual([
+      ...shared.map(a => a.id),
+      ...familySpecs.map(a => a.id),
+    ]);
+    expect(resolved).toHaveLength(10);
+  });
+  it('allows family definitions to override only matching shared attribute keys while preserving unrelated shared attributes', () => {
+    const sharedMaterial = { ...attr, id: 'shared-material', key: 'material', category_id: 'doors', sort_order: 1 };
+    const sharedWidth = { ...attr, id: 'shared-width', key: 'width_cm', category_id: 'doors', sort_order: 2 };
+    const famMaterial = { ...attr, id: 'fam-material', key: 'material', category_id: 'doors', subcategory_id: 'security-doors', family_id: 'turkish-doors', sort_order: 1 };
+    const famSteelGauge = { ...attr, id: 'fam-gauge', key: 'steel_gauge', category_id: 'doors', subcategory_id: 'security-doors', family_id: 'turkish-doors', sort_order: 3 };
+    const resolved = applicableAttributes([sharedMaterial, sharedWidth, famMaterial, famSteelGauge], 'doors', 'security-doors', 'turkish-doors');
+    expect(resolved.map(a => a.id)).toEqual(['fam-material', 'shared-width', 'fam-gauge']);
+  });
+  it('preserves unkeyed attributes alongside keyed attributes when merging schemas', () => {
+    const unkeyedShared = { ...attr, id: 'unkeyed-shared', category_id: 'tiles', sort_order: 1 };
+    const unkeyedFam = { ...attr, id: 'unkeyed-fam', category_id: 'tiles', family_id: 'fam-1', sort_order: 2 };
+    expect(applicableAttributes([unkeyedShared, unkeyedFam], 'tiles', 'floor', 'fam-1').map(a => a.id)).toEqual([
+      'unkeyed-shared',
+      'unkeyed-fam',
+    ]);
   });
   it('falls back to category attributes if the selected family has no dedicated schema yet', () => {
     expect(applicableAttributes([attr], 'tiles', 'floor', 'family-a').map(a => a.id)).toEqual(['a']);
@@ -66,27 +87,29 @@ describe('catalogue relationships', () => {
   });
   it('rejects arbitrary select options', () => { expect(attributeError({ ...attr, data_type: 'select', options: ['White', 'Black'] }, 'Green')).toBe('Choose a listed option.'); });
   it('allows incomplete drafts without bypassing typed validation', () => { expect(attributeError(attr, '')).toBeNull(); expect(attributeError(attr, 'not a number')).not.toBeNull(); });
-  it('strictly caps applicable attributes to at most 6 per the Six-Specification Rule', () => {
+  it('returns all applicable attributes without silent six-field truncation', () => {
     const eightFamilySpecs = Array.from({ length: 8 }, (_, i) => ({
       ...attr,
       id: `family-attr-${i + 1}`,
+      key: `fam_key_${i + 1}`,
       family_id: 'fam-1',
       sort_order: i + 1,
     }));
     const resolved = applicableAttributes(eightFamilySpecs, 'tiles', 'floor', 'fam-1');
-    expect(resolved).toHaveLength(6);
-    expect(resolved.map(a => a.id)).toEqual(['family-attr-1', 'family-attr-2', 'family-attr-3', 'family-attr-4', 'family-attr-5', 'family-attr-6']);
+    expect(resolved).toHaveLength(8);
+    expect(resolved.map(a => a.id)).toEqual(eightFamilySpecs.map(a => a.id));
 
     const eightCategorySpecs = Array.from({ length: 8 }, (_, i) => ({
       ...attr,
       id: `cat-attr-${i + 1}`,
+      key: `cat_key_${i + 1}`,
       category_id: 'tiles',
       subcategory_id: null,
       family_id: null,
       sort_order: i + 1,
     }));
     const resolvedCat = applicableAttributes(eightCategorySpecs, 'tiles', 'floor', '');
-    expect(resolvedCat).toHaveLength(6);
-    expect(resolvedCat.map(a => a.id)).toEqual(['cat-attr-1', 'cat-attr-2', 'cat-attr-3', 'cat-attr-4', 'cat-attr-5', 'cat-attr-6']);
+    expect(resolvedCat).toHaveLength(8);
+    expect(resolvedCat.map(a => a.id)).toEqual(eightCategorySpecs.map(a => a.id));
   });
 });
