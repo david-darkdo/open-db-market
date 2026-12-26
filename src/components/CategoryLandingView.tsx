@@ -375,6 +375,47 @@ export function CategoryLandingView({ data }: { data: CategoryLandingData }) {
         )}
       </section>
 
+      {/* Crawlable Location Discovery Links for Search Engines & Regional Browsing */}
+      {(() => {
+        const locationLinks = Array.isArray((category as { locationLinks?: unknown })?.locationLinks)
+          ? (
+              category as {
+                locationLinks: Array<{
+                  canonical_path: string;
+                  label: string;
+                  listing_count?: number;
+                }>;
+              }
+            ).locationLinks
+          : [];
+        if (locationLinks.length === 0) return null;
+        const scopeName =
+          (subcategory as { name?: string } | null)?.name ??
+          (category as { name?: string } | null)?.name ??
+          'Category';
+        return (
+          <section aria-label="Popular locations" className="mt-12 border-t pt-8">
+            <h2 className="font-display text-base font-bold text-foreground">
+              {scopeName} by location
+            </h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {locationLinks.map((loc) => (
+                <a
+                  key={loc.canonical_path}
+                  href={loc.canonical_path}
+                  className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition hover:border-primary hover:text-primary"
+                >
+                  <span>{loc.label}</span>
+                  {typeof loc.listing_count === 'number' && loc.listing_count > 0 && (
+                    <span className="text-muted-foreground">({loc.listing_count})</span>
+                  )}
+                </a>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Related Categories Directory for Internal Linking (only populated categories) */}
       {populatedSiblingCategories.length > 0 && (
         <section aria-label="Related categories" className="mt-12 border-t pt-8">

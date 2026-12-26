@@ -1732,16 +1732,58 @@ export const getCategoryLandingFn = createServerFn({ method: "GET" })
           seed: `cat-prod-${categoryInfo.slug}-${activeSub?.slug ?? "all"}`,
         },
       });
+      let locationLinks: Array<{
+        canonical_path: string;
+        label: string;
+        listing_count: number;
+      }> = [];
+      if (categoryInfo?.id) {
+        try {
+          const geoSb = await db();
+          let geoQuery = (geoSb as any)
+            .from("geo_seo_landing_stats")
+            .select("canonical_path, location_name, country_name, eligible_listing_count")
+            .eq("is_indexable", true)
+            .eq("category_id", categoryInfo.id);
+
+          if (activeSub?.id) {
+            geoQuery = geoQuery.eq("subcategory_id", activeSub.id);
+          } else {
+            geoQuery = geoQuery.is("subcategory_id", null);
+          }
+
+          const { data: geoRows } = await geoQuery
+            .order("eligible_listing_count", { ascending: false })
+            .limit(12);
+
+          locationLinks = ((geoRows ?? []) as Array<{
+            canonical_path: string;
+            location_name: string | null;
+            country_name: string | null;
+            eligible_listing_count: number | null;
+          }>)
+            .filter((r) => Boolean(r.canonical_path))
+            .map((r) => ({
+              canonical_path: r.canonical_path,
+              label: r.location_name || r.country_name || "Location",
+              listing_count: Number(r.eligible_listing_count ?? 0),
+            }));
+        } catch {
+          locationLinks = [];
+        }
+      }
+
       const total = prodRes.total ?? 0;
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
       safeSetHeader("X-Robots-Tag", total === 0 ? "noindex, follow" : "index, follow, max-image-preview:large");
       safeSetHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
       return {
         mode,
-        category: categoryInfo,
+        category: { ...categoryInfo, locationLinks },
         subcategory: activeSub,
         subcategories,
         siblingCategories,
+        locationLinks,
         page,
         pageSize,
         total,
