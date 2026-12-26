@@ -11,7 +11,7 @@ import type { Database } from '@/integrations/supabase/types';
 
 type ListingRow = Database['public']['Tables']['listings']['Row'];
 type Listing = Omit<ListingRow, 'search_text' | 'search_tsv'>;
-const LISTING_COLUMNS = 'address_line,amount,catalogue_family_id,category_id,city,created_at,currency_code,description,family_id,fulfilment_note,id,is_starting_price,kind,location_city_id,location_country,location_region_id,moderation_note,origin_country,price_ngn,price_unit,published_at,quota_paused_at,quality_score,seller_id,ships_to,slug,state,status,subcategory_id,title,updated_at';
+const LISTING_COLUMNS = 'active_promotion_id,address_line,amount,availability_radius_km,catalogue_family_id,category_id,city,created_at,currency_code,description,family_id,fulfilment_note,id,is_promoted,is_starting_price,kind,last_discovery_refresh_at,latitude,location_city_id,location_country,location_locality_id,location_precision,location_region_id,longitude,moderation_note,origin_country,price_ngn,price_unit,promotion_tier_step,published_at,quality_score,quota_pause_reason,quota_paused_at,refresh_count,seller_id,seller_location_id,ships_to,slug,state,status,subcategory_id,title,updated_at,visibility_multiplier,visibility_tier';
 
 type RefreshScheduleRow = {
   listing_id: string | null;

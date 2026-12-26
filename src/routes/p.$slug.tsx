@@ -41,7 +41,8 @@ export const Route = createFileRoute('/p/$slug')({
   head: ({ loaderData, params }) => {
     if (!loaderData) return unavailableHead('Product unavailable');
     if (loaderData.lifecycleStatus === 'temporarily_unavailable') {
-      const title = loaderData.entity?.title ? `${loaderData.entity.title} — Currently Unavailable` : 'Product Currently Unavailable';
+      const entityTitle = (loaderData as { entity?: { title?: string } | null }).entity?.title;
+      const title = entityTitle ? `${entityTitle} — Currently Unavailable` : 'Product Currently Unavailable';
       return buildSeoHead({
         title,
         description: 'This product is currently unavailable on Zitro Market. Explore related categories and active suppliers.',
@@ -285,7 +286,7 @@ function ActiveProductView({ data, slug }: { data: ActiveProductData; slug: stri
                 kind: m.kind,
               })),
             }}
-            childProducts={data.related.map(r => ({
+            childProducts={data.related.map((r: any) => ({
               id: r.id,
               slug: r.slug,
               title: r.title,
@@ -356,13 +357,17 @@ function ActiveProductView({ data, slug }: { data: ActiveProductData; slug: stri
           )}
           <div className="my-4 flex flex-wrap items-center gap-2"><ProductLike listingId={l.id} isOwner={isOwner} /><ShareListingButton title={l.title} path={`/p/${slug}`} /></div>
           <ProductActions listingId={l.id} slug={slug} />
-          {data.seller && data.store && (
-            <Button asChild variant="whatsapp" className="mt-3 w-full">
-              <a target="_blank" rel="noopener noreferrer" href={whatsappLink(data.seller.whatsapp_e164, data.store.display_name, [{ title: l.title, quantity: 1, url: typeof window === 'undefined' ? `/p/${slug}` : window.location.href, price: priceLabel(l) }])} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'product', entityId: l.id, sellerId: l.seller_id, sourceComponent: 'product_detail', destinationNumber: data.seller.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', `${url.searchParams.get('text') ?? ''}\nReference: ${ref}`); event.currentTarget.href = url.toString(); } }}>
-                Enquire on WhatsApp
-              </a>
-            </Button>
-          )}
+          {data.seller && data.store && (() => {
+            const sellerInfo = data.seller;
+            const storeInfo = data.store;
+            return (
+              <Button asChild variant="whatsapp" className="mt-3 w-full">
+                <a target="_blank" rel="noopener noreferrer" href={whatsappLink(sellerInfo.whatsapp_e164, storeInfo.display_name, [{ title: l.title, quantity: 1, url: typeof window === 'undefined' ? `/p/${slug}` : window.location.href, price: priceLabel(l) }])} onClick={(event) => { const ref = trackWhatsAppInquiry({ entityType: 'product', entityId: l.id, sellerId: l.seller_id, sourceComponent: 'product_detail', destinationNumber: sellerInfo.whatsapp_e164 }); if (ref) { const url = new URL(event.currentTarget.href); url.searchParams.set('text', `${url.searchParams.get('text') ?? ''}\nReference: ${ref}`); event.currentTarget.href = url.toString(); } }}>
+                  Enquire on WhatsApp
+                </a>
+              </Button>
+            );
+          })()}
         </div>
       </div>
 
@@ -377,7 +382,7 @@ function ActiveProductView({ data, slug }: { data: ActiveProductData; slug: stri
       {data.related.length > 0 && (
         <section className="mt-12">
           <h2 className="mb-5 font-display text-xl font-bold">More from this seller's {((data.listing as any).catalogue_family?.name) ?? data.listing.family?.name ?? 'collection'}</h2>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{data.related.map(l => <ListingCard key={l.id} l={l} sourceSurface="product_related" />)}</div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{data.related.map((relItem: any) => <ListingCard key={relItem.id} l={relItem} sourceSurface="product_related" />)}</div>
         </section>
       )}
       {data.recommended.length > 0 && (

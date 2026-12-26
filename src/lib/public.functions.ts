@@ -121,8 +121,8 @@ export const searchListingsFn = createServerFn({ method: "GET" })
         p_viewer_city: data?.viewer_city || data?.city || null,
         p_viewer_state: data?.viewer_state || data?.state || null,
         p_viewer_country_code: data?.viewer_country_code || data?.country_code || null,
-        p_viewer_lat: quantizeCoordForCache(data?.user_lat, 0.1),
-        p_viewer_lng: quantizeCoordForCache(data?.user_lng, 0.1),
+        p_viewer_lat: quantizeCoordForCache(data?.user_lat, 0.02),
+        p_viewer_lng: quantizeCoordForCache(data?.user_lng, 0.02),
       };
 
       // Fixed 240-item discovery pool keeps pages 1..10 coherent without mid-scroll cohort reshuffle
@@ -1183,8 +1183,8 @@ export const getServicesMarketplaceFn = createServerFn({ method: "GET" })
           p_viewer_city: (data as any)?.viewer_city || data?.city || null,
           p_viewer_state: (data as any)?.viewer_state || data?.state || null,
           p_viewer_country_code: (data as any)?.viewer_country_code || (data as any)?.country_code || null,
-          p_viewer_lat: quantizeCoordForCache((data as any)?.user_lat, 0.1),
-          p_viewer_lng: quantizeCoordForCache((data as any)?.user_lng, 0.1),
+          p_viewer_lat: quantizeCoordForCache((data as any)?.user_lat, 0.02),
+          p_viewer_lng: quantizeCoordForCache((data as any)?.user_lng, 0.02),
         }, DISCOVERY_POOL_LIMIT);
 
         if (candidates && candidates.length > 0) {

@@ -60,7 +60,7 @@ const showroomQuery = (slug: string) => queryOptions({
   queryFn: async () => {
     const r = await getShowroomFn({ data: { slug } });
     if (!r) throw notFound();
-    if ('redirectToSlug' in r) {
+    if ('redirectToSlug' in r && r.redirectToSlug) {
       throw redirect({ to: '/s/$slug', params: { slug: r.redirectToSlug }, statusCode: 301 });
     }
     return r;
@@ -175,7 +175,7 @@ function Showroom() {
       </main>
     );
   }
-  if (!('store' in data)) return null;
+  if (!('store' in data) || !data.store) return null;
   return <ActiveShowroomView data={data} slug={slug} />;
 }
 

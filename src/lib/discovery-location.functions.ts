@@ -125,8 +125,8 @@ async function resolveDiscoveryBootstrapInternal(opts?: {
   if (edge && (edge.countryCode || edge.cityName || (edge.latitude !== null && edge.longitude !== null))) {
     try {
       const { cachedEdgeJson, quantizeCoordForCache } = await import("./edge-cache.server");
-      const qLat = quantizeCoordForCache(edge.latitude, 0.1);
-      const qLng = quantizeCoordForCache(edge.longitude, 0.1);
+      const qLat = quantizeCoordForCache(edge.latitude, 0.02);
+      const qLng = quantizeCoordForCache(edge.longitude, 0.02);
       const edgeCacheKey = `edge-loc:${(edge.countryCode || "xx").toLowerCase()}:${(edge.regionName || "any").toLowerCase()}:${(edge.cityName || "any").toLowerCase()}:${qLat ?? "n"}:${qLng ?? "n"}`;
 
       edgeLocation = await cachedEdgeJson<CanonicalLocation | null>({

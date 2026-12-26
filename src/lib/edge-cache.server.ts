@@ -73,9 +73,9 @@ export function resetEdgeCacheForTests(): void {
   inFlightHtmlRenders.clear();
 }
 
-export function quantizeCoordForCache(value: number | null | undefined, step = 0.1): number | null {
+export function quantizeCoordForCache(value: number | null | undefined, step = 0.02): number | null {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  return Math.round(value / step) * step;
+  return Number((Math.round(value / step) * step).toFixed(4));
 }
 
 function buildJsonCacheRequest(key: string): Request {
@@ -252,7 +252,15 @@ export function computePublicHtmlGeoBucket(request: Request, url: URL): string {
     const reg = sanitizeBucketPart(loc.region_slug || loc.region_name);
     const city = sanitizeBucketPart(loc.metro_city_name || loc.city_slug || loc.city_name || loc.locality_slug);
     const locality = loc.locality_slug ? sanitizeBucketPart(loc.locality_slug) : "";
-    return locality && locality !== city ? `m:${cc}:${reg}:${city}:${locality}` : `m:${cc}:${reg}:${city}`;
+    if (locality && locality !== city) {
+      return `m:${cc}:${reg}:${city}:${locality}`;
+    }
+    const qLat = quantizeCoordForCache(loc.latitude, 0.02);
+    const qLng = quantizeCoordForCache(loc.longitude, 0.02);
+    if (qLat !== null && qLng !== null) {
+      return `m:${cc}:${reg}:${city}:g${qLat}_${qLng}`;
+    }
+    return `m:${cc}:${reg}:${city}`;
   }
 
   const cf = (request as Request & { cf?: Record<string, unknown> }).cf;

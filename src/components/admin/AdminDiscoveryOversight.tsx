@@ -18,12 +18,14 @@ import { Button } from '@/components/ui/button';
 import type { AdminDiscoveryOversightData } from '@/lib/admin.functions';
 
 const SIMULATION_LOCATIONS = [
-  { label: 'Abuja, Nigeria 🇳🇬', country: 'NG', state: 'Federal Capital Territory', city: 'Abuja', lat: 9.0765, lng: 7.3986 },
-  { label: 'Lagos, Nigeria 🇳🇬', country: 'NG', state: 'Lagos', city: 'Lagos', lat: 6.5244, lng: 3.3792 },
+  { label: 'Dei-Dei, Abuja 🇳🇬', country: 'NG', state: 'Federal Capital Territory', city: 'Dei-Dei', lat: 9.1136, lng: 7.2589 },
+  { label: 'Kubwa, Abuja 🇳🇬', country: 'NG', state: 'Federal Capital Territory', city: 'Kubwa', lat: 9.1538, lng: 7.3220 },
+  { label: 'Wuse II, Abuja 🇳🇬', country: 'NG', state: 'Federal Capital Territory', city: 'Wuse II', lat: 9.0747, lng: 7.4760 },
+  { label: 'Garki II, Abuja 🇳🇬', country: 'NG', state: 'Federal Capital Territory', city: 'Garki II', lat: 9.0355, lng: 7.4892 },
+  { label: 'Jabi, Abuja 🇳🇬', country: 'NG', state: 'Federal Capital Territory', city: 'Jabi', lat: 9.0694, lng: 7.4231 },
+  { label: 'Lekki Phase 1, Lagos 🇳🇬', country: 'NG', state: 'Lagos', city: 'Lekki', lat: 6.4474, lng: 3.4723 },
   { label: 'Guangzhou, China 🇨🇳', country: 'CN', state: 'Guangdong', city: 'Guangzhou', lat: 23.1291, lng: 113.2644 },
-  { label: 'Berlin, Germany 🇩🇪', country: 'DE', state: 'Berlin', city: 'Berlin', lat: 52.52, lng: 13.405 },
   { label: 'Dubai, UAE 🇦🇪', country: 'AE', state: 'Dubai', city: 'Dubai', lat: 25.2048, lng: 55.2708 },
-  { label: 'Istanbul, Turkey 🇹🇷', country: 'TR', state: 'Istanbul', city: 'Istanbul', lat: 41.0082, lng: 28.9784 },
 ];
 
 export function AdminDiscoveryOversight() {
@@ -82,6 +84,8 @@ export function AdminDiscoveryOversight() {
 
   const category_distribution = oversight.category_distribution || [];
   const location_distribution = oversight.location_distribution || [];
+  const subcity_distribution = oversight.subcity_distribution || [];
+  const active_localities_count = oversight.active_localities_count ?? 0;
   const missing_locations = oversight.missing_locations || [];
   const taxonomy_mismatches = oversight.taxonomy_mismatches || [];
   const refresh_monitoring = oversight.refresh_monitoring || {
@@ -235,7 +239,9 @@ export function AdminDiscoveryOversight() {
               <Globe2 className="size-3.5 text-primary" />
               <span>Geographic Representation ({location_distribution.length})</span>
             </h4>
-            <span className="text-[10px] text-muted-foreground">Active Hubs</span>
+            <span className="text-[10px] text-muted-foreground">
+              {active_localities_count > 0 ? `${active_localities_count} Active Localities` : 'Active Hubs'}
+            </span>
           </div>
 
           <div className="max-h-80 overflow-y-auto space-y-1 pr-1">
@@ -261,6 +267,46 @@ export function AdminDiscoveryOversight() {
           </div>
         </div>
       </div>
+
+      {/* Sub-City & Neighborhood Inventory Density */}
+      {subcity_distribution.length > 0 && (
+        <div className="rounded-xl border bg-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+            <div>
+              <h4 className="font-bold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Globe2 className="size-3.5 text-primary" />
+                <span>Sub-City &amp; Neighborhood Geo Coverage ({subcity_distribution.length} Active Zones)</span>
+              </h4>
+              <p className="text-[10px] text-muted-foreground mt-0.5">
+                Verify coordinate pinning across neighborhoods (e.g., Dei-Dei, Kubwa, Wuse II, Garki II, Lekki).
+              </p>
+            </div>
+            <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold text-primary">
+              {active_localities_count} Seeded Localities
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
+            {subcity_distribution.map((zone, idx) => (
+              <div key={`${zone.country_code}-${zone.city}-${zone.locality ?? 'city'}-${idx}`} className="rounded-lg border bg-muted/15 p-2.5 text-xs flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-semibold text-foreground truncate">
+                    {zone.locality ? `${zone.locality}, ${zone.city}` : zone.city}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground truncate">
+                    {zone.state || zone.country_code} · {zone.storefront_count} storefront{zone.storefront_count === 1 ? '' : 's'}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="font-bold text-primary">{zone.listing_count} items</p>
+                  <p className="text-[9px] text-muted-foreground">
+                    {zone.pinned_count}/{zone.listing_count} GPS pinned
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Warnings & Remediation Queues */}
       {(taxonomy_mismatches.length > 0 || missing_locations.length > 0) && (

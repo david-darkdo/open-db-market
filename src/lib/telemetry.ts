@@ -363,4 +363,7 @@ export function trackTelephoneInquiry(input: {
     referrerSource: getReferrerSource(),
     metadata: { destination_number: input.destinationNumber ?? null },
   });
+  if ((input.entityType === "product" || input.entityType === "service") && input.entityId) {
+    void triggerPromotionClickBilling(input.entityType, input.entityId, "telephone_inquiry");
+  }
 }

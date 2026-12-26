@@ -20,6 +20,7 @@ import {
   buildPublicHtmlCacheKeyUrl,
   computePublicHtmlGeoBucket,
   isCacheablePublicHtmlRequest,
+  quantizeCoordForCache,
 } from "@/lib/edge-cache.server";
 import { trackSearchResultClick } from "@/lib/telemetry";
 
@@ -171,5 +172,55 @@ describe("Discovery Scale, Fairness, Edge Geo Buckets & Search PPC Billing", () 
         p_service_id: null,
       })
     );
+  });
+
+  it("quantizes neighborhood coordinates to deterministic 0.02-deg (~2.2km) geo buckets without colliding districts", () => {
+    expect(quantizeCoordForCache(9.0747, 0.02)).toBe(9.08);
+    expect(quantizeCoordForCache(7.476, 0.02)).toBe(7.48);
+
+    const kubwaCellReq = new Request("https://zitromarket.com/", {
+      headers: {
+        cookie:
+          "zm_disc_loc=" +
+          encodeURIComponent(
+            JSON.stringify({
+              location: {
+                entity_type: "city",
+                country_code: "NG",
+                region_slug: "fct",
+                city_slug: "abuja",
+                latitude: 9.1538,
+                longitude: 7.322,
+              },
+              source: "gps",
+            })
+          ),
+      },
+    });
+    const deiDeiCellReq = new Request("https://zitromarket.com/", {
+      headers: {
+        cookie:
+          "zm_disc_loc=" +
+          encodeURIComponent(
+            JSON.stringify({
+              location: {
+                entity_type: "city",
+                country_code: "NG",
+                region_slug: "fct",
+                city_slug: "abuja",
+                latitude: 9.1136,
+                longitude: 7.2589,
+              },
+              source: "gps",
+            })
+          ),
+      },
+    });
+
+    const kubwaBucket = computePublicHtmlGeoBucket(kubwaCellReq, new URL(kubwaCellReq.url));
+    const deiDeiBucket = computePublicHtmlGeoBucket(deiDeiCellReq, new URL(deiDeiCellReq.url));
+    expect(kubwaBucket).toBe("m:ng:fct:abuja:g9.16_7.32");
+    expect(deiDeiBucket).toBe("m:ng:fct:abuja:g9.12_7.26");
+    expect(kubwaBucket).not.toBe(deiDeiBucket);
   });
 });

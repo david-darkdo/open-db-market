@@ -75,6 +75,8 @@ import {
   adminRollbackMarketplaceTransition,
   adminSetCoinAutoApprovalConfig,
   fetchCoinAutoApprovalConfig,
+  adminFetchPpcOverview,
+  type AdminPpcOverviewPayload,
   calculateBankVerificationDiscrepancy,
   CoinPurchaseOrder,
   CoinPackage,
@@ -99,6 +101,7 @@ type AdminCoinsTab =
   | 'packages'
   | 'rules'
   | 'promo_config'
+  | 'ppc_monitor'
   | 'transactions'
   | 'reconciliation'
   | 'controls'
@@ -154,7 +157,7 @@ function AdminCoinsPage() {
     if (userPickedTab) return;
     if (typeof window !== 'undefined') {
       const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam && ['overview', 'orders', 'rates', 'packages', 'rules', 'promo_config', 'transactions', 'reconciliation', 'controls', 'audit'].includes(tabParam)) {
+      if (tabParam && ['overview', 'orders', 'rates', 'packages', 'rules', 'promo_config', 'ppc_monitor', 'transactions', 'reconciliation', 'controls', 'audit'].includes(tabParam)) {
         setActiveTab(tabParam as AdminCoinsTab);
         return;
       }
@@ -248,6 +251,16 @@ function AdminCoinsPage() {
     queryKey: ['admin-coin-audit-logs'],
     enabled: isOwner || Boolean(access?.is_support),
     queryFn: () => adminFetchAuditLogs(50),
+  });
+
+  const {
+    data: ppcOverview,
+    isLoading: isPpcLoading,
+    refetch: refetchPpcOverview,
+  } = useQuery<AdminPpcOverviewPayload>({
+    queryKey: ['admin-ppc-overview'],
+    enabled: (isOwner || Boolean(access?.is_support)) && activeTab === 'ppc_monitor',
+    queryFn: () => adminFetchPpcOverview(60),
   });
 
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
@@ -989,6 +1002,14 @@ function AdminCoinsPage() {
                 className="gap-1.5 text-xs"
               >
                 <Sparkles className="h-4 w-4" /> Promotion Configuration
+              </Button>
+              <Button
+                variant={activeTab === 'ppc_monitor' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => selectTab('ppc_monitor')}
+                className="gap-1.5 text-xs"
+              >
+                <Megaphone className="h-4 w-4" /> Live PPC Monitor
               </Button>
             </>
           )}
@@ -2453,6 +2474,29 @@ function AdminCoinsPage() {
                 </div>
               ))}
             </div>
+
+            <div className="rounded-lg border border-primary/25 bg-primary/5 p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold flex items-center gap-1.5">
+                  <Megaphone className="h-3.5 w-3.5 text-primary" />
+                  <span>Campaign Studio Live Click Charging (coin_live_click_charging_enabled)</span>
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Controls whether qualifying buyer taps deduct from funded Campaign Studio coin budgets. Per-listing &amp; account promotions charge normally unless Coin Spending Freeze is active. Current:{' '}
+                  <strong className={emergencyFlags?.coin_live_click_charging_enabled ? 'text-emerald-600' : 'text-amber-700'}>
+                    {emergencyFlags?.coin_live_click_charging_enabled ? 'ENABLED' : 'Paused'}
+                  </strong>
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant={emergencyFlags?.coin_live_click_charging_enabled ? 'outline' : 'default'}
+                className="text-xs shrink-0"
+                onClick={() => handleToggleEmergencyFlag('coin_live_click_charging_enabled', !emergencyFlags?.coin_live_click_charging_enabled)}
+              >
+                {emergencyFlags?.coin_live_click_charging_enabled ? 'Pause Campaign Click Charging' : 'Enable Campaign Click Charging'}
+              </Button>
+            </div>
           </div>
 
           <div className="rounded-xl border bg-card p-5 space-y-4">
@@ -2542,6 +2586,184 @@ function AdminCoinsPage() {
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TAB: LIVE PPC & CAMPAIGNS MONITOR */}
+      {activeTab === 'ppc_monitor' && (isOwner || access?.is_support) && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold flex items-center gap-2">
+                <Megaphone className="h-4 w-4 text-primary" /> Live Pay-Per-Click &amp; Promotion Telemetry
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Real-time visibility into per-listing budgets, account-wide promotion tuners, Campaign Studio charging, and qualifying click events.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {isOwner && (
+                <Button size="sm" variant="outline" className="text-xs" onClick={() => selectTab('controls')}>
+                  Configure Live Charging Toggle
+                </Button>
+              )}
+              <Button size="sm" variant="outline" className="text-xs gap-1.5" onClick={() => void refetchPpcOverview()}>
+                <RefreshCw className="h-3.5 w-3.5" /> Refresh
+              </Button>
+            </div>
+          </div>
+
+          {isPpcLoading || !ppcOverview ? (
+            <div className="rounded-xl border bg-card p-10 text-center text-xs text-muted-foreground">
+              Loading live PPC budgets and qualifying click events…
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-xl border bg-card p-4 space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground">7d Charged Clicks</p>
+                  <p className="text-2xl font-black text-foreground">{ppcOverview.summary.charged_events_last_7d}</p>
+                  <p className="text-[10px] text-muted-foreground">{ppcOverview.summary.events_last_7d} total recorded events</p>
+                </div>
+                <div className="rounded-xl border bg-card p-4 space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground">7d Coins Burned (PPC)</p>
+                  <p className="text-2xl font-black text-primary">{ppcOverview.summary.coins_burned_last_7d}</p>
+                  <p className="text-[10px] text-muted-foreground">
+                    Spending freeze: {ppcOverview.emergency_flags?.coin_spending_frozen ? 'FROZEN' : 'Normal'}
+                  </p>
+                </div>
+                <div className="rounded-xl border bg-card p-4 space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground">Active Promos</p>
+                  <p className="text-2xl font-black text-foreground">
+                    {ppcOverview.summary.active_listing_promotions} listing · {ppcOverview.summary.active_account_promotions} acct
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {ppcOverview.summary.exhausted_listing_promotions} exhausted · {ppcOverview.summary.paused_account_promotions} paused
+                  </p>
+                </div>
+                <div className="rounded-xl border bg-card p-4 space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground">Campaign Studio PPC</p>
+                  <p className={`text-lg font-black ${ppcOverview.emergency_flags?.coin_live_click_charging_enabled ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    {ppcOverview.emergency_flags?.coin_live_click_charging_enabled ? 'LIVE CHARGING ON' : 'PAUSED / GUARDED'}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">{ppcOverview.summary.active_campaigns} active campaigns</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="rounded-xl border bg-card overflow-hidden">
+                  <div className="border-b px-4 py-3 bg-muted/20">
+                    <h3 className="font-semibold text-sm">Per-Listing Promotions ({ppcOverview.listing_promotions.length})</h3>
+                  </div>
+                  <div className="overflow-x-auto max-h-80">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b bg-muted/30 text-muted-foreground">
+                        <tr>
+                          <th className="p-2.5">Listing / Store</th>
+                          <th className="p-2.5">Step</th>
+                          <th className="p-2.5">Budget</th>
+                          <th className="p-2.5">Clicks</th>
+                          <th className="p-2.5">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {ppcOverview.listing_promotions.map((lp) => (
+                          <tr key={lp.id} className="hover:bg-muted/10">
+                            <td className="p-2.5">
+                              <p className="font-semibold truncate max-w-[180px]">{lp.listing_title || lp.listing_id || lp.service_id}</p>
+                              <p className="text-[10px] text-muted-foreground">{lp.storefront_name || lp.item_kind}</p>
+                            </td>
+                            <td className="p-2.5 font-mono">Step {lp.tuner_step_order} ({lp.click_coin_cost}c)</td>
+                            <td className="p-2.5 font-mono">{lp.spent_coins}/{lp.budget_coins}c</td>
+                            <td className="p-2.5">{lp.clicks_charged_count}</td>
+                            <td className="p-2.5">
+                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${lp.status === 'active' ? 'bg-emerald-500/15 text-emerald-700' : 'bg-muted text-muted-foreground'}`}>
+                                {lp.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border bg-card overflow-hidden">
+                  <div className="border-b px-4 py-3 bg-muted/20">
+                    <h3 className="font-semibold text-sm">Seller Account Promotions ({ppcOverview.account_promotions.length})</h3>
+                  </div>
+                  <div className="overflow-x-auto max-h-80">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b bg-muted/30 text-muted-foreground">
+                        <tr>
+                          <th className="p-2.5">Storefront</th>
+                          <th className="p-2.5">Step</th>
+                          <th className="p-2.5">Spent</th>
+                          <th className="p-2.5">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {ppcOverview.account_promotions.map((ap) => (
+                          <tr key={ap.id} className="hover:bg-muted/10">
+                            <td className="p-2.5">
+                              <p className="font-semibold">{ap.storefront_name || ap.seller_id.slice(0, 8)}</p>
+                              {ap.pause_reason && <p className="text-[10px] text-amber-600">{ap.pause_reason}</p>}
+                            </td>
+                            <td className="p-2.5 font-mono">Step {ap.tuner_step_order} ({ap.click_coin_cost}c)</td>
+                            <td className="p-2.5 font-mono">{ap.spent_coins}c ({ap.clicks_charged_count} clicks)</td>
+                            <td className="p-2.5">
+                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${ap.status === 'active' ? 'bg-emerald-500/15 text-emerald-700' : 'bg-amber-500/15 text-amber-700'}`}>
+                                {ap.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border bg-card overflow-hidden">
+                <div className="border-b px-4 py-3 bg-muted/20">
+                  <h3 className="font-semibold text-sm">Recent Qualifying Click Events ({ppcOverview.recent_click_events.length})</h3>
+                </div>
+                <div className="overflow-x-auto max-h-96">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b bg-muted/30 text-muted-foreground">
+                      <tr>
+                        <th className="p-2.5">Time</th>
+                        <th className="p-2.5">Item / Storefront</th>
+                        <th className="p-2.5">Source</th>
+                        <th className="p-2.5">Click Kind</th>
+                        <th className="p-2.5">Coins</th>
+                        <th className="p-2.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {ppcOverview.recent_click_events.map((ev) => (
+                        <tr key={ev.id} className="hover:bg-muted/10">
+                          <td className="p-2.5 text-muted-foreground whitespace-nowrap">{new Date(ev.created_at).toLocaleString()}</td>
+                          <td className="p-2.5">
+                            <p className="font-medium truncate max-w-[240px]">{ev.listing_title || ev.listing_id || ev.service_id}</p>
+                            <p className="text-[10px] text-muted-foreground">{ev.storefront_name || ev.item_kind}</p>
+                          </td>
+                          <td className="p-2.5 font-mono">{ev.source_kind}</td>
+                          <td className="p-2.5 font-mono">{ev.click_kind}</td>
+                          <td className="p-2.5 font-bold">{ev.coins_charged}c</td>
+                          <td className="p-2.5">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${ev.status === 'charged' ? 'bg-emerald-500/15 text-emerald-700' : 'bg-muted text-muted-foreground'}`}>
+                              {ev.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 

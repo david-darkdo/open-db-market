@@ -190,6 +190,17 @@ export interface AdminDiscoveryOversightData {
     scheduled_cancellations: number;
     expired_last_30d: number;
   };
+  active_localities_count?: number;
+  subcity_distribution?: Array<{
+    country_code: string;
+    state: string | null;
+    city: string;
+    locality: string | null;
+    locality_id: string | null;
+    listing_count: number;
+    pinned_count: number;
+    storefront_count: number;
+  }>;
 }
 
 export const adminListAccountsV2Fn = createServerFn({ method: "POST" })

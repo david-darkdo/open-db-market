@@ -447,6 +447,7 @@ export interface CoinEmergencyFlags {
   coin_issuance_frozen: boolean;
   coin_spending_frozen: boolean;
   coin_purchases_held: boolean;
+  coin_live_click_charging_enabled?: boolean;
   details?: Record<string, { enabled: boolean; reason?: string | null; updated_at?: string | null }>;
 }
 
@@ -816,6 +817,7 @@ export async function fetchCoinEmergencyFlags(): Promise<CoinEmergencyFlags> {
       coin_issuance_frozen: false,
       coin_spending_frozen: false,
       coin_purchases_held: false,
+      coin_live_click_charging_enabled: false,
     };
   }
   return data as CoinEmergencyFlags;
@@ -1978,4 +1980,69 @@ export async function adminSetDiscoveryVisibilityWeights(input: {
   });
   if (error) throw error;
   return data;
+}
+
+export interface AdminPpcOverviewPayload {
+  emergency_flags: CoinEmergencyFlags;
+  summary: {
+    active_listing_promotions: number;
+    exhausted_listing_promotions: number;
+    active_account_promotions: number;
+    paused_account_promotions: number;
+    active_campaigns: number;
+    events_last_7d: number;
+    charged_events_last_7d: number;
+    coins_burned_last_7d: number;
+  };
+  listing_promotions: Array<{
+    id: string;
+    item_kind: string;
+    listing_id?: string | null;
+    service_id?: string | null;
+    listing_title?: string | null;
+    storefront_name?: string | null;
+    storefront_slug?: string | null;
+    tuner_step_order: number;
+    click_coin_cost: number;
+    budget_coins: number;
+    spent_coins: number;
+    clicks_charged_count: number;
+    status: string;
+    updated_at: string;
+  }>;
+  account_promotions: Array<{
+    id: string;
+    seller_id: string;
+    storefront_name?: string | null;
+    storefront_slug?: string | null;
+    tuner_step_order: number;
+    click_coin_cost: number;
+    budget_coins: number;
+    spent_coins: number;
+    clicks_charged_count: number;
+    status: string;
+    pause_reason?: string | null;
+    updated_at: string;
+  }>;
+  recent_click_events: Array<{
+    id: string;
+    item_kind: string;
+    listing_id?: string | null;
+    service_id?: string | null;
+    listing_title?: string | null;
+    storefront_name?: string | null;
+    click_kind: string;
+    source_kind: string;
+    coins_charged: number;
+    status: string;
+    created_at: string;
+  }>;
+}
+
+export async function adminFetchPpcOverview(limit = 60): Promise<AdminPpcOverviewPayload> {
+  const { data, error } = await (supabase as any).rpc('admin_get_ppc_overview', {
+    p_limit: limit,
+  });
+  if (error) throw error;
+  return data as AdminPpcOverviewPayload;
 }

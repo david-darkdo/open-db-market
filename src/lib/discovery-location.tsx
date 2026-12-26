@@ -93,10 +93,19 @@ export function resolveDiscoveryPriority(inputs: {
 function writeDiscoveryCookie(payload: DiscoveryLocationPayload) {
   if (typeof document === "undefined") return;
   try {
-    // Never store precise GPS coordinates in a persistent cookie; store canonical city/region/country only
+    // Store quantized ~2.2 km cell (0.02°) rather than exact raw GPS coordinates in persistent cookies
+    const roundCell = (n: number | null | undefined) =>
+      typeof n === "number" && Number.isFinite(n)
+        ? Number((Math.round(n / 0.02) * 0.02).toFixed(4))
+        : null;
     const safeLocation: CanonicalLocation =
       payload.source === "gps"
-        ? { ...payload.location, precision: "approximate_city" }
+        ? {
+            ...payload.location,
+            latitude: roundCell(payload.location.latitude),
+            longitude: roundCell(payload.location.longitude),
+            precision: "approximate_city",
+          }
         : payload.location;
     const serialized = encodeURIComponent(
       JSON.stringify({
@@ -181,6 +190,75 @@ export function DiscoveryLocationProvider({ children }: { children: ReactNode })
     const stored = readLocalDiscoveryPayload();
     if (stored && !serverManualLoc) {
       setManualOverride(stored.location);
+    }
+    // Silent background neighborhood refresh ONLY when user previously granted browser geolocation permission
+    // and has not chosen a manual override, throttled to once per 15 minutes per session to protect Supabase.
+    if (
+      !stored &&
+      typeof navigator !== "undefined" &&
+      navigator.geolocation &&
+      "permissions" in navigator &&
+      typeof navigator.permissions?.query === "function"
+    ) {
+      const throttleKey = "zm_gps_silent_checked_at";
+      const lastChecked = (() => {
+        try {
+          return Number(window.sessionStorage.getItem(throttleKey) || "0");
+        } catch {
+          return 0;
+        }
+      })();
+      if (Date.now() - lastChecked >= 15 * 60_000) {
+        void navigator.permissions
+          .query({ name: "geolocation" as PermissionName })
+          .then((perm) => {
+            if (perm.state !== "granted") return;
+            try {
+              window.sessionStorage.setItem(throttleKey, String(Date.now()));
+            } catch {
+              // Non-fatal
+            }
+            navigator.geolocation.getCurrentPosition(
+              async (pos) => {
+                try {
+                  const { data: rows } = await (supabase as any).rpc("resolve_edge_location_v1", {
+                    p_country_code: null,
+                    p_region_name: null,
+                    p_city_name: null,
+                    p_lat: pos.coords.latitude,
+                    p_lng: pos.coords.longitude,
+                  });
+                  const first = Array.isArray(rows) ? rows[0] : null;
+                  const canonical = first
+                    ? normalizeCanonicalLocationRow({
+                        ...first,
+                        latitude: pos.coords.latitude,
+                        longitude: pos.coords.longitude,
+                        location_precision: "gps_precise",
+                      })
+                    : null;
+                  if (canonical) {
+                    setGpsLoc(canonical);
+                    writeDiscoveryCookie({
+                      location: canonical,
+                      source: "gps",
+                      updatedAt: Date.now(),
+                    });
+                  }
+                } catch {
+                  // Silent non-blocking refresh
+                }
+              },
+              () => {
+                // Silent failure; edge IP / cookie location remains active
+              },
+              { enableHighAccuracy: false, timeout: 6_000, maximumAge: 600_000 },
+            );
+          })
+          .catch(() => {
+            // Safari/unsupported Permissions API fallback: rely on explicit opt-in or Cloudflare edge headers
+          });
+      }
     }
   }, []);
 
@@ -367,6 +445,11 @@ export function DiscoveryLocationProvider({ children }: { children: ReactNode })
 
       if (canonical) {
         setGpsLoc(canonical);
+        writeDiscoveryCookie({
+          location: canonical,
+          source: "gps",
+          updatedAt: Date.now(),
+        });
         // Clear stale manual selection so explicit GPS click takes effect immediately
         setManualOverride(null);
         if (typeof window !== "undefined") {

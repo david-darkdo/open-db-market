@@ -377,9 +377,9 @@ export function CategoryLandingView({ data }: { data: CategoryLandingData }) {
 
       {/* Crawlable Location Discovery Links for Search Engines & Regional Browsing */}
       {(() => {
-        const locationLinks = Array.isArray((category as { locationLinks?: unknown })?.locationLinks)
+        const locationLinks = Array.isArray((category as unknown as { locationLinks?: unknown })?.locationLinks)
           ? (
-              category as {
+              category as unknown as {
                 locationLinks: Array<{
                   canonical_path: string;
                   label: string;
