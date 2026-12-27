@@ -7,7 +7,7 @@ const SESSION_KEY = "zitro-christmas-promo-seen-v3";
 const AUTH_PATHS = ["/auth", "/auth/callback"];
 
 export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
-  const { user, loading } = useAuth();
+  const { loading } = useAuth();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -43,11 +43,6 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
   }, [open]);
 
   if (!open) return null;
-
-  const handleCta = () => {
-    setOpen(false);
-    if (!user) window.location.assign("/auth?mode=up");
-  };
 
   return (
     <div
