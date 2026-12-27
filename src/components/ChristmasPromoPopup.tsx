@@ -3,7 +3,7 @@ import { useAuth } from "@/lib/auth";
 
 const PROMO_IMAGE =
   "https://res.cloudinary.com/lw0zczk9/image/upload/v1798386440/openmarkets/09c51cb2-356e-4d55-abac-ec065de14282/6dcb524f-10ae-4069-a88e-05e5240fb391.png";
-const SESSION_KEY = "zitro-christmas-promo-seen";
+const SESSION_KEY = "zitro-christmas-promo-seen-v2";
 const AUTH_PATHS = ["/auth", "/auth/callback"];
 
 export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
@@ -23,7 +23,7 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
         window.sessionStorage.setItem(SESSION_KEY, "1");
         setOpen(true);
       }
-    }, 60_000);
+    }, 30_000);
 
     return () => window.clearTimeout(timer);
   }, [pathname, loading]);
