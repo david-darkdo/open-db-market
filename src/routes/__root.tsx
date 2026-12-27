@@ -16,6 +16,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SiteHeader, BottomNav } from "@/components/SiteHeader";
 import { PageErrorState, triggerPageReload } from "@/components/PageErrorState";
 import { AuthProvider } from "@/lib/auth";
+import { ChristmasPromoPopup } from "@/components/ChristmasPromoPopup";
 import { DiscoveryLocationProvider } from "@/lib/discovery-location";
 import { PushNotificationAutoSync, PushNotificationOnboarding, PwaInstallStateManager } from "@/components/PushNotificationManager";
 import { Toaster } from "@/components/ui/sonner";
@@ -176,6 +177,7 @@ function RootComponent() {
           }
         }}
       >
+        <ChristmasPromoPopup pathname={pathname} />
         <PushNotificationAutoSync />
         <PushNotificationOnboarding />
         <PwaInstallStateManager />
