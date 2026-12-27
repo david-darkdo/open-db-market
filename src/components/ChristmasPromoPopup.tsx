@@ -5,15 +5,18 @@ const PROMO_IMAGE =
   "https://res.cloudinary.com/lw0zczk9/image/authenticated/s--aEsKL91d--/c_limit,w_640,f_auto,q_auto/openmarkets/09c51cb2-356e-4d55-abac-ec065de14282/9f03078b-013f-41ac-b459-f8652a41c30f";
 const SESSION_KEY = "zitro-christmas-promo-seen-v3";
 const AUTH_PATHS = ["/auth", "/auth/callback"];
+const EXIT_DURATION_MS = 500;
 
 export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
   const { loading } = useAuth();
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined" || loading) return;
     if (AUTH_PATHS.some((path) => pathname === path || pathname.startsWith(path + "/"))) {
       setOpen(false);
+      setClosing(false);
       return;
     }
     if (window.sessionStorage.getItem(SESSION_KEY) === "1") return;
@@ -21,6 +24,7 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
     const timer = window.setTimeout(() => {
       if (window.sessionStorage.getItem(SESSION_KEY) !== "1") {
         window.sessionStorage.setItem(SESSION_KEY, "1");
+        setClosing(false);
         setOpen(true);
       }
     }, 60_000);
@@ -33,7 +37,7 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") closePopup();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
@@ -42,6 +46,15 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
     };
   }, [open]);
 
+  const closePopup = () => {
+    if (closing) return;
+    setClosing(true);
+    window.setTimeout(() => {
+      setOpen(false);
+      setClosing(false);
+    }, EXIT_DURATION_MS);
+  };
+
   if (!open) return null;
 
   return (
@@ -49,21 +62,40 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
       className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6"
       role="presentation"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) setOpen(false);
+        if (event.target === event.currentTarget) closePopup();
       }}
     >
+      <style>{`
+        @keyframes zitroPromoEnter {
+          from { transform: translate3d(0, -110vh, 0); }
+          to { transform: translate3d(0, 0, 0); }
+        }
+        @keyframes zitroPromoExit {
+          from { transform: translate3d(0, 0, 0); }
+          to { transform: translate3d(0, 110vh, 0); }
+        }
+        .zitro-promo-enter {
+          animation: zitroPromoEnter 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+        .zitro-promo-exit {
+          animation: zitroPromoExit 500ms cubic-bezier(0.7, 0, 0.84, 0) both;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .zitro-promo-enter, .zitro-promo-exit { animation-duration: 1ms; }
+        }
+      `}</style>
       <section
         aria-modal="true"
         aria-labelledby="zitro-christmas-promo-title"
         role="dialog"
-        className="relative w-full max-w-[760px]"
+        className={`relative w-full max-w-[760px] ${closing ? "zitro-promo-exit" : "zitro-promo-enter"}`}
       >
         <h2 id="zitro-christmas-promo-title" className="sr-only">
           Buy what you need and start selling to nearby customers
         </h2>
         <button
           type="button"
-          onClick={() => setOpen(false)}
+          onClick={closePopup}
           aria-label="Close promotion"
           className="absolute right-2 top-2 z-20 grid size-10 place-items-center rounded-full border border-white/70 bg-slate-950/75 text-2xl leading-none text-white shadow-lg transition hover:bg-slate-950"
         >
@@ -75,7 +107,6 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
           className="block max-h-[90vh] w-full object-contain"
           fetchPriority="high"
         />
-
       </section>
     </div>
   );
