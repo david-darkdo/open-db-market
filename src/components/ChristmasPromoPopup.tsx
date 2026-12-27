@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth";
 
 const PROMO_IMAGE =
-  "https://res.cloudinary.com/lw0zczk9/image/authenticated/s--aEsKL91d--/c_limit,w_640,f_auto,q_auto/openmarkets/09c51cb2-356e-4d55-abac-ec065de14282/9f03078b-013f-41ac-b459-f8652a41c30f";
+  "https://res.cloudinary.com/lw0zczk9/image/authenticated/s--VguhE4Hb--/c_limit,w_640,f_auto,q_auto/openmarkets/09c51cb2-356e-4d55-abac-ec065de14282/bf32596f-3214-43ea-b5ee-123519a05159";
 const SESSION_KEY = "zitro-christmas-promo-seen-v3";
 const AUTH_PATHS = ["/auth", "/auth/callback"];
 const EXIT_DURATION_MS = 500;
@@ -90,10 +90,11 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
         aria-modal="true"
         aria-labelledby="zitro-christmas-promo-title"
         role="dialog"
-        className={`relative w-full max-w-[760px] ${closing ? "zitro-promo-exit" : "zitro-promo-enter"}`}
+        style={{ width: "min(760px, 60vh, calc(100vw - 1.5rem))" }}
+        className={`relative shrink-0 ${closing ? "zitro-promo-exit" : "zitro-promo-enter"}`}
       >
         <h2 id="zitro-christmas-promo-title" className="sr-only">
-          Buy what you need and start selling to nearby customers
+          List your products, reach buyers near and far, and discover products from sellers near and far
         </h2>
         <button
           type="button"
@@ -106,8 +107,8 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
         <div className="relative mx-auto w-full">
           <img
             src={PROMO_IMAGE}
-            alt="Buy everything you need and start selling your products to nearby customers today."
-            className="block max-h-[90vh] w-full object-contain"
+            alt="Your products. More customers. List your products and reach buyers near and far. Discover products and buy from sellers near and far. Join Zitro Market."
+            className="block h-auto w-full"
             fetchPriority="high"
           />
           <button
@@ -121,7 +122,7 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
               closePopup();
               navigate({ to: "/auth", search: { mode: "up" }, replace: false });
             }}
-            className="absolute left-[20%] top-[83%] z-10 h-[9%] w-[60%] rounded-full bg-transparent"
+            className="absolute left-[20.6%] top-[92.2%] z-10 h-[6.7%] w-[59%] rounded-full bg-transparent"
           />
         </div>
       </section>
