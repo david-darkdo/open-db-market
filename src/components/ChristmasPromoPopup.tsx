@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth";
 
 const PROMO_IMAGE =
@@ -8,7 +9,8 @@ const AUTH_PATHS = ["/auth", "/auth/callback"];
 const EXIT_DURATION_MS = 500;
 
 export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
-  const { loading } = useAuth();
+  const { user, loading } = useAuth();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
 
@@ -101,12 +103,27 @@ export function ChristmasPromoPopup({ pathname }: { pathname: string }) {
         >
           ×
         </button>
-        <img
-          src={PROMO_IMAGE}
-          alt="Buy everything you need and start selling your products to nearby customers today."
-          className="block max-h-[90vh] w-full object-contain"
-          fetchPriority="high"
-        />
+        <div className="relative mx-auto w-full">
+          <img
+            src={PROMO_IMAGE}
+            alt="Buy everything you need and start selling your products to nearby customers today."
+            className="block max-h-[90vh] w-full object-contain"
+            fetchPriority="high"
+          />
+          <button
+            type="button"
+            aria-label="Join Zitro Market"
+            onClick={() => {
+              if (user) {
+                closePopup();
+                return;
+              }
+              closePopup();
+              navigate({ to: "/auth", search: { mode: "up" }, replace: false });
+            }}
+            className="absolute left-[20%] top-[83%] z-10 h-[9%] w-[60%] rounded-full bg-transparent"
+          />
+        </div>
       </section>
     </div>
   );
