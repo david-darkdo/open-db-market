@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 
 const PROMO_IMAGE =
-  "https://res.cloudinary.com/lw0zczk9/image/upload/v1798386440/openmarkets/09c51cb2-356e-4d55-abac-ec065de14282/6dcb524f-10ae-4069-a88e-05e5240fb391.png";
+  "https://res.cloudinary.com/lw0zczk9/image/authenticated/s--aEsKL91d--/c_limit,w_640,f_auto,q_auto/openmarkets/09c51cb2-356e-4d55-abac-ec065de14282/9f03078b-013f-41ac-b459-f8652a41c30f";
 const SESSION_KEY = "zitro-christmas-promo-seen-v3";
 const AUTH_PATHS = ["/auth", "/auth/callback"];
 
