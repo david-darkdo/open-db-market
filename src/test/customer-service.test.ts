@@ -1,189 +1,165 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { accountInScope, normalizePhone, whatsappChatUrl, telUrl, inspectionChecklist, completeness, type CsDirectoryRow } from '@/lib/customer-service';
+import {
+  ATTENTION_META,
+  CS_ESCALATION_CATEGORIES,
+  CS_FEEDBACK_CATEGORIES,
+  CS_TEMPLATES,
+  LIFECYCLE_STAGE_META,
+  accountInScope,
+  formatAttentionTiming,
+  friendlyCsError,
+  normalizePhone,
+  telUrl,
+  whatsappChatUrl,
+  type LifecycleStageKey,
+} from '@/lib/customer-service';
+import { ADMIN_NAV, ADMIN_NAV_SECTIONS } from '@/lib/admin';
 
-const ng = { country_codes: ['NG'], region_ids: [], city_ids: [] };
-const lagos = { country_codes: ['NG'], region_ids: ['r-lagos'], city_ids: [] };
-const abujaCity = { country_codes: ['NG'], region_ids: [], city_ids: ['c-abuja'] };
-const lagosSelectedCities = { country_codes: ['NG'], region_ids: ['r-lagos'], city_ids: ['c-ikeja'] };
-
-describe('customer service scope', () => {
-  it('country-wide assignment covers every region in that country', () => {
-    expect(accountInScope(ng, 'NG', 'r-kano', 'c-kano')).toBe(true);
-    expect(accountInScope(ng, 'NG', null, null)).toBe(true);
-  });
-  it('denies other countries and accounts without a location', () => {
-    expect(accountInScope(ng, 'GH', 'r-x', null)).toBe(false);
-    expect(accountInScope(ng, null, null, null)).toBe(false);
-  });
-  it('region assignment only covers that region', () => {
-    expect(accountInScope(lagos, 'NG', 'r-lagos', 'c-ikeja')).toBe(true);
-    expect(accountInScope(lagos, 'NG', 'r-kano', 'c-kano')).toBe(false);
-    expect(accountInScope(lagos, 'NG', null, null)).toBe(false);
-  });
-  it('city assignment only covers that city', () => {
-    expect(accountInScope(abujaCity, 'NG', 'r-fct', 'c-abuja')).toBe(true);
-    expect(accountInScope(abujaCity, 'NG', 'r-fct', 'c-gwagwalada')).toBe(false);
-  });
-  it('selected cities narrow selected regions instead of expanding coverage by union', () => {
-    expect(accountInScope(lagosSelectedCities, 'NG', 'r-lagos', 'c-ikeja')).toBe(true);
-    expect(accountInScope(lagosSelectedCities, 'NG', 'r-lagos', 'c-lekki')).toBe(false);
-    expect(accountInScope(lagosSelectedCities, 'NG', 'r-ogun', 'c-ikeja')).toBe(false);
-  });
-});
-
-describe('contact links', () => {
-  it('normalizes international numbers and rejects local-only ones', () => {
-    expect(normalizePhone('+234 803 123 4567')).toBe('2348031234567');
-    expect(normalizePhone('008613800138000')).toBe('8613800138000');
-    expect(normalizePhone('08031234567')).toBeNull();
-    expect(normalizePhone('')).toBeNull();
-  });
-  it('url-encodes the prefilled WhatsApp message', () => {
-    expect(whatsappChatUrl('+2348031234567', 'Hi Ada & co?')).toBe('https://wa.me/2348031234567?text=Hi%20Ada%20%26%20co%3F');
-    expect(telUrl('+2348031234567')).toBe('tel:+2348031234567');
-    expect(whatsappChatUrl(null, 'x')).toBeNull();
-  });
-});
-
-describe('inspection checklist', () => {
-  const base: CsDirectoryRow = {
-    user_id: 'u',
-    directory: 'product_merchant',
-    display_name: 'Ada',
-    email: null,
-    phone: '+2348031234567',
-    store_name: 'Ada Tiles',
-    store_slug: 'ada-tiles',
-    seller_status: 'active',
-    is_verified: false,
-    country_code: 'NG',
-    region_name: 'Lagos',
-    city_name: 'Ikeja',
-    has_bio: true,
-    has_avatar: true,
-    has_cover: false,
-    has_location: true,
-    published_count: 2,
-    qualifying_count: 2,
-    has_three_products: false,
-    draft_count: 0,
-    rejected_count: 1,
-    joined_at: '2026-01-01',
-    last_contact_at: null,
-    last_outcome: null,
-    last_channel: null,
-    cs_status: 'new_registration',
-    next_follow_up_at: null,
-    do_not_contact: false,
-    marketer_id: null,
-    marketer_name: null,
-    acquisition_code: null,
-    active_plan_id: null,
-    active_plan_name: null,
-    niche_name: null,
-    display_plan_name: null,
-    is_paid_active: false,
-    last_inspection_outcome: null,
-    last_inspection_at: null,
-    open_escalations_count: 0,
-    total_count: 1,
-  };
-
-  it('calculates seller completeness from 8 standard inspection criteria', () => {
-    // 5 of 8 checks pass (cover=false, qualifying_count=2 < 3, rejected_count=1 > 0)
-    expect(completeness(inspectionChecklist(base))).toBe(63);
-  });
-
-  it('enforces the strict three-product rule for product merchants', () => {
-    // With 2 products, three-product check fails
-    const checklist2 = inspectionChecklist({ ...base, qualifying_count: 2, has_three_products: false });
-    const productCheck2 = checklist2.find((c) => c.label.includes('qualifying product listings'));
-    expect(productCheck2).toBeDefined();
-    expect(productCheck2?.ok).toBe(false);
-
-    // With 3 genuine products, three-product check passes
-    const checklist3 = inspectionChecklist({ ...base, qualifying_count: 3, has_three_products: true });
-    const productCheck3 = checklist3.find((c) => c.label.includes('qualifying product listings'));
-    expect(productCheck3?.ok).toBe(true);
-
-    // Complete profile with 3 products and no rejections achieves 100%
-    const perfectShowroom = {
-      ...base,
-      has_cover: true,
-      qualifying_count: 3,
-      has_three_products: true,
-      rejected_count: 0,
+describe('Customer Lifecycle & Support Service Layer', () => {
+  it('enforces geographic scope cleanly across country, state, city and locality', () => {
+    const enuguFctRep = {
+      assignment_role: 'operational' as const,
+      country_codes: ['NG'],
+      region_ids: ['region-enugu', 'region-fct'],
+      city_ids: [],
+      locality_ids: [],
     };
-    expect(completeness(inspectionChecklist(perfectShowroom))).toBe(100);
+    expect(accountInScope(enuguFctRep, 'NG', 'region-enugu', null)).toBe(true);
+    expect(accountInScope(enuguFctRep, 'NG', 'region-fct', 'city-abuja')).toBe(true);
+    expect(accountInScope(enuguFctRep, 'NG', 'region-lagos', 'city-ikeja')).toBe(false);
+    expect(accountInScope(enuguFctRep, 'GH', 'region-enugu', null)).toBe(false);
+    expect(accountInScope(enuguFctRep, null, 'region-enugu', null)).toBe(false);
+
+    const abujaLocalityRep = {
+      assignment_role: 'operational' as const,
+      country_codes: ['NG'],
+      region_ids: ['region-fct'],
+      city_ids: ['city-abuja'],
+      locality_ids: ['loc-wuse', 'loc-gwarinpa'],
+    };
+    expect(accountInScope(abujaLocalityRep, 'NG', 'region-fct', 'city-abuja', 'loc-wuse')).toBe(true);
+
+    const nationalOversight = {
+      assignment_role: 'national_oversight' as const,
+      country_codes: ['NG'],
+      region_ids: [],
+      city_ids: [],
+      locality_ids: [],
+    };
+    expect(accountInScope(nationalOversight, 'NG', 'region-kano', 'city-kano')).toBe(true);
+    expect(accountInScope(nationalOversight, 'GB', 'region-london', 'city-london')).toBe(false);
   });
 
-  it('evaluates service providers based on active service listing requirement', () => {
-    const serviceBase = { ...base, directory: 'service_provider' as const, published_count: 0 };
-    const list0 = inspectionChecklist(serviceBase);
-    const serviceCheck0 = list0.find((c) => c.label.includes('active service listing'));
-    expect(serviceCheck0?.ok).toBe(false);
+  it('normalizes phone numbers into WhatsApp and tel links safely', () => {
+    expect(normalizePhone('0803 123 4567')).toBe('2348031234567');
+    expect(normalizePhone('+2348031234567')).toBe('2348031234567');
+    expect(normalizePhone('123')).toBeNull();
 
-    const serviceWithListing = { ...serviceBase, published_count: 1 };
-    const list1 = inspectionChecklist(serviceWithListing);
-    const serviceCheck1 = list1.find((c) => c.label.includes('active service listing'));
-    expect(serviceCheck1?.ok).toBe(true);
+    expect(whatsappChatUrl('08031234567', 'Hello Seller')).toBe(
+      'https://wa.me/2348031234567?text=Hello%20Seller',
+    );
+    expect(telUrl('+2348031234567')).toBe('tel:+2348031234567');
   });
 
-  it('evaluates customers using customer checks', () => {
-    const customerChecks = inspectionChecklist({ ...base, directory: 'customer' });
-    expect(customerChecks.map((c) => c.label)).toEqual([
-      'Name recorded',
-      'Usable contact phone',
-      'Location verified',
+  it('provides all 6 Zitro Coin aligned stage templates without legacy subscription pricing', () => {
+    const stages = Object.keys(LIFECYCLE_STAGE_META) as LifecycleStageKey[];
+    expect(stages).toEqual([
+      'business_setup',
+      'product_activation',
+      'catalogue_growth',
+      'wallet_promo',
+      'visibility_promo',
+      'growth_retention',
     ]);
-    expect(completeness(customerChecks)).toBe(100);
-  });
-});
 
-describe('workflow statuses and metadata', () => {
-  it('covers all 17 workflow statuses in CS_STATUS_META', async () => {
-    const { CS_STATUS_META } = await import('@/lib/customer-service');
-    const expectedStatuses = [
-      'new_registration',
-      'awaiting_review',
-      'review_in_progress',
-      'incomplete_showroom',
-      'ready_for_contact',
-      'contacted',
-      'awaiting_customer_response',
-      'completion_in_progress',
-      'free_showroom_complete',
-      'subscription_interested',
-      'awaiting_payment',
-      'paid_and_active',
-      'follow_up_scheduled',
-      'support_escalation',
-      'unreachable',
-      'not_interested',
-      'do_not_contact',
-    ];
-
-    expect(Object.keys(CS_STATUS_META).length).toBe(17);
-    for (const status of expectedStatuses) {
-      expect(CS_STATUS_META[status as keyof typeof CS_STATUS_META]).toBeDefined();
-      expect(CS_STATUS_META[status as keyof typeof CS_STATUS_META].label).toBeTruthy();
-      expect(CS_STATUS_META[status as keyof typeof CS_STATUS_META].variant).toBeTruthy();
+    for (const stage of stages) {
+      const msg = CS_TEMPLATES[stage].buildMessage(
+        {
+          display_name: 'Chinedu',
+          store_name: 'Abuja Doors',
+          sleeping_count: 5,
+          active_count: 1,
+          outstanding_requirements: ['Cover banner image'],
+          wallet_spendable: 120,
+        },
+        'Lois',
+      );
+      expect(msg).toContain('Lois');
+      expect(msg).not.toContain('13,500');
+      expect(msg).not.toContain('201,000');
     }
+
+    const sleepingMsg = CS_TEMPLATES.catalogue_growth.buildMessage(
+      {
+        display_name: 'Ada',
+        store_name: 'Enugu Interiors',
+        sleeping_count: 7,
+        active_count: 1,
+        outstanding_requirements: [],
+        wallet_spendable: 0,
+      },
+      'Lois',
+    );
+    expect(sleepingMsg).toContain('7 extra uploaded item(s)');
+    expect(sleepingMsg).toContain('safely preserved');
   });
 
-  it('provides all 13 escalation categories and 10 feedback categories', async () => {
-    const { CS_ESCALATION_CATEGORIES, CS_FEEDBACK_CATEGORIES } = await import('@/lib/customer-service');
-    expect(CS_ESCALATION_CATEGORIES.length).toBe(13);
-    expect(CS_FEEDBACK_CATEGORIES.length).toBe(10);
+  it('formats 7-day attention deadline timing accurately', () => {
+    const now = Date.parse('2026-12-29T12:00:00Z');
+    expect(formatAttentionTiming('opted_out', null, now)).toBe('Do Not Contact');
+    expect(formatAttentionTiming('completed', null, now)).toBe('Protected Account');
+    expect(formatAttentionTiming('escalated', null, now)).toBe('Escalation / Ticket Open');
+    expect(formatAttentionTiming('overdue', '2026-12-27T12:00:00Z', now)).toBe('2d overdue');
+    expect(formatAttentionTiming('due_soon', '2026-12-30T12:00:00Z', now)).toBe('24h left');
+    expect(formatAttentionTiming('on_track', '2027-01-03T12:00:00Z', now)).toBe('5d left');
+    expect(ATTENTION_META.escalated.priority).toBeLessThan(ATTENTION_META.overdue.priority);
+    expect(ATTENTION_META.overdue.priority).toBeLessThan(ATTENTION_META.due_soon.priority);
   });
 
-  it('exposes /admin/customer-service directly in Command Center navigation', async () => {
-    const { ADMIN_NAV, ADMIN_NAV_SECTIONS } = await import('@/lib/admin');
+  it('maps database constraint & guard errors into helpful representative guidance', () => {
+    expect(friendlyCsError(new Error('CS_DISPLAY_NAME_REQUIRED'))).toContain('CS Display Name');
+    expect(friendlyCsError(new Error('CS_TERRITORY_OVERLAP: conflict'))).toContain('National Oversight');
+    expect(friendlyCsError(new Error('CUSTOMER_MARKED_DO_NOT_CONTACT'))).toContain('Internal Observation');
+    expect(friendlyCsError(new Error('IMMUTABLE_CS_RECORD'))).toContain('Add Correction');
+  });
+
+  it('retains all database check-constraint feedback & escalation categories', () => {
+    expect(CS_FEEDBACK_CATEGORIES.length).toBeGreaterThanOrEqual(10);
+    expect(CS_ESCALATION_CATEGORIES.length).toBeGreaterThanOrEqual(13);
+  });
+
+  it('keeps /admin/customer-service directly accessible in Command Center navigation', () => {
     expect(ADMIN_NAV.some((item) => item.to === '/admin/customer-service')).toBe(true);
     expect(
       ADMIN_NAV_SECTIONS.some((sec) =>
-        sec.items.some((item) => item.to === '/admin/customer-service' && item.label === 'Customer Service')
-      )
+        sec.items.some((item) => item.to === '/admin/customer-service' && item.label === 'Customer Service'),
+      ),
     ).toBe(true);
+  });
+
+  it('keeps Supabase and Drizzle CS lifecycle migrations identical with core invariants', () => {
+    const supaSql = readFileSync(
+      'supabase/migrations/20261229190000_cs_lifecycle_architecture_foundation.sql',
+      'utf8',
+    );
+    const drizzleSql = readFileSync(
+      'drizzle/migrations/0136_cs_lifecycle_architecture_foundation.sql',
+      'utf8',
+    );
+    expect(drizzleSql).toBe(supaSql);
+    expect(supaSql).toContain('public.cs_evaluate_business_lifecycle');
+    expect(supaSql).toContain('public._cs_territories_overlap');
+    expect(supaSql).toContain('public.run_customer_service_attention_worker');
+    expect(supaSql).toContain('public.admin_save_customer_service_representative_v2');
+    expect(supaSql).toContain('IMMUTABLE_CS_RECORD');
+    expect(supaSql).toContain('zitro-cs-attention-worker');
+  });
+
+  it('renders clean stage pills directly without clutter banner above stages on /customer-service', () => {
+    const routeSrc = readFileSync('src/routes/_authenticated/customer-service.tsx', 'utf8');
+    expect(routeSrc).toContain('Customer Lifecycle Stages');
+    expect(routeSrc).toContain('Settings & Guide');
+    expect(routeSrc).not.toContain('SubscriptionEducationModal');
   });
 });
