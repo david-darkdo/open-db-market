@@ -34,12 +34,10 @@ import { fetchSellerEnrichmentProgress } from '@/lib/coins';
 import {
   MEDIA_LIMITS,
   PHOTO_FORMATS_ERROR,
-  PRODUCT_ALBUM_ACCEPT,
   resolveMediaMime,
   resourceTypeForMime,
 } from '@/lib/media-policy';
 import { consumePendingProductMediaFiles, subscribePendingProductMediaFiles } from '@/lib/pending-product-media';
-import { FileDropzone } from '@/components/FileDropzone';
 import { ImageEditor } from '@/components/ImageEditor';
 import { ValidationNotice } from '@/components/ValidationNotice';
 import { createSafePreview, runUploadBatch, selectionKey, type UploadReporter } from '@/lib/upload-batch';
