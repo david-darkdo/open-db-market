@@ -163,7 +163,6 @@ export function ListingWizard({
   const publishLock = useRef(false);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
-  const [role, setRole] = useState<ProductMediaRole>('gallery');
   const [current, setCurrent] = useState<Listing | null>(listing);
   const [stagedMedia, setStagedMedia] = useState<StagedProductMediaItem[]>([]);
   const [cropTarget, setCropTarget] = useState<CropTarget | null>(null);
@@ -520,14 +519,7 @@ export function ListingWizard({
         report?.(file, { state: 'error', message: msg });
         continue;
       }
-      const assignedRole: ProductMediaRole =
-        rt === 'video'
-          ? role === 'installation'
-            ? 'installation'
-            : 'gallery'
-          : !hasPrimary && role !== 'installation'
-            ? 'primary'
-            : role;
+      const assignedRole: ProductMediaRole = rt === 'video' ? 'gallery' : !hasPrimary ? 'primary' : 'gallery';
       if (assignedRole === 'primary') hasPrimary = true;
       if (rt === 'video') nextVideoCount++;
       existingKeys.add(key);
@@ -832,7 +824,7 @@ export function ListingWizard({
         ? orderedFiles.findIndex(f => {
             const rt = resourceTypeForMime(resolveMediaMime(f) ?? '');
             const stagedMatch = stagedMedia.find(s => s.file === f);
-            const desiredRole = stagedMatch?.role ?? role;
+            const desiredRole = stagedMatch?.role ?? 'gallery';
             return rt === 'image' && desiredRole !== 'installation';
           })
         : -1;
@@ -1223,9 +1215,9 @@ export function ListingWizard({
   })();
 
   return (
-    <div className="mx-auto max-w-2xl pb-24 sm:pb-12">
+    <div className="mx-auto max-w-2xl pb-[calc(11rem+env(safe-area-inset-bottom))] sm:pb-24">
       {/* Minimal focused header */}
-      <header className="mb-5 flex items-center justify-between gap-3 border-b pb-3">
+      <header className="sticky top-0 z-30 -mx-1 mb-5 flex items-center justify-between gap-3 border-b bg-background/95 px-1 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/85">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -1271,47 +1263,13 @@ export function ListingWizard({
         {/* PAGE 1 — Media */}
         {step === 0 && (
           <section aria-label="Media" className="space-y-5">
-            {/* Compact summary bar & role toggle */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground">
+            {/* Minimal media count. New media is added from the persistent Upload navigation action. */}
+            <div className="flex items-center justify-start">
+              <span className="text-sm font-semibold text-foreground" aria-live="polite">
                 {totalMediaCount} {totalMediaCount === 1 ? 'item' : 'items'} selected
               </span>
-              <div className="inline-flex rounded-lg border bg-card p-0.5 text-xs" role="group" aria-label="Upload media role">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setRole('gallery')}
-                  className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                    role === 'gallery' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Product
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setRole('installation')}
-                  className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                    role === 'installation' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Installation
-                </button>
-              </div>
             </div>
 
-            {/* Responsive Uploader: Mobile shows prominent orange UPLOAD -> Album/Files menu; Desktop keeps drag & drop */}
-            <FileDropzone
-              mobileMenu
-              albumAccept={PRODUCT_ALBUM_ACCEPT}
-              title={role === 'installation' ? 'Drop installation media here' : 'Drop product photos and videos here'}
-              guidance="JPG, PNG, WebP, HEIC up to 10 MB · MP4, WebM, MOV up to 100 MB (max 2 videos, photo first)"
-              accept={PRODUCT_MEDIA_ACCEPT}
-              multiple
-              disabled={busy}
-              validate={validateProductFile}
-              onFiles={stageOrUploadFiles}
-            />
             <Err m={errs['media']} />
 
             <input
@@ -2124,7 +2082,7 @@ export function ListingWizard({
       )}
 
       {/* Single predictable primary action bar */}
-      <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex w-full max-w-2xl items-center justify-between gap-3 border-t bg-background/95 px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur supports-[backdrop-filter]:bg-background/90 sm:bottom-4 sm:rounded-xl sm:border sm:px-5">
         {step > 0 ? (
           <Button
             type="button"
@@ -2138,7 +2096,9 @@ export function ListingWizard({
             <span>Back</span>
           </Button>
         ) : (
-          <span />
+          <Button type="button" variant="outline" size="lg" disabled={busy} onClick={onBack} className="w-auto min-w-24">
+            <ArrowLeft className="size-4" /><span>Back</span>
+          </Button>
         )}
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
