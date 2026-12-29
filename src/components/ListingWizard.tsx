@@ -309,7 +309,12 @@ export function ListingWizard({
 
   const categorySubs = useMemo(() => (tax?.subs ?? []).filter(s => s.category_id === category), [tax?.subs, category]);
   const families = useMemo(() => (tax?.families ?? []).filter(f => validFamily(f, category, sub)), [tax?.families, category, sub]);
-  const attrs = useMemo(() => applicableAttributes(attributePool, category, sub, family), [attributePool, category, sub, family]);
+  const attrs = useMemo(() => {
+    const resolved = applicableAttributes(attributePool, category, sub, family);
+    if (category !== '54b20531-ec59-4dfd-a329-d42e690ae717') return resolved;
+    const doorKeys = new Set(['core_material', 'width_cm', 'height_cm', 'locking_system', 'opening_direction', 'brand', 'color']);
+    return resolved.filter(attribute => doorKeys.has(attribute.key ?? ''));
+  }, [attributePool, category, sub, family]);
   const labels = Object.fromEntries(attrs.map(a => [a.key, a.label]));
 
   const categoryHasFamilySpecs = useMemo(
