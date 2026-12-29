@@ -537,7 +537,7 @@ function WalletPurchasePage() {
                   event.currentTarget.value = '';
                   if (!file || !userId) return;
                   const validation = validateImage(file);
-                  if (validation !== true) { setErrorBanner(typeof validation === 'string' ? validation : 'Choose a valid receipt image.'); return; }
+                  if (validation) { setErrorBanner(validation); return; }
                   setUploadingReceipt(true); setErrorBanner(null);
                   try {
                     const res = await uploadMedia({ target: { kind: 'receipt', id: userId }, file });
