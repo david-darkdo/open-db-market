@@ -1208,7 +1208,12 @@ export function ListingWizard({
       label: item.resourceType === 'video' ? 'Video' : item.role === 'primary' ? 'Primary' : item.role === 'installation' ? 'Installation' : 'Photo',
       raw: item,
     }));
-    return [...persisted, ...staged];
+    const combined = [...persisted, ...staged];
+    const firstImageIndex = combined.findIndex(item => item.resourceType === 'image');
+    return combined.map((item, index) => ({
+      ...item,
+      role: index === firstImageIndex ? 'primary' : 'gallery',
+    }));
   }, [media, unuploadedStagedMedia]);
 
   const primaryActionLabel = (() => {
@@ -1432,20 +1437,17 @@ export function ListingWizard({
                                 <Crop className="size-4" />
                               </Button>
                             )}
-                            {entry.kind === 'staged' && (
+                            {entry.kind === 'staged' && !isPrimary && (
                               <Button
                                 type="button"
                                 size="icon"
                                 variant="ghost"
-                                className="size-8"
-                                aria-label="Replace file"
+                                className="size-8 text-muted-foreground hover:text-destructive"
+                                aria-label="Delete selected photo"
                                 disabled={busy}
-                                onClick={() => {
-                                  setReplaceTargetId(entry.id);
-                                  replaceInputRef.current?.click();
-                                }}
+                                onClick={() => removeStagedItem(entry.id)}
                               >
-                                <RefreshCw className="size-3.5" />
+                                <Trash2 className="size-4" />
                               </Button>
                             )}
                           </div>
