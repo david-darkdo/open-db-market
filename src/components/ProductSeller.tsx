@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -47,6 +47,7 @@ export function ProductStudio({
   initialNew?: boolean;
   listingId?: string;
 }) {
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const [selected, setSelected] = useState<Listing | null>(null);
   const [creating, setCreating] = useState(() => initialNew || peekPendingProductMediaFiles().length > 0);
@@ -133,6 +134,7 @@ export function ProductStudio({
           setSelected(null);
           setCreating(false);
           setDismissed(true);
+          void navigate({ to: '/sell', search: { tab: undefined }, replace: true });
         }}
       />
     );

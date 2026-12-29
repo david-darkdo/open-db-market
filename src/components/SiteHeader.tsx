@@ -5,7 +5,8 @@ import { useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useIsAdmin } from '@/lib/admin';
 import { supabase } from '@/integrations/supabase/client';
-import { PRODUCT_MEDIA_ACCEPT, useMySeller } from '@/lib/seller';
+import { PRODUCT_ALBUM_ACCEPT, PRODUCT_MEDIA_ACCEPT } from '@/lib/media-policy';
+import { useMySeller } from '@/lib/seller';
 import { setPendingProductMediaFiles } from '@/lib/pending-product-media';
 import { useMyMarketerAccess } from '@/lib/marketers';
 import { useMyCustomerServiceAccess } from '@/lib/customer-service';
@@ -256,7 +257,7 @@ export function BottomNav() {
         ref={createInputRef}
         type="file"
         multiple
-        accept={PRODUCT_MEDIA_ACCEPT}
+        accept={user && seller?.mode === 'product' ? PRODUCT_ALBUM_ACCEPT : PRODUCT_MEDIA_ACCEPT}
         aria-label="Select product photos and videos"
         className="hidden"
         onChange={(event) => {

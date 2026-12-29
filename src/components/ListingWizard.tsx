@@ -1,18 +1,46 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { AlertCircle, ArrowLeft, ArrowRight, Check, RefreshCw, Star, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Crop,
+  Maximize2,
+  Pencil,
+  RefreshCw,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { parseDbError } from '@/lib/db-errors';
 import { formatMoney } from '@/lib/format';
-import { MAX_IMAGE_BYTES, PRODUCT_MEDIA_ACCEPT, signedUrls, uploadListingPhoto, type MySeller, type ProductMediaRole } from '@/lib/seller';
+import {
+  MAX_IMAGE_BYTES,
+  PRODUCT_MEDIA_ACCEPT,
+  signedUrls,
+  uploadListingPhoto,
+  type MySeller,
+  type ProductMediaRole,
+} from '@/lib/seller';
 import { fetchSellerEnrichmentProgress } from '@/lib/coins';
-import { resolveMediaMime, resourceTypeForMime, MEDIA_LIMITS, PHOTO_FORMATS_ERROR } from '@/lib/media-policy';
+import {
+  MEDIA_LIMITS,
+  PHOTO_FORMATS_ERROR,
+  PRODUCT_ALBUM_ACCEPT,
+  resolveMediaMime,
+  resourceTypeForMime,
+} from '@/lib/media-policy';
 import { consumePendingProductMediaFiles, subscribePendingProductMediaFiles } from '@/lib/pending-product-media';
 import { FileDropzone } from '@/components/FileDropzone';
+import { ImageEditor } from '@/components/ImageEditor';
 import { ValidationNotice } from '@/components/ValidationNotice';
 import { createSafePreview, runUploadBatch, selectionKey, type UploadReporter } from '@/lib/upload-batch';
 import { applicableAttributes, attributeError, attributeValueColumns, fetchAllPages, validFamily } from '@/lib/catalogue';
@@ -21,24 +49,39 @@ import type { Database } from '@/integrations/supabase/types';
 
 type Listing = Omit<Database['public']['Tables']['listings']['Row'], 'search_text' | 'search_tsv'>;
 type AttributeRow = Database['public']['Tables']['attribute_definitions']['Row'];
-const selectClass = 'h-10 w-full rounded-md border bg-card px-3 text-sm';
+
+const selectClass =
+  'h-11 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60';
 
 export const PRODUCT_CREATION_STEPS = [
-  'Select Media',
-  'Select Category',
-  'Select Subcategory',
-  'Select Product Family',
-  'Enter Product Specifications',
-  'Enter Product Details and Description',
-  'Enter Location and Other Required Information',
-  'Review Product',
-  'Publish',
+  'Media',
+  'Category',
+  'Subcategory',
+  'Specifications',
+  'Details',
+  'Review',
 ] as const;
 
 export const SINGLE_PRODUCT_MEDIA_INSTRUCTION =
   'Upload one product type at a time. You can add multiple photos and videos of that same product.';
 
-const UNITS = ['', 'piece', 'set', 'pair', 'carton', 'box', 'pack', 'sqm', 'm', 'kg', 'tonne', 'litre', 'bag', 'roll', 'sheet'];
+const UNITS = [
+  '',
+  'piece',
+  'set',
+  'pair',
+  'carton',
+  'box',
+  'pack',
+  'sqm',
+  'm',
+  'kg',
+  'tonne',
+  'litre',
+  'bag',
+  'roll',
+  'sheet',
+];
 
 export type StagedProductMediaItem = {
   id: string;
@@ -49,6 +92,22 @@ export type StagedProductMediaItem = {
   uploaded: boolean;
   progress: number | null;
   error: string | null;
+};
+
+type CropTarget =
+  | { kind: 'staged'; id: string; file: File }
+  | { kind: 'persisted'; mediaRowId: string; role: ProductMediaRole; position: number; file: File };
+
+type InspectTarget = {
+  id: string;
+  url: string;
+  resourceType: 'image' | 'video';
+  label: string;
+  isPrimary: boolean;
+  canCrop: boolean;
+  canMakePrimary: boolean;
+  onCrop?: () => void;
+  onMakePrimary?: () => void;
 };
 
 function Err({ m }: { m?: string | undefined }) {
@@ -73,6 +132,7 @@ export function ListingWizard({
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+
   const [step, setStep] = useState(0);
   const [category, setCategory] = useState(listing?.category_id ?? '');
   const [sub, setSub] = useState(listing?.subcategory_id ?? '');
@@ -91,17 +151,25 @@ export function ListingWizard({
   const [address, setAddress] = useState(listing?.address_line ?? '');
   const [origin, setOrigin] = useState(listing?.origin_country ?? '');
   const [values, setValues] = useState<Record<string, string>>({});
+  const [familyStash, setFamilyStash] = useState<Record<string, Record<string, string>>>({});
+  const [familyChangeNotice, setFamilyChangeNotice] = useState('');
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [busyStage, setBusyStage] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+
   const uploadLock = useRef(false);
+  const publishLock = useRef(false);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
   const [role, setRole] = useState<ProductMediaRole>('gallery');
   const [current, setCurrent] = useState<Listing | null>(listing);
   const [stagedMedia, setStagedMedia] = useState<StagedProductMediaItem[]>([]);
+  const [cropTarget, setCropTarget] = useState<CropTarget | null>(null);
+  const [cropBusy, setCropBusy] = useState(false);
+  const [inspectItem, setInspectItem] = useState<InspectTarget | null>(null);
+
   const ref = useLocationReference(location.country);
 
   const {
@@ -226,40 +294,6 @@ export function ListingWizard({
   const incompleteSubsInCat = subsInSelectedCat.filter(s => !s.is_complete);
   const canUnlockNewSubInCat = subsInSelectedCat.length < 4 || incompleteSubsInCat.length === 0;
 
-  const { data: catUsage } = useQuery({
-    queryKey: ['seller-category-usage', seller.id],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('get_seller_category_usage' as any, { p_seller_id: seller.id });
-      if (error) return null;
-      return data as {
-        mode: string;
-        key: string;
-        limit: number;
-        used_count: number;
-        used_category_ids: string[];
-        remaining: number;
-        is_at_limit: boolean;
-      };
-    },
-  });
-
-  const { data: subcatUsage } = useQuery({
-    queryKey: ['seller-subcategory-usage', seller.id],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc('get_seller_subcategory_usage' as any, { p_seller_id: seller.id });
-      if (error) return null;
-      return data as {
-        mode: string;
-        key: string;
-        limit: number;
-        used_count: number;
-        used_subcategory_ids: string[];
-        remaining: number;
-        is_at_limit: boolean;
-      };
-    },
-  });
-
   const mediaKey = ['editor-media', current?.id];
   const { data: media = [] } = useQuery({
     queryKey: mediaKey,
@@ -308,15 +342,6 @@ export function ListingWizard({
     setValues(v => ({ ...hydrated, ...v }));
   }, [saved, attrs, isTaxonomyLoading]);
 
-  useEffect(() => {
-    if (isTaxonomyLoading || !category) return;
-    const allowedIds = new Set(attrs.map(a => a.id));
-    setValues(prev => {
-      const nextEntries = Object.entries(prev).filter(([k]) => allowedIds.has(k));
-      return nextEntries.length === Object.keys(prev).length ? prev : Object.fromEntries(nextEntries);
-    });
-  }, [attrs, category, sub, family, isTaxonomyLoading]);
-
   const selectedFamilyObj = families.find(f => f.id === family);
   const sizeAttr = attrs.find(a => a.key === 'size' && a.data_type === 'select');
   const familyMatchedSize = useMemo(() => {
@@ -336,28 +361,78 @@ export function ListingWizard({
     return { ...next, ...extraClear };
   };
 
+  const adaptValuesForScope = (prevValues: Record<string, string>, nextAttrs: AttributeRow[], prevFamilyId: string, nextFamilyId: string) => {
+    // Stash current values under the previous family key so switching back preserves everything intact
+    const stashSnapshot = { ...familyStash };
+    if (prevFamilyId && Object.keys(prevValues).length > 0) {
+      stashSnapshot[prevFamilyId] = { ...prevValues };
+    }
+    const restoredFromStash = nextFamilyId ? stashSnapshot[nextFamilyId] ?? {} : {};
+    const prevByKey = new Map<string, string>();
+    for (const [attrId, val] of Object.entries(prevValues)) {
+      if (!val) continue;
+      const def = attributePool.find(a => a.id === attrId);
+      if (def?.key) prevByKey.set(def.key, val);
+    }
+
+    const nextValues: Record<string, string> = {};
+    let preservedIncompatible = 0;
+    const nextAttrIdSet = new Set(nextAttrs.map(a => a.id));
+
+    for (const [k, v] of Object.entries(prevValues)) {
+      if (v && !nextAttrIdSet.has(k)) preservedIncompatible++;
+    }
+
+    for (const targetAttr of nextAttrs) {
+      if (restoredFromStash[targetAttr.id] !== undefined) {
+        nextValues[targetAttr.id] = restoredFromStash[targetAttr.id]!;
+        continue;
+      }
+      if (prevValues[targetAttr.id] !== undefined) {
+        const val = prevValues[targetAttr.id]!;
+        if (!val || attributeError(targetAttr, val) === null) {
+          nextValues[targetAttr.id] = val;
+        }
+        continue;
+      }
+      const keyMatchVal = prevByKey.get(targetAttr.key);
+      if (keyMatchVal && attributeError(targetAttr, keyMatchVal) === null) {
+        nextValues[targetAttr.id] = keyMatchVal;
+      }
+    }
+
+    setFamilyStash(stashSnapshot);
+    setFamilyChangeNotice(
+      preservedIncompatible > 0 && nextFamilyId !== prevFamilyId
+        ? 'Specification fields updated for the selected family. Any values from the previous family are preserved in case you switch back.'
+        : '',
+    );
+    return nextValues;
+  };
+
   const handleCategoryChange = (nextCategory: string) => {
     setCategory(nextCategory);
     setSub('');
     setFamily('');
     setValues({});
+    setFamilyChangeNotice('');
     setErrs(prev => clearAttrErrors(prev, { category: '', subcategory: '', family: '' }));
   };
 
   const handleSubcategoryChange = (nextSub: string) => {
+    const prevFamily = family;
     setSub(nextSub);
     setFamily('');
     const nextAttrs = applicableAttributes(attributePool, category, nextSub, '');
-    const allowedIds = new Set(nextAttrs.map(a => a.id));
-    setValues(prev => Object.fromEntries(Object.entries(prev).filter(([k]) => allowedIds.has(k))));
+    setValues(prev => adaptValuesForScope(prev, nextAttrs, prevFamily, ''));
     setErrs(prev => clearAttrErrors(prev, { subcategory: '', family: '' }));
   };
 
   const handleFamilyChange = (nextFamily: string) => {
+    const prevFamily = family;
     setFamily(nextFamily);
     const nextAttrs = applicableAttributes(attributePool, category, sub, nextFamily);
-    const allowedIds = new Set(nextAttrs.map(a => a.id));
-    setValues(prev => Object.fromEntries(Object.entries(prev).filter(([k]) => allowedIds.has(k))));
+    setValues(prev => adaptValuesForScope(prev, nextAttrs, prevFamily, nextFamily));
     setErrs(prev => clearAttrErrors(prev, { family: '' }));
   };
 
@@ -395,7 +470,6 @@ export function ListingWizard({
     return null;
   };
 
-  // Stage files when no persisted listing exists yet, or upload immediately if a persisted listing already exists
   const stageOrUploadFiles = async (files: File[], report?: UploadReporter) => {
     if (!files.length) return;
     setError('');
@@ -407,7 +481,7 @@ export function ListingWizard({
       return;
     }
 
-    let currentImgCount = totalImagesCount;
+    const currentImgCount = totalImagesCount;
     const batchImages = files.filter(f => {
       const m = resolveMediaMime(f);
       return m && resourceTypeForMime(m) === 'image';
@@ -476,7 +550,6 @@ export function ListingWizard({
     }
   };
 
-  // Consume any files selected from the bottom navigation Create (+) native picker
   useEffect(() => {
     const consume = () => {
       const incoming = consumePendingProductMediaFiles();
@@ -511,10 +584,30 @@ export function ListingWizard({
         setError('A product cannot have a video as its primary image. The primary asset must be an image.');
         return prev;
       }
-      return prev.map(item => ({
+      const next: StagedProductMediaItem[] = prev.map(item => ({
         ...item,
-        role: item.id === id ? 'primary' : item.role === 'primary' ? 'gallery' : item.role,
+        role: (item.id === id ? 'primary' : item.role === 'primary' ? 'gallery' : item.role) as ProductMediaRole,
       }));
+      // Put primary item at index 0 so the hero/first tile matches primary
+      const picked = next.find(item => item.id === id);
+      return picked ? [picked, ...next.filter(item => item.id !== id)] : next;
+    });
+  };
+
+  const moveStaged = (index: number, delta: -1 | 1) => {
+    setStagedMedia(prev => {
+      const targetIdx = index + delta;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const a = prev[index]!;
+      const b = prev[targetIdx]!;
+      if ((targetIdx === 0 && a.resourceType === 'video') || (index === 0 && b.resourceType === 'video')) {
+        setError('A product photo must remain first before videos.');
+        return prev;
+      }
+      const copy = [...prev];
+      copy[index] = b;
+      copy[targetIdx] = a;
+      return copy;
     });
   };
 
@@ -559,14 +652,84 @@ export function ListingWizard({
     );
   };
 
+  const openPersistedCrop = async (m: any) => {
+    if (!m?.url) return;
+    if (m.role === 'primary' && current?.status === 'published') {
+      setError('Unpublish (save as draft) before editing the primary photo, or edit gallery photos directly.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(m.url);
+      if (!res.ok) throw new Error('Could not load the image for editing.');
+      const blob = await res.blob();
+      const mime = blob.type || 'image/jpeg';
+      const file = new File([blob], `product-photo-${m.position ?? 0}.jpg`, { type: mime });
+      setCropTarget({
+        kind: 'persisted',
+        mediaRowId: m.id,
+        role: m.role as ProductMediaRole,
+        position: m.position ?? 0,
+        file,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not open the photo editor.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCropConfirm = async (editedFile: File) => {
+    if (!cropTarget) return;
+    if (cropTarget.kind === 'staged') {
+      replaceStagedItem(cropTarget.id, editedFile);
+      setCropTarget(null);
+      setMessage('Edited photo saved.');
+      return;
+    }
+    if (!current) return;
+    setCropBusy(true);
+    setError('');
+    try {
+      const fin = await uploadListingPhoto({
+        sellerId: seller.id,
+        listingId: current.id,
+        file: editedFile,
+        role: cropTarget.role === 'primary' ? 'gallery' : cropTarget.role,
+        position: cropTarget.position,
+      });
+      if (cropTarget.role === 'primary') {
+        const demote = await supabase.from('listing_media').update({ role: 'gallery' }).eq('id', cropTarget.mediaRowId);
+        if (demote.error) throw demote.error;
+        if ((fin as any)?.mediaId) {
+          const promote = await supabase
+            .from('listing_media')
+            .update({ role: 'primary', position: 0 })
+            .eq('listing_id', current.id)
+            .eq('media_id', (fin as any).mediaId);
+          if (promote.error) throw promote.error;
+        }
+      }
+      const del = await supabase.from('listing_media').delete().eq('id', cropTarget.mediaRowId);
+      if (del.error) throw del.error;
+      await qc.invalidateQueries({ queryKey: mediaKey });
+      setCropTarget(null);
+      setMessage('Edited photo saved.');
+    } catch (e) {
+      setError(parseDbError(e).message);
+    } finally {
+      setCropBusy(false);
+    }
+  };
+
+  // Six pages: 0 Media, 1 Category, 2 Subcategory, 3 Specifications, 4 Details, 5 Review
   const stepForErrorKey = (key: string): number => {
     if (key === 'media') return 0;
     if (key === 'category') return 1;
     if (key === 'subcategory') return 2;
-    if (key === 'family') return 3;
-    if (key.startsWith('attr:')) return 4;
-    if (key === 'title' || key === 'price' || key === 'currency') return 5;
-    return 6;
+    if (key === 'family' || key.startsWith('attr:')) return 3;
+    return 4; // title, price, currency, location, origin -> Details
   };
 
   const computeValidation = (s: number, forPublish = false): { ok: boolean; errors: Record<string, string> } => {
@@ -614,37 +777,27 @@ export function ListingWizard({
       if (requiresFamily && !family) {
         e['family'] = 'Choose a product family so the correct specifications can load.';
       }
-    }
-    if (s >= 4) {
       for (const a of attrs) {
         const v = values[a.id] ?? '';
         const bad = attributeError(a, v);
         if (bad) e[`attr:${a.id}`] = bad;
-        else if (forPublish && a.is_required && !v) e[`attr:${a.id}`] = `"${a.label}" is required to publish.`;
+        else if (a.is_required && !v) e[`attr:${a.id}`] = `"${a.label}" is required.`;
       }
     }
-    if (s >= 5) {
+    if (s >= 4) {
       if (title.trim().length < 3) e['title'] = 'Enter a product name (at least 3 characters).';
       if (price !== '' && (!Number.isFinite(Number(price)) || Number(price) < 0)) e['price'] = 'Enter a valid price.';
       if (forPublish && price === '') e['price'] = 'A price is required to publish.';
       if (!currency) e['currency'] = 'Choose a currency.';
-    }
-    if (s >= 6) {
       if (!location.country) e['location'] = 'Choose a country.';
       if (origin && !/^[A-Za-z]{2}$/.test(origin)) e['origin'] = 'Use a two-letter country code, e.g. CN.';
     }
     return { ok: Object.keys(e).length === 0, errors: e };
   };
 
-  const validate = (s: number, forPublish = false) => {
-    const result = computeValidation(s, forPublish);
-    setErrs(result.errors);
-    return result.ok;
-  };
-
   const firstBadStep = (e: Record<string, string>) => {
     const keys = Object.keys(e);
-    if (!keys.length) return 6;
+    if (!keys.length) return 4;
     return Math.min(...keys.map(stepForErrorKey));
   };
 
@@ -661,7 +814,6 @@ export function ListingWizard({
       const existingImageCount = existingImages.length;
       const existingVideoCount = media.filter(m => (m as any).media_assets?.resource_type === 'video').length;
 
-      // Sort so images always upload before videos when both are selected in one batch
       const orderedFiles = [...files].sort((a, b) => {
         const rtA = resourceTypeForMime(resolveMediaMime(a) ?? '') === 'video' ? 1 : 0;
         const rtB = resourceTypeForMime(resolveMediaMime(b) ?? '') === 'video' ? 1 : 0;
@@ -675,10 +827,9 @@ export function ListingWizard({
         throw new Error('A valid product image must be uploaded before adding a video. The first product asset must be an image.');
       }
 
-      // Pre-assign deterministic positions and primary assignment to stay race-free under concurrency 2
       let plannedVideos = existingVideoCount;
       const plannedPrimaryIndex = !hasExistingPrimary
-        ? orderedFiles.findIndex((f) => {
+        ? orderedFiles.findIndex(f => {
             const rt = resourceTypeForMime(resolveMediaMime(f) ?? '');
             const stagedMatch = stagedMedia.find(s => s.file === f);
             const desiredRole = stagedMatch?.role ?? role;
@@ -759,7 +910,6 @@ export function ListingWizard({
         }
       };
 
-      // Upload primary image first if none is persisted yet, then upload remaining assets concurrently (2x faster)
       let successful = 0;
       const mustLeadPrimary = existingImageCount === 0 && orderedFiles.length > 1;
       const leadBatch = mustLeadPrimary ? [orderedFiles[0]!] : [];
@@ -813,7 +963,7 @@ export function ListingWizard({
   }
 
   async function saveDraft(options: { notifyParent?: boolean } = {}): Promise<Listing | null> {
-    const check = computeValidation(6);
+    const check = computeValidation(4);
     setErrs(check.errors);
     if (!check.ok) {
       setStep(firstBadStep(check.errors));
@@ -821,7 +971,7 @@ export function ListingWizard({
       return null;
     }
     setBusy(true);
-    setBusyStage('Saving product details…');
+    setBusyStage('Saving product…');
     setError('');
     setMessage('');
     try {
@@ -859,19 +1009,17 @@ export function ListingWizard({
       setCurrent(savedListing);
       void qc.invalidateQueries({ queryKey: ['editor-values', savedListing.id] });
 
-      // Upload any staged media that has not been uploaded yet (idempotent: already uploaded files are skipped)
       const pendingFiles = stagedMedia.filter(item => !item.uploaded).map(item => item.file);
       if (pendingFiles.length > 0) {
         setBusyStage(`Uploading ${pendingFiles.length} file${pendingFiles.length === 1 ? '' : 's'}…`);
         const uploaded = await uploadToPersistedListing(r.data, pendingFiles);
         if (uploaded !== pendingFiles.length) {
-          setError('Your draft is saved, but one or more media files failed to upload. Retry the failed files from the media step; successful uploads have been retained.');
+          setError('Your draft is saved, but one or more media files failed to upload. Retry the failed files from Media; successful uploads have been retained.');
           return null;
         }
       }
 
       if (options.notifyParent) void onSaved(r.data);
-      setMessage('Draft saved');
       return r.data;
     } catch (x) {
       setError(parseDbError(x, labels).message);
@@ -882,37 +1030,68 @@ export function ListingWizard({
     }
   }
 
-  const next = async () => {
+  const goToStep = (nextStep: number) => {
+    setError('');
+    setMessage('');
+    setStep(Math.max(0, Math.min(PRODUCT_CREATION_STEPS.length - 1, nextStep)));
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handlePrimaryNext = async () => {
     const check = computeValidation(step);
     setErrs(check.errors);
     if (!check.ok) {
-      setError('Complete the highlighted step details to continue.');
+      setError('Complete the highlighted details to continue.');
       return;
     }
     setError('');
-    if (step === 6) {
-      const l = await saveDraft();
+    setMessage('');
+
+    // Page 1 (Media) & Page 4 (Specifications) sync persisted listing when already created
+    if (step === 0 && current) {
+      const pendingFiles = stagedMedia.filter(item => !item.uploaded).map(item => item.file);
+      if (pendingFiles.length > 0) {
+        const uploaded = await uploadToPersistedListing(current, pendingFiles);
+        if (uploaded !== pendingFiles.length) return;
+      }
+    }
+
+    // Page 4 (Specifications): persist attributes if listing already exists and Details are valid
+    if (step === 3 && current && computeValidation(4).ok) {
+      const savedOk = await saveDraft({ notifyParent: false });
+      if (!savedOk) return;
+    }
+
+    // Page 5 (Details): explicit Save & Next persists listing + media before Review
+    if (step === 4) {
+      const l = await saveDraft({ notifyParent: true });
       if (!l) return;
     }
-    setStep(s => Math.min(PRODUCT_CREATION_STEPS.length - 1, s + 1));
+
+    goToStep(step + 1);
   };
 
   async function publish() {
-    const check = computeValidation(6, true);
-    setErrs(check.errors);
-    if (!check.ok) {
-      const targetStep = firstBadStep(check.errors);
-      setStep(targetStep);
-      setError('Some details are missing before publishing. Check the items below.');
-      return;
-    }
-    const l = await saveDraft();
-    if (!l) return;
-
-    setBusy(true);
-    setBusyStage('Publishing to showroom…');
-    setError('');
+    if (publishLock.current || busy) return;
+    publishLock.current = true;
     try {
+      const check = computeValidation(5, true);
+      setErrs(check.errors);
+      if (!check.ok) {
+        const targetStep = firstBadStep(check.errors);
+        setStep(targetStep);
+        setError('Some details are missing before publishing. Check the items below.');
+        return;
+      }
+      const l = await saveDraft();
+      if (!l) return;
+
+      setBusy(true);
+      setBusyStage(current?.status === 'published' ? 'Updating showroom product…' : 'Publishing product…');
+      setError('');
+
       if (!media.some(m => m.role === 'primary')) {
         const latestMedia = await supabase
           .from('listing_media')
@@ -927,16 +1106,24 @@ export function ListingWizard({
         }
       }
 
-      const r = await supabase.from('listings').update({ status: 'published' }).eq('id', l.id).select().single();
-      if (r.error) throw r.error;
-      setCurrent(r.data);
-      void onSaved(r.data);
+      const publishedRow =
+        l.status === 'published'
+          ? l
+          : await (async () => {
+              const r = await supabase.from('listings').update({ status: 'published' }).eq('id', l.id).select().single();
+              if (r.error) throw r.error;
+              return r.data;
+            })();
+
+      setCurrent(publishedRow);
+      await onSaved(publishedRow);
       const storeSlug = seller.store?.slug;
       if (!storeSlug) throw new Error('Your store page is not available yet.');
       await navigate({ to: '/s/$slug', params: { slug: storeSlug }, replace: true });
     } catch (x) {
       setError(parseDbError(x, labels).message);
     } finally {
+      publishLock.current = false;
       setBusy(false);
       setBusyStage('');
     }
@@ -981,7 +1168,12 @@ export function ListingWizard({
     if (!a || !b) return;
     const aIsVideo = (a as any)?.media_assets?.resource_type === 'video';
     const bIsVideo = (b as any)?.media_assets?.resource_type === 'video';
-    if ((i + d === 0 && aIsVideo) || (i === 0 && bIsVideo) || (b.role === 'primary' && aIsVideo) || (a.role === 'primary' && bIsVideo && d === 1)) {
+    if (
+      (i + d === 0 && aIsVideo) ||
+      (i === 0 && bIsVideo) ||
+      (b.role === 'primary' && aIsVideo) ||
+      (a.role === 'primary' && bIsVideo && d === 1)
+    ) {
       setError('A product photo must remain first before videos.');
       return;
     }
@@ -994,72 +1186,79 @@ export function ListingWizard({
   const catName = tax?.categories.find(c => c.id === category)?.name;
   const subName = tax?.subs.find(s => s.id === sub)?.name;
   const famName = families.find(f => f.id === family)?.name;
-  const primaryUrl =
-    media.find(m => m.role === 'primary')?.url ??
-    unuploadedStagedMedia.find(m => m.role === 'primary')?.previewUrl ??
-    unuploadedStagedMedia.find(m => m.resourceType === 'image')?.previewUrl;
   const names = locationNames(ref.data, location);
 
+  // Unified gallery representation on Media & Review pages
+  const combinedMedia = useMemo(() => {
+    const persisted = media.map((m: any, idx: number) => ({
+      key: `p-${m.id}`,
+      kind: 'persisted' as const,
+      id: m.id as string,
+      index: idx,
+      url: m.url as string | undefined,
+      resourceType: (m.media_assets?.resource_type === 'video' ? 'video' : 'image') as 'image' | 'video',
+      role: m.role as ProductMediaRole,
+      label: (m.media_assets?.resource_type === 'video' ? 'Video' : m.role === 'primary' ? 'Primary' : m.role === 'installation' ? 'Installation' : 'Gallery'),
+      raw: m,
+    }));
+    const staged = unuploadedStagedMedia.map((item, idx) => ({
+      key: `s-${item.id}`,
+      kind: 'staged' as const,
+      id: item.id,
+      index: idx,
+      url: item.previewUrl ?? undefined,
+      resourceType: item.resourceType,
+      role: item.role,
+      label: item.resourceType === 'video' ? 'Video' : item.role === 'primary' ? 'Primary' : item.role === 'installation' ? 'Installation' : 'Photo',
+      raw: item,
+    }));
+    return [...persisted, ...staged];
+  }, [media, unuploadedStagedMedia]);
+
+  const primaryActionLabel = (() => {
+    if (step === 0) return busy ? busyStage || 'SAVING…' : 'SAVE & NEXT';
+    if (step === 1 || step === 2) return 'NEXT';
+    if (step === 3 || step === 4) return busy ? busyStage || 'SAVING…' : 'SAVE & NEXT';
+    return '';
+  })();
+
   return (
-    <div className="max-w-3xl">
-      {/* Compact step header — no decorative hero banner */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-extrabold uppercase tracking-wider text-primary">
-            Step {step + 1} of {PRODUCT_CREATION_STEPS.length}
-          </span>
-          <h1 className="font-display text-base font-extrabold tracking-tight text-foreground sm:text-lg">
+    <div className="mx-auto max-w-2xl pb-24 sm:pb-12">
+      {/* Minimal focused header */}
+      <header className="mb-5 flex items-center justify-between gap-3 border-b pb-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={step > 0 ? () => goToStep(step - 1) : onBack}
+            aria-label={step > 0 ? `Back to ${PRODUCT_CREATION_STEPS[step - 1]}` : 'Back'}
+            className="grid size-9 shrink-0 place-items-center rounded-full border bg-card text-foreground transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            <ArrowLeft className="size-4" />
+          </button>
+          <h1 className="truncate font-display text-lg font-extrabold tracking-tight text-foreground sm:text-xl">
             {PRODUCT_CREATION_STEPS[step]}
           </h1>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
           {current && (
-            <span className="rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">
+            <span className="rounded-full border bg-secondary px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
               {current.status}
             </span>
           )}
+          <span className="rounded-full bg-secondary/70 px-2.5 py-1 text-xs font-semibold tabular-nums text-muted-foreground">
+            {step + 1} / {PRODUCT_CREATION_STEPS.length}
+          </span>
         </div>
-        {onBack && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onBack} className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground">
-            Cancel
-          </Button>
-        )}
-      </div>
-
-      {/* Compact step pills */}
-      <ol className="mb-4 flex gap-1 overflow-x-auto pb-1" aria-label="Product creation steps">
-        {PRODUCT_CREATION_STEPS.map((s, i) => (
-          <li key={s}>
-            <button
-              type="button"
-              disabled={busy || isTaxonomyLoading}
-              aria-current={i === step ? 'step' : undefined}
-              onClick={() => {
-                if (i <= step) {
-                  setStep(i);
-                } else if (validate(i - 1)) {
-                  setStep(i);
-                }
-              }}
-              className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                i === step
-                  ? 'bg-primary text-primary-foreground'
-                  : i < step
-                    ? 'bg-secondary text-foreground'
-                    : 'bg-card text-muted-foreground'
-              } disabled:opacity-50`}
-            >
-              {i + 1}. {s}
-            </button>
-          </li>
-        ))}
-      </ol>
+      </header>
 
       {taxonomyError && (
         <ValidationNotice
           className="mb-4"
-          title="Product taxonomy or specifications could not load."
-          message="Check your network connection and retry loading the category list."
+          title="Product categories or specifications could not load."
+          message="Check your network connection and retry."
           action={{
-            label: 'Retry loading specifications',
+            label: 'Retry loading categories',
             onClick: () => {
               void refetchTax();
               if (category) void refetchCategoryAttrs();
@@ -1068,37 +1267,45 @@ export function ListingWizard({
         />
       )}
 
-      {/* STEP 1 — Select Media */}
-      {step === 0 && (
-        <section aria-label="Step 1: Select Media" className="space-y-4">
-          <div className="rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-xs font-semibold text-foreground">
-            {SINGLE_PRODUCT_MEDIA_INSTRUCTION}
-          </div>
-
-          <div className="space-y-3">
+      <div key={step} className="animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+        {/* PAGE 1 — Media */}
+        {step === 0 && (
+          <section aria-label="Media" className="space-y-5">
+            {/* Compact summary bar & role toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="max-w-xs flex-1">
-                <Label htmlFor="w-role" className="text-xs">Media role</Label>
-                <select
-                  id="w-role"
-                  disabled={busy}
-                  className={selectClass}
-                  value={role}
-                  onChange={e => setRole(e.target.value as ProductMediaRole)}
-                >
-                  <option value="gallery">Product photo / video</option>
-                  <option value="installation">Installation photo / video</option>
-                </select>
-              </div>
-              <span className="rounded-full border bg-secondary/60 px-3 py-1 text-xs font-bold text-foreground">
-                {totalMediaCount} media item{totalMediaCount === 1 ? '' : 's'} selected
+              <span className="text-sm font-semibold text-foreground">
+                {totalMediaCount} {totalMediaCount === 1 ? 'item' : 'items'} selected
               </span>
+              <div className="inline-flex rounded-lg border bg-card p-0.5 text-xs" role="group" aria-label="Upload media role">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setRole('gallery')}
+                  className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                    role === 'gallery' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Product
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setRole('installation')}
+                  className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
+                    role === 'installation' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Installation
+                </button>
+              </div>
             </div>
 
+            {/* Responsive Uploader: Mobile shows prominent orange UPLOAD -> Album/Files menu; Desktop keeps drag & drop */}
             <FileDropzone
+              mobileMenu
+              albumAccept={PRODUCT_ALBUM_ACCEPT}
               title={role === 'installation' ? 'Drop installation media here' : 'Drop product photos and videos here'}
-              mobileTitle={role === 'installation' ? 'Tap to select installation photos or videos' : 'Tap to select product photos and videos'}
-              guidance="JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC · MP4, WebM, MOV up to 100MB (max 2 videos · photo required first)"
+              guidance="JPG, PNG, WebP, HEIC up to 10 MB · MP4, WebM, MOV up to 100 MB (max 2 videos, photo first)"
               accept={PRODUCT_MEDIA_ACCEPT}
               multiple
               disabled={busy}
@@ -1106,626 +1313,802 @@ export function ListingWizard({
               onFiles={stageOrUploadFiles}
             />
             <Err m={errs['media']} />
-          </div>
 
-          <input
-            ref={replaceInputRef}
-            type="file"
-            accept={PRODUCT_MEDIA_ACCEPT}
-            className="hidden"
-            aria-label="Replace selected media file"
-            onChange={e => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f && replaceTargetId) {
-                replaceStagedItem(replaceTargetId, f);
-                setReplaceTargetId(null);
-              }
-            }}
-          />
+            <input
+              ref={replaceInputRef}
+              type="file"
+              accept={PRODUCT_MEDIA_ACCEPT}
+              className="hidden"
+              aria-label="Replace selected media file"
+              onChange={e => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f && replaceTargetId) {
+                  replaceStagedItem(replaceTargetId, f);
+                  setReplaceTargetId(null);
+                }
+              }}
+            />
 
-          {current && stagedMedia.some(item => !item.uploaded) && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void uploadToPersistedListing(current, stagedMedia.filter(item => !item.uploaded).map(item => item.file))}
-            >
-              Retry failed media uploads
-            </Button>
-          )}
+            {current && stagedMedia.some(item => !item.uploaded) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void uploadToPersistedListing(current, stagedMedia.filter(item => !item.uploaded).map(item => item.file))}
+              >
+                Retry failed media uploads
+              </Button>
+            )}
 
-          {/* Selected / Uploaded Media Previews */}
-          {(media.length > 0 || unuploadedStagedMedia.length > 0) && (
-            <div className="space-y-2">
-              <p className="text-xs text-muted-foreground">
-                The first product photo becomes the primary image. Tap the star to set the primary image, replace, or remove individual items.
-              </p>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {media.map((m: any, i) => (
-                  <div key={m.id} className="rounded-lg border bg-card p-1.5">
-                    {m.media_assets?.resource_type === 'video' ? (
-                      <video src={m.url} controls playsInline muted preload="metadata" className="aspect-square w-full rounded object-cover bg-black" />
-                    ) : m.url ? (
-                      <img src={m.url} alt={`${m.role} product photo`} loading="lazy" className="aspect-square w-full rounded object-cover" />
-                    ) : (
-                      <div className="grid aspect-square place-items-center bg-secondary text-xs text-muted-foreground">Media</div>
-                    )}
-                    <p className="mt-1 text-center text-[11px] font-semibold uppercase">
-                      {m.media_assets?.resource_type === 'video' ? 'Video' : m.role}
-                    </p>
-                    <div className="flex justify-center gap-1">
-                      <Button size="icon" variant="ghost" aria-label="Move earlier" disabled={busy || i === 0} onClick={() => move(i, -1)}>‹</Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label="Make primary"
-                        disabled={busy || m.role === 'primary' || m.media_assets?.resource_type === 'video'}
-                        onClick={() => makePrimary(m.id)}
+            {/* Selected / Uploaded Media Gallery */}
+            {combinedMedia.length > 0 && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {combinedMedia.map(entry => {
+                    const isPrimary = entry.role === 'primary';
+                    const isVideo = entry.resourceType === 'video';
+                    const canCrop = !isVideo && !(entry.kind === 'persisted' && isPrimary && current?.status === 'published');
+                    const openInspector = () => {
+                      if (!entry.url) return;
+                      setInspectItem({
+                        id: entry.key,
+                        url: entry.url,
+                        resourceType: entry.resourceType,
+                        label: entry.label,
+                        isPrimary,
+                        canCrop,
+                        canMakePrimary: !isVideo && !isPrimary,
+                        onCrop: canCrop
+                          ? () => {
+                              setInspectItem(null);
+                              if (entry.kind === 'staged') {
+                                setCropTarget({ kind: 'staged', id: entry.id, file: entry.raw.file });
+                              } else {
+                                void openPersistedCrop(entry.raw);
+                              }
+                            }
+                          : undefined,
+                        onMakePrimary:
+                          !isVideo && !isPrimary
+                            ? () => {
+                                setInspectItem(null);
+                                if (entry.kind === 'staged') makeStagedPrimary(entry.id);
+                                else makePrimary(entry.id);
+                              }
+                            : undefined,
+                      });
+                    };
+
+                    return (
+                      <div
+                        key={entry.key}
+                        className={`group relative overflow-hidden rounded-xl border bg-card transition ${
+                          isPrimary ? 'col-span-2 border-primary ring-1 ring-primary/30 sm:col-span-1' : 'border-border'
+                        }`}
                       >
-                        <Star className={`size-4 ${m.role === 'primary' ? 'fill-primary text-primary' : ''}`} />
-                      </Button>
-                      <Button size="icon" variant="ghost" aria-label="Move later" disabled={busy || i === media.length - 1} onClick={() => move(i, 1)}>›</Button>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="w-full text-xs text-destructive hover:text-destructive"
-                      disabled={busy}
-                      onClick={() => void mediaAction(() => [supabase.from('listing_media').delete().eq('id', m.id)])}
-                    >
-                      <Trash2 className="mr-1 size-3.5" />Remove
-                    </Button>
-                  </div>
-                ))}
+                        <div className={`relative bg-secondary/40 ${isPrimary ? 'aspect-[4/3] sm:aspect-square' : 'aspect-square'}`}>
+                          {isVideo && entry.url ? (
+                            <video src={entry.url} controls playsInline muted preload="metadata" className="h-full w-full object-cover bg-ink" />
+                          ) : entry.url ? (
+                            <button
+                              type="button"
+                              onClick={openInspector}
+                              aria-label={`Inspect ${entry.label.toLowerCase()} image`}
+                              className="block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <img src={entry.url} alt={`${entry.label} product media`} className="h-full w-full object-cover" />
+                            </button>
+                          ) : (
+                            <div className="grid h-full w-full place-items-center px-3 text-center text-xs text-muted-foreground">
+                              {entry.kind === 'staged' ? entry.raw.file.name : 'Preview unavailable'}
+                            </div>
+                          )}
 
-                {unuploadedStagedMedia.map(item => (
-                  <div key={item.id} className="rounded-lg border bg-card p-1.5">
-                    {item.resourceType === 'video' && item.previewUrl ? (
-                      <video src={item.previewUrl} controls playsInline muted preload="metadata" className="aspect-square w-full rounded object-cover bg-black" />
-                    ) : item.previewUrl ? (
-                      <img src={item.previewUrl} alt={item.file.name} className="aspect-square w-full rounded object-cover" />
-                    ) : (
-                      <div className="grid aspect-square place-items-center rounded bg-secondary px-2 text-center text-xs text-muted-foreground">
-                        {item.file.name}
-                      </div>
-                    )}
-                    <p className="mt-1 truncate text-center text-[11px] font-semibold uppercase">
-                      {item.resourceType === 'video' ? 'Video' : item.role}
-                    </p>
-                    {item.error && <p role="alert" className="px-1 text-center text-[10px] font-medium text-amber-800 dark:text-amber-300">{item.error}</p>}
-                    <div className="mt-1 flex items-center justify-center gap-1">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label="Make primary"
-                        disabled={busy || item.role === 'primary' || item.resourceType === 'video'}
-                        onClick={() => makeStagedPrimary(item.id)}
-                      >
-                        <Star className={`size-4 ${item.role === 'primary' ? 'fill-primary text-primary' : ''}`} />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs"
-                        disabled={busy}
-                        onClick={() => {
-                          setReplaceTargetId(item.id);
-                          replaceInputRef.current?.click();
-                        }}
-                      >
-                        <RefreshCw className="mr-1 size-3" />Replace
-                      </Button>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 w-full text-xs text-destructive hover:text-destructive"
-                      disabled={busy}
-                      onClick={() => removeStagedItem(item.id)}
-                    >
-                      <Trash2 className="mr-1 size-3" />Remove
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+                          {/* Primary or role pill */}
+                          <span
+                            className={`absolute left-2 top-2 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide shadow-xs ${
+                              isPrimary
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-ink/80 text-ink-foreground backdrop-blur-xs'
+                            }`}
+                          >
+                            {isPrimary ? 'Primary' : entry.label}
+                          </span>
 
-      {/* STEP 2 — Select Category */}
-      {step === 1 && (
-        <section aria-label="Step 2: Select Category" className="space-y-3">
-          {enrichment && (
-            <p className="text-xs text-muted-foreground">
-              Categories: {enrichment.active_categories_count} active ·{' '}
-              {enrichment.can_activate_new_category
-                ? 'New category unlocked'
-                : `${incompleteCats[0]?.remaining_to_unlock ?? 6} more needed in ${incompleteCats[0]?.name ?? 'active category'}`}
-            </p>
-          )}
-          <div>
-            <Label htmlFor="w-category">Category</Label>
-            <select
-              id="w-category"
-              className={selectClass}
-              value={category}
-              aria-invalid={!!errs['category']}
-              onChange={e => handleCategoryChange(e.target.value)}
-            >
-              <option value="">Select category</option>
-              {tax?.categories.map(c => {
-                const count = catCounts.get(c.id) ?? 0;
-                const isActive = count > 0;
-                return (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {isActive ? ` (${count}/6 published)` : ''}
-                  </option>
-                );
-              })}
-            </select>
-            <Err m={errs['category']} />
-          </div>
-          {tax?.categories && tax.categories.length > 0 && (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Category options">
-              {tax.categories.map(c => {
-                const count = catCounts.get(c.id) ?? 0;
-                const isActive = count > 0;
-                const selected = category === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => handleCategoryChange(c.id)}
-                    className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left text-sm font-semibold transition ${
-                      selected
-                        ? 'border-primary bg-primary/10 text-primary'
-                        : 'bg-card text-foreground hover:border-primary/50'
-                    }`}
-                  >
-                    <span>{c.name}</span>
-                    {isActive && <span className={`text-[10px] font-bold ${count >= 6 ? 'text-emerald-600' : 'text-amber-600'}`}>{count}/6</span>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* STEP 3 — Select Subcategory */}
-      {step === 2 && (
-        <section aria-label="Step 3: Select Subcategory" className="space-y-3">
-          {enrichment && category && (
-            <p className="text-xs text-muted-foreground">
-              Subcategories: {subsInSelectedCat.length} active ·{' '}
-              {canUnlockNewSubInCat
-                ? subsInSelectedCat.length < 4
-                  ? `${4 - subsInSelectedCat.length} open slot${4 - subsInSelectedCat.length === 1 ? '' : 's'} remaining`
-                  : 'Next subcategory unlocked'
-                : `Reach 3 published in ${incompleteSubsInCat[0]?.name ?? 'active subcategories'}`}
-            </p>
-          )}
-          <div>
-            <Label htmlFor="w-sub">
-              Subcategory{requiresSubcategory && <span className="text-primary"> *</span>}
-            </Label>
-            <select
-              id="w-sub"
-              className={selectClass}
-              value={sub}
-              aria-invalid={!!errs['subcategory']}
-              disabled={!category || isTaxonomyLoading}
-              onChange={e => handleSubcategoryChange(e.target.value)}
-            >
-              <option value="">Select subcategory</option>
-              {categorySubs.map(s => {
-                const count = subCounts.get(s.id) ?? 0;
-                return (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                    {count > 0 ? ` (${count}/3 published)` : ''}
-                  </option>
-                );
-              })}
-            </select>
-            <Err m={errs['subcategory']} />
-          </div>
-          {categorySubs.length > 0 ? (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Subcategory options">
-              {categorySubs.map(s => {
-                const count = subCounts.get(s.id) ?? 0;
-                const selected = sub === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => handleSubcategoryChange(s.id)}
-                    className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left text-sm font-semibold transition ${
-                      selected
-                        ? 'border-primary bg-primary/10 text-primary'
-                        : 'bg-card text-foreground hover:border-primary/50'
-                    }`}
-                  >
-                    <span>{s.name}</span>
-                    {count > 0 && <span className={`text-[10px] font-bold ${count >= 3 ? 'text-emerald-600' : 'text-amber-600'}`}>{count}/3</span>}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">No subcategories apply to this category. Continue to the next step.</p>
-          )}
-        </section>
-      )}
-
-      {/* STEP 4 — Select Product Family */}
-      {step === 3 && (
-        <section aria-label="Step 4: Select Product Family" className="space-y-3">
-          <div>
-            <Label htmlFor="w-family">
-              Product family{requiresFamily && <span className="text-primary"> *</span>}
-            </Label>
-            <select
-              id="w-family"
-              className={selectClass}
-              value={family}
-              aria-invalid={!!errs['family']}
-              disabled={!category || isTaxonomyLoading}
-              onChange={e => handleFamilyChange(e.target.value)}
-            >
-              <option value="">Select product family</option>
-              {families.map(f => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-            <Err m={errs['family']} />
-          </div>
-          {families.length > 0 ? (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Product family options">
-              {families.map(f => {
-                const selected = family === f.id;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => handleFamilyChange(f.id)}
-                    className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left text-sm font-semibold transition ${
-                      selected
-                        ? 'border-primary bg-primary/10 text-primary'
-                        : 'bg-card text-foreground hover:border-primary/50'
-                    }`}
-                  >
-                    <span>{f.name}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              No specific product family is required for this selection. Continue to product specifications.
-            </p>
-          )}
-        </section>
-      )}
-
-      {/* STEP 5 — Enter Product Specifications */}
-      {step === 4 && (
-        <section aria-label="Step 5: Enter Product Specifications" className="space-y-3">
-          {isTaxonomyLoading ? (
-            <p className="text-sm text-muted-foreground">Loading product specifications…</p>
-          ) : !attrs.length ? (
-            <p className="text-sm text-muted-foreground">
-              No specifications are defined for this selection. Continue to the next step.
-            </p>
-          ) : (
-            <>
-              {familyMatchedSize && sizeAttr && (
-                <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
-                  <span className="font-semibold text-primary">{sizeAttr.label}:</span> Locked to{' '}
-                  <span className="font-bold">{selectedFamilyObj?.name}</span> from your selected product family.
-                </div>
-              )}
-              {attrs
-                .filter(a => !(familyMatchedSize && sizeAttr && a.id === sizeAttr.id))
-                .map(a => {
-                  const id = `attr:${a.id}`;
-                  const v = values[a.id] ?? '';
-                  const set = (x: string) => setValues(s => ({ ...s, [a.id]: x }));
-                  return (
-                    <div key={a.id}>
-                      <Label htmlFor={id}>
-                        {a.label}
-                        {a.unit ? ` (${a.unit})` : ''}
-                        {a.is_required && <span className="text-primary"> *</span>}
-                      </Label>
-                      {a.data_type === 'select' || a.data_type === 'boolean' ? (
-                        <select
-                          id={id}
-                          className={selectClass}
-                          value={v}
-                          onChange={e => set(e.target.value)}
-                          aria-invalid={!!errs[id]}
-                        >
-                          <option value="">Not specified</option>
-                          {(a.data_type === 'boolean'
-                            ? [
-                                ['true', 'Yes'],
-                                ['false', 'No'],
-                              ]
-                            : (a.options ?? []).map(o => [o, o])
-                          ).map(([k, l]) => (
-                            <option key={k} value={k}>
-                              {l}
-                            </option>
-                          ))}
-                        </select>
-                      ) : a.data_type === 'multiselect' ? (
-                        <div className="flex flex-wrap gap-2" role="group" aria-label={a.label}>
-                          {(a.options ?? []).map(o => {
-                            const on = v
-                              .split(/[|,]/)
-                              .map(x => x.trim())
-                              .includes(o);
-                            return (
-                              <button
-                                type="button"
-                                key={o}
-                                aria-pressed={on}
-                                onClick={() => {
-                                  const cur = v
-                                    .split(/[|,]/)
-                                    .map(x => x.trim())
-                                    .filter(Boolean);
-                                  set((on ? cur.filter(x => x !== o) : [...cur, o]).join(', '));
-                                }}
-                                className={`rounded-full border px-3 py-1 text-sm ${
-                                  on ? 'border-primary bg-primary/15 text-primary' : ''
-                                }`}
-                              >
-                                {o}
-                              </button>
-                            );
-                          })}
+                          {!isVideo && entry.url && (
+                            <button
+                              type="button"
+                              onClick={openInspector}
+                              aria-label="Open full preview"
+                              className="absolute right-2 top-2 grid size-8 place-items-center rounded-full bg-ink/75 text-ink-foreground backdrop-blur-xs transition hover:bg-ink"
+                            >
+                              <Maximize2 className="size-3.5" />
+                            </button>
+                          )}
                         </div>
-                      ) : (
-                        <Input
-                          id={id}
-                          value={v}
-                          onChange={e => set(e.target.value)}
-                          aria-invalid={!!errs[id]}
-                          type={
-                            ['number', 'decimal', 'measurement'].includes(a.data_type)
-                              ? 'number'
-                              : a.data_type === 'date'
-                                ? 'date'
-                                : 'text'
-                          }
-                          step={a.data_type === 'number' ? '1' : 'any'}
-                          inputMode={['decimal', 'measurement'].includes(a.data_type) ? 'decimal' : a.data_type === 'number' ? 'numeric' : undefined}
-                          {...(a.min_value != null ? { min: a.min_value } : {})}
-                          {...(a.max_value != null ? { max: a.max_value } : {})}
-                        />
-                      )}
-                      {a.help_text && <p className="mt-1 text-xs text-muted-foreground">{a.help_text}</p>}
-                      <Err m={errs[id]} />
-                    </div>
+
+                        {entry.kind === 'staged' && entry.raw.error && (
+                          <p role="alert" className="bg-primary/10 px-2 py-1 text-center text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                            {entry.raw.error}
+                          </p>
+                        )}
+
+                        {/* Clean accessible card toolbar */}
+                        <div className="flex items-center justify-between gap-1 border-t px-2 py-1.5">
+                          <div className="flex items-center gap-0.5">
+                            {!isVideo && (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="size-8"
+                                aria-label="Make primary"
+                                disabled={busy || isPrimary}
+                                onClick={() => (entry.kind === 'staged' ? makeStagedPrimary(entry.id) : makePrimary(entry.id))}
+                              >
+                                <Star className={`size-4 ${isPrimary ? 'fill-primary text-primary' : ''}`} />
+                              </Button>
+                            )}
+                            {canCrop && (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="size-8"
+                                aria-label="Crop and reposition photo"
+                                disabled={busy}
+                                onClick={() => {
+                                  if (entry.kind === 'staged') {
+                                    setCropTarget({ kind: 'staged', id: entry.id, file: entry.raw.file });
+                                  } else {
+                                    void openPersistedCrop(entry.raw);
+                                  }
+                                }}
+                              >
+                                <Crop className="size-4" />
+                              </Button>
+                            )}
+                            {entry.kind === 'staged' && (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="size-8"
+                                aria-label="Replace file"
+                                disabled={busy}
+                                onClick={() => {
+                                  setReplaceTargetId(entry.id);
+                                  replaceInputRef.current?.click();
+                                }}
+                              >
+                                <RefreshCw className="size-3.5" />
+                              </Button>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-0.5">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="size-8"
+                              aria-label="Move earlier"
+                              disabled={busy || entry.index === 0}
+                              onClick={() => (entry.kind === 'staged' ? moveStaged(entry.index, -1) : move(entry.index, -1))}
+                            >
+                              <ChevronLeft className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="size-8"
+                              aria-label="Move later"
+                              disabled={busy || entry.index === (entry.kind === 'staged' ? unuploadedStagedMedia.length : media.length) - 1}
+                              onClick={() => (entry.kind === 'staged' ? moveStaged(entry.index, 1) : move(entry.index, 1))}
+                            >
+                              <ChevronRight className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="size-8 text-muted-foreground hover:text-destructive"
+                              aria-label="Remove media"
+                              disabled={busy}
+                              onClick={() => {
+                                if (entry.kind === 'staged') removeStagedItem(entry.id);
+                                else void mediaAction(() => [supabase.from('listing_media').delete().eq('id', entry.id)]);
+                              }}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* PAGE 2 — Category */}
+        {step === 1 && (
+          <section aria-label="Category" className="space-y-4">
+            {isTaxonomyLoading && !tax?.categories?.length ? (
+              <p className="py-6 text-sm text-muted-foreground">Loading categories…</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Category options">
+                {tax?.categories.map(c => {
+                  const selected = category === c.id;
+                  const count = catCounts.get(c.id) ?? 0;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleCategoryChange(c.id)}
+                      className={`flex min-h-14 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
+                        selected
+                          ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary/30'
+                          : 'bg-card text-foreground hover:border-primary/50'
+                      }`}
+                    >
+                      <span className={`text-sm font-bold ${selected ? 'text-primary' : ''}`}>{c.name}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        {count > 0 && (
+                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                            {count}
+                          </span>
+                        )}
+                        <span
+                          className={`grid size-5 place-items-center rounded-full border ${
+                            selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border'
+                          }`}
+                        >
+                          {selected && <Check className="size-3" />}
+                        </span>
+                      </span>
+                    </button>
                   );
                 })}
-            </>
-          )}
-        </section>
-      )}
+              </div>
+            )}
+            <Err m={errs['category']} />
+          </section>
+        )}
 
-      {/* STEP 6 — Enter Product Details and Description */}
-      {step === 5 && (
-        <section aria-label="Step 6: Enter Product Details and Description" className="space-y-4">
-          <div>
-            <Label htmlFor="w-title">Product name</Label>
-            <Input
-              id="w-title"
-              value={title}
-              maxLength={140}
-              onChange={e => setTitle(e.target.value)}
-              aria-invalid={!!errs['title']}
-            />
-            <Err m={errs['title']} />
-          </div>
-          <div>
-            <Label htmlFor="w-desc">Description</Label>
-            <textarea
-              id="w-desc"
-              value={description}
-              maxLength={5000}
-              onChange={e => setDescription(e.target.value)}
-              className="min-h-28 w-full rounded-md border bg-card p-3"
-            />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <Label htmlFor="w-price">Price</Label>
-              <Input
-                id="w-price"
-                type="number"
-                min={0}
-                step="any"
-                inputMode="decimal"
-                value={price}
-                onChange={e => setPrice(e.target.value)}
-                aria-invalid={!!errs['price']}
-              />
-              <Err m={errs['price']} />
-            </div>
-            <div>
-              <Label htmlFor="w-currency">Currency</Label>
-              <select
-                id="w-currency"
-                className={selectClass}
-                value={currency}
-                onChange={e => setCurrency(e.target.value)}
-                aria-invalid={!!errs['currency']}
-              >
-                <option value="">Select</option>
-                {currencies.map(c => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} · {c.name}
-                  </option>
-                ))}
-              </select>
-              <Err m={errs['currency']} />
-            </div>
-            <div>
-              <Label htmlFor="w-unit">Unit</Label>
-              <select id="w-unit" className={selectClass} value={unit} onChange={e => setUnit(e.target.value)}>
-                {UNITS.map(u => (
-                  <option key={u} value={u}>
-                    {u ? `per ${u}` : 'No unit'}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={starting} onChange={e => setStarting(e.target.checked)} />
-            Show as a starting price
-          </label>
-        </section>
-      )}
-
-      {/* STEP 7 — Enter Location and Other Required Information */}
-      {step === 6 && (
-        <section aria-label="Step 7: Enter Location and Other Required Information" className="space-y-4">
-          <LocationSelector value={location} onChange={setLocation} {...(errs['location'] ? { error: errs['location'] } : {})} />
-          <div>
-            <Label htmlFor="w-address">Address or pickup area (optional)</Label>
-            <Input id="w-address" value={address} maxLength={200} onChange={e => setAddress(e.target.value)} />
-          </div>
-          <div>
-            <Label htmlFor="w-origin">Made in (country code, optional)</Label>
-            <Input
-              id="w-origin"
-              value={origin}
-              maxLength={2}
-              onChange={e => setOrigin(e.target.value)}
-              placeholder="CN"
-              aria-invalid={!!errs['origin']}
-            />
-            <Err m={errs['origin']} />
-          </div>
-        </section>
-      )}
-
-      {/* STEP 8 — Review Product & STEP 9 — Publish */}
-      {(step === 7 || step === 8) && (
-        <section aria-label="Listing review" className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-bold">Review your product</h2>
-            <span className="text-xs text-muted-foreground">{step === 8 ? 'Ready to publish' : 'Check everything before publishing'}</span>
-          </div>
-
-          <section className="rounded-xl border bg-card p-3">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h3 className="font-semibold">Product media</h3>
-              <Button type="button" size="sm" variant="outline" onClick={() => setStep(0)}>Edit media</Button>
-            </div>
-            {media.length ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {media.map((m: any) => (
-                  <div key={m.id} className="overflow-hidden rounded-lg border">
-                    {m.media_assets?.resource_type === 'video' ? (
-                      <video src={m.url} controls playsInline className="aspect-square w-full object-cover" />
-                    ) : m.url ? (
-                      <img src={m.url} alt={`${m.role} product media`} className="aspect-square w-full object-cover" />
-                    ) : (
-                      <div className="grid aspect-square place-items-center text-xs text-muted-foreground">Media preview unavailable</div>
-                    )}
-                    <p className="p-1 text-center text-[11px] font-semibold uppercase">{m.role}</p>
-                  </div>
-                ))}
+        {/* PAGE 3 — Subcategory */}
+        {step === 2 && (
+          <section aria-label="Subcategory" className="space-y-4">
+            {categorySubs.length > 0 ? (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Subcategory options">
+                {categorySubs.map(s => {
+                  const selected = sub === s.id;
+                  const count = subCounts.get(s.id) ?? 0;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleSubcategoryChange(s.id)}
+                      className={`flex min-h-14 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
+                        selected
+                          ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary/30'
+                          : 'bg-card text-foreground hover:border-primary/50'
+                      }`}
+                    >
+                      <span className={`text-sm font-bold ${selected ? 'text-primary' : ''}`}>{s.name}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        {count > 0 && (
+                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                            {count}
+                          </span>
+                        )}
+                        <span
+                          className={`grid size-5 place-items-center rounded-full border ${
+                            selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border'
+                          }`}
+                        >
+                          {selected && <Check className="size-3" />}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No uploaded media is available.</p>
+              <div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+                No subcategory is required for {catName || 'this category'}. Tap Next to continue.
+              </div>
             )}
+            <Err m={errs['subcategory']} />
           </section>
+        )}
 
-          <section className="rounded-xl border bg-card p-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="font-semibold">Category and specifications</h3>
-              <Button type="button" size="sm" variant="outline" onClick={() => setStep(1)}>Edit category</Button>
-            </div>
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
-              <div><dt className="text-xs font-semibold text-muted-foreground">Category</dt><dd>{catName || '—'}</dd></div>
-              <div><dt className="text-xs font-semibold text-muted-foreground">Subcategory</dt><dd>{subName || '—'}</dd></div>
-              <div><dt className="text-xs font-semibold text-muted-foreground">Product family</dt><dd>{famName || '—'}</dd></div>
-            </dl>
-            {attrs.filter(a => values[a.id]).length > 0 && (
-              <dl className="mt-3 grid gap-2 border-t pt-3 text-sm sm:grid-cols-2">
-                {attrs.filter(a => values[a.id]).map(a => (
-                  <div key={a.id}>
-                    <dt className="text-xs font-semibold text-muted-foreground">{a.label}</dt>
-                    <dd>{values[a.id] === 'true' ? 'Yes' : values[a.id] === 'false' ? 'No' : values[a.id]}{a.unit ? ` ${a.unit}` : ''}</dd>
+        {/* PAGE 4 — Specifications (Product Family + Dynamic Specification Fields) */}
+        {step === 3 && (
+          <section aria-label="Specifications" className="space-y-5">
+            {families.length > 0 && (
+              <div className="rounded-xl border bg-card p-4">
+                <Label htmlFor="w-family" className="mb-1.5 block text-sm font-bold">
+                  Product Family{requiresFamily && <span className="text-primary"> *</span>}
+                </Label>
+                <select
+                  id="w-family"
+                  className={selectClass}
+                  value={family}
+                  aria-invalid={!!errs['family']}
+                  disabled={!category || isTaxonomyLoading}
+                  onChange={e => handleFamilyChange(e.target.value)}
+                >
+                  <option value="">Select product family</option>
+                  {families.map(f => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+                <Err m={errs['family']} />
+                {familyChangeNotice && (
+                  <p role="status" className="mt-2 text-xs text-muted-foreground">
+                    {familyChangeNotice}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {isTaxonomyLoading ? (
+              <p className="py-4 text-sm text-muted-foreground">Loading specifications…</p>
+            ) : !attrs.length ? (
+              <div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+                {families.length > 0 && !family
+                  ? 'Select a Product Family above to load its specifications.'
+                  : 'No additional specifications are defined for this selection.'}
+              </div>
+            ) : (
+              <div className="space-y-4 rounded-xl border bg-card p-4">
+                {familyMatchedSize && sizeAttr && (
+                  <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
+                    <span className="font-semibold text-primary">{sizeAttr.label}:</span>{' '}
+                    <span className="font-bold">{selectedFamilyObj?.name}</span>
                   </div>
-                ))}
-              </dl>
+                )}
+                {attrs
+                  .filter(a => !(familyMatchedSize && sizeAttr && a.id === sizeAttr.id))
+                  .map(a => {
+                    const id = `attr:${a.id}`;
+                    const v = values[a.id] ?? '';
+                    const set = (x: string) => {
+                      setValues(s => ({ ...s, [a.id]: x }));
+                      setErrs(prev => ({ ...prev, [id]: '' }));
+                    };
+                    return (
+                      <div key={a.id}>
+                        <Label htmlFor={id} className="mb-1.5 block text-sm font-semibold">
+                          {a.label}
+                          {a.unit ? ` (${a.unit})` : ''}
+                          {a.is_required && <span className="text-primary"> *</span>}
+                        </Label>
+                        {a.data_type === 'select' || a.data_type === 'boolean' ? (
+                          <select
+                            id={id}
+                            className={selectClass}
+                            value={v}
+                            onChange={e => set(e.target.value)}
+                            aria-invalid={!!errs[id]}
+                          >
+                            <option value="">Not specified</option>
+                            {(a.data_type === 'boolean'
+                              ? [
+                                  ['true', 'Yes'],
+                                  ['false', 'No'],
+                                ]
+                              : (a.options ?? []).map(o => [o, o])
+                            ).map(([k, l]) => (
+                              <option key={k} value={k}>
+                                {l}
+                              </option>
+                            ))}
+                          </select>
+                        ) : a.data_type === 'multiselect' ? (
+                          <div className="flex flex-wrap gap-2" role="group" aria-label={a.label}>
+                            {(a.options ?? []).map(o => {
+                              const on = v
+                                .split(/[|,]/)
+                                .map(x => x.trim())
+                                .includes(o);
+                              return (
+                                <button
+                                  type="button"
+                                  key={o}
+                                  aria-pressed={on}
+                                  onClick={() => {
+                                    const cur = v
+                                      .split(/[|,]/)
+                                      .map(x => x.trim())
+                                      .filter(Boolean);
+                                    set((on ? cur.filter(x => x !== o) : [...cur, o]).join(', '));
+                                  }}
+                                  className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                                    on
+                                      ? 'border-primary bg-primary/15 text-primary'
+                                      : 'bg-background text-foreground hover:border-primary/40'
+                                  }`}
+                                >
+                                  {o}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <Input
+                            id={id}
+                            className="h-11"
+                            value={v}
+                            onChange={e => set(e.target.value)}
+                            aria-invalid={!!errs[id]}
+                            type={
+                              ['number', 'decimal', 'measurement'].includes(a.data_type)
+                                ? 'number'
+                                : a.data_type === 'date'
+                                  ? 'date'
+                                  : 'text'
+                            }
+                            step={a.data_type === 'number' ? '1' : 'any'}
+                            inputMode={
+                              ['decimal', 'measurement'].includes(a.data_type)
+                                ? 'decimal'
+                                : a.data_type === 'number'
+                                  ? 'numeric'
+                                  : undefined
+                            }
+                            {...(a.min_value != null ? { min: a.min_value } : {})}
+                            {...(a.max_value != null ? { max: a.max_value } : {})}
+                          />
+                        )}
+                        {a.help_text && <p className="mt-1 text-xs text-muted-foreground">{a.help_text}</p>}
+                        <Err m={errs[id]} />
+                      </div>
+                    );
+                  })}
+              </div>
             )}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => setStep(2)}>Edit subcategory</Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => setStep(3)}>Edit family</Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => setStep(4)}>Edit specifications</Button>
-            </div>
           </section>
+        )}
 
-          <section className="rounded-xl border bg-card p-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="font-semibold">Product details and price</h3>
-              <Button type="button" size="sm" variant="outline" onClick={() => setStep(5)}>Edit details</Button>
-            </div>
-            <h4 className="font-semibold">{title || 'Untitled product'}</h4>
-            {description ? <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{description}</p> : <p className="mt-2 text-sm text-muted-foreground">No description provided.</p>}
-            <p className="mt-3 font-display text-lg font-bold">
-              {price ? `${starting ? 'From ' : ''}${formatMoney(Number(price), currency)}${unit ? ` / ${unit}` : ''}` : 'Price on request'}
-            </p>
-          </section>
+        {/* PAGE 5 — Details (Name, Description, Price & Currency/Unit, Location) */}
+        {step === 4 && (
+          <section aria-label="Details" className="space-y-4">
+            <div className="space-y-4 rounded-xl border bg-card p-4">
+              <div>
+                <Label htmlFor="w-title" className="mb-1.5 block text-sm font-semibold">
+                  Product name <span className="text-primary">*</span>
+                </Label>
+                <Input
+                  id="w-title"
+                  className="h-11"
+                  placeholder="e.g. Executive Matte Black Concealed Rain Shower Set"
+                  value={title}
+                  maxLength={140}
+                  onChange={e => {
+                    setTitle(e.target.value);
+                    setErrs(prev => ({ ...prev, title: '' }));
+                  }}
+                  aria-invalid={!!errs['title']}
+                />
+                <Err m={errs['title']} />
+              </div>
 
-          <section className="rounded-xl border bg-card p-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="font-semibold">Location and other information</h3>
-              <Button type="button" size="sm" variant="outline" onClick={() => setStep(6)}>Edit location</Button>
+              <div>
+                <Label htmlFor="w-desc" className="mb-1.5 block text-sm font-semibold">
+                  Description
+                </Label>
+                <textarea
+                  id="w-desc"
+                  rows={5}
+                  placeholder="Describe material, key features, dimensions, and intended use..."
+                  value={description}
+                  maxLength={5000}
+                  onChange={e => setDescription(e.target.value)}
+                  className="min-h-28 w-full rounded-lg border border-input bg-card p-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
             </div>
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
-              <div><dt className="text-xs font-semibold text-muted-foreground">Location</dt><dd>{[names.city, names.region, location.country].filter(Boolean).join(', ') || '—'}</dd></div>
-              <div><dt className="text-xs font-semibold text-muted-foreground">Pickup address / area</dt><dd>{address || 'Not provided'}</dd></div>
-              <div><dt className="text-xs font-semibold text-muted-foreground">Made in</dt><dd>{origin || 'Not specified'}</dd></div>
-              <div><dt className="text-xs font-semibold text-muted-foreground">Seller</dt><dd>{seller.store?.display_name || '—'}</dd></div>
-            </dl>
+
+            <div className="space-y-4 rounded-xl border bg-card p-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <Label htmlFor="w-price" className="mb-1.5 block text-sm font-semibold">
+                    Price <span className="text-primary">*</span>
+                  </Label>
+                  <Input
+                    id="w-price"
+                    className="h-11"
+                    type="number"
+                    min={0}
+                    step="any"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    value={price}
+                    onChange={e => {
+                      setPrice(e.target.value);
+                      setErrs(prev => ({ ...prev, price: '' }));
+                    }}
+                    aria-invalid={!!errs['price']}
+                  />
+                  <Err m={errs['price']} />
+                </div>
+                <div>
+                  <Label htmlFor="w-currency" className="mb-1.5 block text-sm font-semibold">
+                    Currency <span className="text-primary">*</span>
+                  </Label>
+                  <select
+                    id="w-currency"
+                    className={selectClass}
+                    value={currency}
+                    onChange={e => {
+                      setCurrency(e.target.value);
+                      setErrs(prev => ({ ...prev, currency: '' }));
+                    }}
+                    aria-invalid={!!errs['currency']}
+                  >
+                    <option value="">Select</option>
+                    {currencies.map(c => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} · {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <Err m={errs['currency']} />
+                </div>
+                <div>
+                  <Label htmlFor="w-unit" className="mb-1.5 block text-sm font-semibold">
+                    Unit
+                  </Label>
+                  <select id="w-unit" className={selectClass} value={unit} onChange={e => setUnit(e.target.value)}>
+                    {UNITS.map(u => (
+                      <option key={u} value={u}>
+                        {u ? `per ${u}` : 'No unit'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <label className="flex items-center gap-2.5 text-sm font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={starting}
+                  onChange={e => setStarting(e.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                <span>Show as a starting price</span>
+              </label>
+            </div>
+
+            <div className="space-y-4 rounded-xl border bg-card p-4">
+              <LocationSelector
+                value={location}
+                onChange={nextLoc => {
+                  setLocation(nextLoc);
+                  setErrs(prev => ({ ...prev, location: '' }));
+                }}
+                {...(errs['location'] ? { error: errs['location'] } : {})}
+              />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="w-address" className="mb-1.5 block text-sm font-semibold">
+                    Pickup address or area (optional)
+                  </Label>
+                  <Input
+                    id="w-address"
+                    className="h-11"
+                    value={address}
+                    maxLength={200}
+                    onChange={e => setAddress(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="w-origin" className="mb-1.5 block text-sm font-semibold">
+                    Made in (country code, optional)
+                  </Label>
+                  <Input
+                    id="w-origin"
+                    className="h-11"
+                    value={origin}
+                    maxLength={2}
+                    onChange={e => {
+                      setOrigin(e.target.value);
+                      setErrs(prev => ({ ...prev, origin: '' }));
+                    }}
+                    placeholder="CN"
+                    aria-invalid={!!errs['origin']}
+                  />
+                  <Err m={errs['origin']} />
+                </div>
+              </div>
+            </div>
           </section>
-        </section>
-      )}
+        )}
+
+        {/* PAGE 6 — Review & Single-Action Publish */}
+        {step === 5 && (
+          <section aria-label="Review" className="space-y-4">
+            {/* Media summary */}
+            <div className="rounded-xl border bg-card p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-bold uppercase tracking-wide text-muted-foreground">Media</h2>
+                <button
+                  type="button"
+                  onClick={() => goToStep(0)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                >
+                  <Pencil className="size-3" />Edit
+                </button>
+              </div>
+              {combinedMedia.length > 0 ? (
+                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+                  {combinedMedia.map(m => (
+                    <div key={m.key} className="relative overflow-hidden rounded-lg border bg-secondary/30">
+                      {m.resourceType === 'video' && m.url ? (
+                        <video src={m.url} controls playsInline muted className="aspect-square w-full object-cover bg-ink" />
+                      ) : m.url ? (
+                        <img src={m.url} alt={`${m.label} product media`} className="aspect-square w-full object-cover" />
+                      ) : (
+                        <div className="grid aspect-square place-items-center text-[11px] text-muted-foreground">Media</div>
+                      )}
+                      {m.role === 'primary' && (
+                        <span className="absolute left-1.5 top-1.5 rounded-full bg-primary px-2 py-0.5 text-[9px] font-bold uppercase text-primary-foreground">
+                          Primary
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No media selected.</p>
+              )}
+            </div>
+
+            {/* Category & Subcategory summary */}
+            <div className="rounded-xl border bg-card p-4">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-bold uppercase tracking-wide text-muted-foreground">
+                  Category & Subcategory
+                </h2>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => goToStep(1)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                  >
+                    <Pencil className="size-3" />Category
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goToStep(2)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                  >
+                    <Pencil className="size-3" />Subcategory
+                  </button>
+                </div>
+              </div>
+              <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs font-medium text-muted-foreground">Category</dt>
+                  <dd className="font-semibold">{catName || '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium text-muted-foreground">Subcategory</dt>
+                  <dd className="font-semibold">{subName || '—'}</dd>
+                </div>
+              </dl>
+            </div>
+
+            {/* Family & Specifications summary */}
+            <div className="rounded-xl border bg-card p-4">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-bold uppercase tracking-wide text-muted-foreground">
+                  Specifications
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => goToStep(3)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                >
+                  <Pencil className="size-3" />Edit
+                </button>
+              </div>
+              <div className="mb-2 text-sm">
+                <span className="text-xs font-medium text-muted-foreground">Product family: </span>
+                <span className="font-semibold">{famName || '—'}</span>
+              </div>
+              {attrs.filter(a => values[a.id]).length > 0 ? (
+                <dl className="grid gap-2 border-t pt-2.5 text-sm sm:grid-cols-2">
+                  {attrs
+                    .filter(a => values[a.id])
+                    .map(a => (
+                      <div key={a.id}>
+                        <dt className="text-xs font-medium text-muted-foreground">{a.label}</dt>
+                        <dd className="font-semibold">
+                          {values[a.id] === 'true' ? 'Yes' : values[a.id] === 'false' ? 'No' : values[a.id]}
+                          {a.unit ? ` ${a.unit}` : ''}
+                        </dd>
+                      </div>
+                    ))}
+                </dl>
+              ) : (
+                <p className="text-xs text-muted-foreground">No additional specifications entered.</p>
+              )}
+            </div>
+
+            {/* Details, Price & Location summary */}
+            <div className="rounded-xl border bg-card p-4">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-bold uppercase tracking-wide text-muted-foreground">
+                  Details, Price & Location
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => goToStep(4)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                >
+                  <Pencil className="size-3" />Edit
+                </button>
+              </div>
+              <h3 className="font-display text-base font-bold text-foreground">{title || 'Untitled product'}</h3>
+              <p className="mt-1.5 font-display text-lg font-extrabold text-primary">
+                {price !== ''
+                  ? `${starting ? 'From ' : ''}${formatMoney(Number(price), currency)}${unit ? ` / ${unit}` : ''}`
+                  : 'Price required before publishing'}
+              </p>
+              {description ? (
+                <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{description}</p>
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">No description provided.</p>
+              )}
+              <dl className="mt-3 grid gap-2 border-t pt-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs font-medium text-muted-foreground">Location</dt>
+                  <dd className="font-semibold">{[names.city, names.region, location.country].filter(Boolean).join(', ') || '—'}</dd>
+                </div>
+                {address && (
+                  <div>
+                    <dt className="text-xs font-medium text-muted-foreground">Pickup area</dt>
+                    <dd className="font-semibold">{address}</dd>
+                  </div>
+                )}
+                {origin && (
+                  <div>
+                    <dt className="text-xs font-medium text-muted-foreground">Made in</dt>
+                    <dd className="font-semibold">{origin.toUpperCase()}</dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          </section>
+        )}
+      </div>
 
       {error && (
         <ValidationNotice
           className="mt-5"
-          title={Object.keys(errs).length > 0 ? 'Missing or incomplete details' : 'Notice'}
+          title={Object.keys(errs).length > 0 ? 'Check highlighted details' : 'Notice'}
           message={error}
-          items={Object.entries(errs).map(([key, msg]) => {
-            const targetStep = stepForErrorKey(key);
-            return {
-              label: msg,
-              step: targetStep,
-              onJump: targetStep !== step ? () => setStep(targetStep) : undefined,
-            };
-          })}
+          items={Object.entries(errs)
+            .filter(([, msg]) => Boolean(msg))
+            .map(([key, msg]) => {
+              const targetStep = stepForErrorKey(key);
+              return {
+                label: msg,
+                step: targetStep,
+                onJump: targetStep !== step ? () => goToStep(targetStep) : undefined,
+              };
+            })}
           action={
             error.includes('Coin') || error.includes('ENRICHMENT') || error.includes('published items')
               ? { label: 'Open Zitro Wallet', onClick: () => void navigate({ to: '/wallet' }) }
@@ -1733,44 +2116,127 @@ export function ListingWizard({
           }
         />
       )}
+
       {message && (
-        <p role="status" className="mt-5 text-sm font-semibold text-primary">
+        <p role="status" className="mt-4 text-xs font-semibold text-primary">
           {message}
         </p>
       )}
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        {step > 0 && (
-          <Button variant="outline" disabled={busy} onClick={() => setStep(s => s - 1)}>
+      {/* Single predictable primary action bar */}
+      <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        {step > 0 ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            disabled={busy}
+            onClick={() => goToStep(step - 1)}
+            className="w-full sm:w-auto"
+          >
             <ArrowLeft className="size-4" />
-            Back
+            <span>Back</span>
           </Button>
+        ) : (
+          <span />
         )}
-        {step < PRODUCT_CREATION_STEPS.length - 1 && (
-          <Button disabled={busy || isTaxonomyLoading} onClick={() => void next()}>
-            {step === 6 ? (busy ? (busyStage || 'Saving…') : 'Review Product') : step === 7 ? 'Proceed to Publish' : 'Next'}
-            <ArrowRight className="size-4" />
-          </Button>
-        )}
-        {step >= 5 && (
-          <Button variant="secondary" disabled={busy || isTaxonomyLoading} onClick={() => void saveDraft({ notifyParent: true })}>
-            {busy ? (busyStage || 'Saving…') : current?.status === 'published' ? 'Save changes' : 'Save draft'}
-          </Button>
-        )}
-        {(step === 7 || step === 8) && current?.status !== 'published' && (
-          <Button disabled={busy || isTaxonomyLoading} onClick={() => void publish()}>
-            <Check className="size-4" />
-            {busy ? (busyStage || 'Publishing…') : 'Publish Product'}
-          </Button>
-        )}
-        {current?.status === 'published' && (
-          <Button asChild variant="outline">
-            <Link to="/p/$slug" params={{ slug: current.slug }}>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          {step < PRODUCT_CREATION_STEPS.length - 1 ? (
+            <Button
+              type="button"
+              size="lg"
+              disabled={busy || isTaxonomyLoading}
+              onClick={() => void handlePrimaryNext()}
+              className="w-full font-display font-bold tracking-wide sm:w-auto sm:min-w-44"
+            >
+              <span>{primaryActionLabel}</span>
+              <ArrowRight className="size-4" />
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="lg"
+              disabled={busy || isTaxonomyLoading}
+              onClick={() => void publish()}
+              className="w-full font-display font-extrabold tracking-wider sm:w-auto sm:min-w-52"
+            >
+              <Check className="size-4" />
+              <span>{busy ? busyStage || 'PUBLISHING…' : 'PUBLISH PRODUCT'}</span>
+            </Button>
+          )}
+        </div>
+
+        {current?.status === 'published' && step === PRODUCT_CREATION_STEPS.length - 1 && (
+          <div className="text-center">
+            <Link to="/p/$slug" params={{ slug: current.slug }} className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline">
               View live product
             </Link>
-          </Button>
+          </div>
         )}
       </div>
+
+      {/* Product Image Cropper (zoom, crop, reposition, preview, save — no rotation/flipping controls) */}
+      {cropTarget && (
+        <ImageEditor
+          file={cropTarget.file}
+          aspect={1}
+          outWidth={1200}
+          busy={cropBusy}
+          allowTransformControls={false}
+          confirmLabel="Save"
+          onCancel={() => setCropTarget(null)}
+          onConfirm={handleCropConfirm}
+        />
+      )}
+
+      {/* Full-resolution Media Inspector */}
+      {inspectItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Inspect product media"
+          className="fixed inset-0 z-50 flex flex-col bg-ink/95 p-4 text-ink-foreground"
+        >
+          <div className="flex items-center justify-between gap-3 pb-3">
+            <span className="rounded-full bg-ink-border px-3 py-1 text-xs font-bold uppercase tracking-wide">
+              {inspectItem.isPrimary ? 'Primary Photo' : inspectItem.label}
+            </span>
+            <button
+              type="button"
+              aria-label="Close image preview"
+              onClick={() => setInspectItem(null)}
+              className="grid size-9 place-items-center rounded-full bg-ink-border text-ink-foreground hover:bg-primary hover:text-primary-foreground"
+            >
+              <X className="size-5" />
+            </button>
+          </div>
+          <div className="flex min-h-0 flex-1 items-center justify-center">
+            {inspectItem.resourceType === 'video' ? (
+              <video src={inspectItem.url} controls autoPlay className="max-h-full max-w-full rounded-lg" />
+            ) : (
+              <img src={inspectItem.url} alt={inspectItem.label} className="max-h-full max-w-full rounded-lg object-contain" />
+            )}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+            {inspectItem.canCrop && inspectItem.onCrop && (
+              <Button type="button" onClick={inspectItem.onCrop}>
+                <Crop className="size-4" />
+                <span>Crop photo</span>
+              </Button>
+            )}
+            {inspectItem.canMakePrimary && inspectItem.onMakePrimary && (
+              <Button type="button" variant="secondary" onClick={inspectItem.onMakePrimary}>
+                <Star className="size-4" />
+                <span>Set as Primary</span>
+              </Button>
+            )}
+            <Button type="button" variant="outline" onClick={() => setInspectItem(null)} className="border-ink-border bg-transparent text-ink-foreground hover:bg-ink-border">
+              Close
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

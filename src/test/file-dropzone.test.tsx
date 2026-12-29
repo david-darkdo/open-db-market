@@ -123,4 +123,50 @@ describe('file selection and recovery', () => {
       window.matchMedia = originalMatchMedia;
     }
   });
+
+  it('renders mobile UPLOAD button with Upload from Album and Upload from Files menu when mobileMenu is enabled', async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(pointer: coarse)' || query === '(hover: none)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      const onFiles = vi.fn();
+      setup({ mobileMenu: true, title: 'Drop product photos and videos here', onFiles });
+      expect(screen.queryByText('Drop product photos and videos here')).not.toBeInTheDocument();
+
+      const uploadBtn = screen.getByRole('button', { name: /UPLOAD/i });
+      expect(uploadBtn).toBeInTheDocument();
+      expect(screen.queryByRole('menu')).toBeNull();
+
+      fireEvent.click(uploadBtn);
+      const menu = screen.getByRole('menu', { name: 'Choose upload source' });
+      expect(menu).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Upload from Album' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Upload from Files' })).toBeInTheDocument();
+      expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+
+      const albumInput = screen.getByLabelText('Upload from Album') as HTMLInputElement;
+      const filesInput = screen.getByLabelText('Upload from Files') as HTMLInputElement;
+      expect(albumInput.accept).toBe('image/*,video/*');
+      expect(filesInput.accept).toBe('image/jpeg');
+
+      const albumClick = vi.spyOn(albumInput, 'click');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Upload from Album' }));
+      expect(albumClick).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('menu')).toBeNull();
+
+      const p = photo('gallery.jpg');
+      fireEvent.change(albumInput, { target: { files: [p] } });
+      await waitFor(() => expect(onFiles).toHaveBeenCalledWith([p], expect.any(Function)));
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

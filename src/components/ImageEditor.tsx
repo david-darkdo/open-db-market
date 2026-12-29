@@ -28,9 +28,10 @@ export async function renderEdited(src: string, area: Area, rotation: number, fl
   return new Promise((res, rej) => out.toBlob(b => (b ? res(b) : rej(new Error('Could not process the image.'))), type, 0.9));
 }
 
-export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, onConfirm, busy, feedback }: {
+export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, onConfirm, busy, feedback, allowTransformControls = true, confirmLabel = 'Save photo' }: {
   file: File; aspect: number; round?: boolean; outWidth: number; busy?: boolean;
   onCancel: () => void; onConfirm: (edited: File) => void | Promise<void>; feedback?: ReactNode;
+  allowTransformControls?: boolean; confirmLabel?: string;
 }) {
   const processingLock = useRef(false);
   const [processing, setProcessing] = useState(false);
@@ -61,12 +62,16 @@ export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, o
       </div>
       <div className="mx-auto mt-4 w-full max-w-2xl space-y-3">
         <div><Label htmlFor="ie-zoom">Zoom</Label><input id="ie-zoom" type="range" min={1} max={4} step={0.01} value={zoom} onChange={e => setZoom(Number(e.target.value))} className="w-full accent-primary" /></div>
-        <div><Label htmlFor="ie-rot">Rotation · {rotation}°</Label><input id="ie-rot" type="range" min={-180} max={180} step={1} value={rotation} onChange={e => setRotation(Number(e.target.value))} className="w-full accent-primary" /></div>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setRotation(r => (r + 90 > 180 ? r - 270 : r + 90))}><RotateCw className="size-4" />Rotate 90°</Button>
-          <Button type="button" variant="outline" size="sm" aria-pressed={flipH} onClick={() => setFlipH(v => !v)}><FlipHorizontal className="size-4" />Flip horizontal</Button>
-          <Button type="button" variant="outline" size="sm" aria-pressed={flipV} onClick={() => setFlipV(v => !v)}><FlipVertical className="size-4" />Flip vertical</Button>
-        </div>
+        {allowTransformControls && (
+          <>
+            <div><Label htmlFor="ie-rot">Rotation · {rotation}°</Label><input id="ie-rot" type="range" min={-180} max={180} step={1} value={rotation} onChange={e => setRotation(Number(e.target.value))} className="w-full accent-primary" /></div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setRotation(r => (r + 90 > 180 ? r - 270 : r + 90))}><RotateCw className="size-4" />Rotate 90°</Button>
+              <Button type="button" variant="outline" size="sm" aria-pressed={flipH} onClick={() => setFlipH(v => !v)}><FlipHorizontal className="size-4" />Flip horizontal</Button>
+              <Button type="button" variant="outline" size="sm" aria-pressed={flipV} onClick={() => setFlipV(v => !v)}><FlipVertical className="size-4" />Flip vertical</Button>
+            </div>
+          </>
+        )}
         <div className="flex items-center gap-4">
           <span className="text-xs text-muted-foreground">Preview</span>
           {preview && <img src={preview} alt="Edited preview" className={`border ${round ? 'size-20 rounded-full' : 'h-20 w-auto rounded-md'}`} style={round ? undefined : { aspectRatio: String(aspect) }} />}
@@ -78,7 +83,7 @@ export function ImageEditor({ file, aspect, round = false, outWidth, onCancel, o
           </div>
         )}
         {feedback}
-        <div className="flex gap-2"><Button type="button" disabled={busy || processing || !area} onClick={() => void confirm()}>{busy || processing ? 'Saving…' : 'Save photo'}</Button><Button type="button" variant="ghost" disabled={busy || processing} onClick={onCancel}>Cancel</Button></div>
+        <div className="flex gap-2"><Button type="button" disabled={busy || processing || !area} onClick={() => void confirm()}>{busy || processing ? 'Saving…' : confirmLabel}</Button><Button type="button" variant="ghost" disabled={busy || processing} onClick={onCancel}>Cancel</Button></div>
       </div>
     </div>
   );

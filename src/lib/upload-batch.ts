@@ -34,9 +34,10 @@ export function selectionKey(file: File) {
 
 /** Generates safe client preview URL where browser supports native decoding, or null for non-native. */
 export function createSafePreview(file: File): string | null {
+  const mime = file.type.toLowerCase();
   const isBrowserNativelyRenderable =
-    ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/svg+xml'].includes(file.type.toLowerCase()) ||
-    /\.(jpg|jpeg|jfif|png|webp|gif|avif|svg)$/i.test(file.name);
+    ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/svg+xml', 'video/mp4', 'video/webm', 'video/quicktime'].includes(mime) ||
+    /\.(jpg|jpeg|jfif|png|webp|gif|avif|svg|mp4|webm|mov)$/i.test(file.name);
   if (isBrowserNativelyRenderable && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
     try {
       return URL.createObjectURL(file);

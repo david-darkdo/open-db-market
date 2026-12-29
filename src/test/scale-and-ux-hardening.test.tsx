@@ -214,7 +214,7 @@ describe('Scale, Edge Caching, Publish Hardening, Brand Validation & Like Flow',
     expect(siteHeader).toContain('enabled: !!user?.id && open');
 
     const wizard = readRepo('src/components/ListingWizard.tsx');
-    expect(wizard).toContain('computeValidation(6, true)');
+    expect(wizard).toContain('computeValidation(5, true)');
     expect(wizard).toContain('firstBadStep(check.errors)');
     expect(wizard).toContain('<ValidationNotice');
     expect(wizard).not.toContain('border-destructive/30 bg-destructive/10');

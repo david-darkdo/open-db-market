@@ -122,17 +122,14 @@ describe('product seller rules', () => {
     expect(whatsappLink('+2348012345678', 'Seller', [])).toMatch(/^https:\/\/wa.me\/2348012345678\?/);
   });
 
-  it('enforces the 9-step media-first product creation sequence and single-product media instruction', () => {
+  it('enforces the 6-page media-first product creation sequence and single-product media instruction', () => {
     expect(PRODUCT_CREATION_STEPS).toEqual([
-      'Select Media',
-      'Select Category',
-      'Select Subcategory',
-      'Select Product Family',
-      'Enter Product Specifications',
-      'Enter Product Details and Description',
-      'Enter Location and Other Required Information',
-      'Review Product',
-      'Publish',
+      'Media',
+      'Category',
+      'Subcategory',
+      'Specifications',
+      'Details',
+      'Review',
     ]);
     expect(SINGLE_PRODUCT_MEDIA_INSTRUCTION).toBe(
       'Upload one product type at a time. You can add multiple photos and videos of that same product.'

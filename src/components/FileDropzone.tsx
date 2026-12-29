@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
-import { AlertCircle, CheckCircle2, FileImage, Loader2, UploadCloud } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileImage, FolderOpen, Images, Loader2, Upload, UploadCloud } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { createSafePreview, selectionKey, type FileUploadStatus, type UploadReporter } from '@/lib/upload-batch';
@@ -10,6 +10,8 @@ type Props = {
   mobileTitle?: string;
   guidance: string;
   accept: string;
+  albumAccept?: string;
+  mobileMenu?: boolean;
   multiple?: boolean;
   disabled?: boolean;
   validate: (file: File) => string | null;
@@ -49,17 +51,51 @@ export function useSupportsDragDrop(): boolean {
   return supportsDragDrop;
 }
 
-export function FileDropzone({ title, mobileTitle, guidance, accept, multiple = false, disabled = false, validate, onFiles }: Props) {
+export function FileDropzone({
+  title,
+  mobileTitle,
+  guidance,
+  accept,
+  albumAccept = 'image/*,video/*',
+  mobileMenu = false,
+  multiple = false,
+  disabled = false,
+  validate,
+  onFiles,
+}: Props) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const albumInput = useRef<HTMLInputElement>(null);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
   const locked = useRef(false);
   const depth = useRef(0);
   const [active, setActive] = useState(false);
   const [working, setWorking] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState('');
   const supportsDragDrop = useSupportsDragDrop();
   const unavailable = disabled || working;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: MouseEvent | TouchEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
   const report: UploadReporter = (file, status) => setEntries(items => {
     const index = items.findIndex(item => item.file === file);
     return items.map((item, i) => i === index ? { ...item, status } : item);
@@ -120,6 +156,92 @@ export function FileDropzone({ title, mobileTitle, guidance, accept, multiple = 
             <FileImage aria-hidden="true" className="size-4" />{working ? 'Processing…' : 'Browse files'}
           </Button>
           <input ref={input} type="file" className="hidden" accept={accept} multiple={multiple} disabled={unavailable} aria-label={title} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void select(files); }} />
+        </div>
+      ) : mobileMenu ? (
+        <div ref={menuContainerRef} data-upload-mode="mobile-upload-menu" className="relative space-y-2">
+          <Button
+            type="button"
+            size="lg"
+            disabled={unavailable}
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            aria-describedby={`${id}-guidance`}
+            onClick={() => setMenuOpen(prev => !prev)}
+            className="h-12 w-full rounded-xl font-display text-sm font-extrabold tracking-wider"
+          >
+            {working ? (
+              <Loader2 aria-hidden="true" className="size-5 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Upload aria-hidden="true" className="size-5" />
+            )}
+            <span>{working ? 'PROCESSING…' : 'UPLOAD'}</span>
+          </Button>
+          {menuOpen && (
+            <div
+              role="menu"
+              aria-label="Choose upload source"
+              className="overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                disabled={unavailable}
+                onClick={() => {
+                  setMenuOpen(false);
+                  albumInput.current?.click();
+                }}
+                className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-sm font-semibold transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+              >
+                <Images aria-hidden="true" className="size-5 shrink-0 text-primary" />
+                <span>Upload from Album</span>
+              </button>
+              <div className="border-t" />
+              <button
+                type="button"
+                role="menuitem"
+                disabled={unavailable}
+                onClick={() => {
+                  setMenuOpen(false);
+                  input.current?.click();
+                }}
+                className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-sm font-semibold transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+              >
+                <FolderOpen aria-hidden="true" className="size-5 shrink-0 text-primary" />
+                <span>Upload from Files</span>
+              </button>
+            </div>
+          )}
+          <p id={`${id}-guidance`} className="text-center text-xs leading-relaxed text-muted-foreground">
+            {guidance}
+          </p>
+          <input
+            ref={albumInput}
+            type="file"
+            className="hidden"
+            accept={albumAccept}
+            multiple={multiple}
+            disabled={unavailable}
+            aria-label="Upload from Album"
+            onChange={event => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              void select(files);
+            }}
+          />
+          <input
+            ref={input}
+            type="file"
+            className="hidden"
+            accept={accept}
+            multiple={multiple}
+            disabled={unavailable}
+            aria-label="Upload from Files"
+            onChange={event => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = '';
+              void select(files);
+            }}
+          />
         </div>
       ) : (
         <div data-upload-mode="mobile-tap-select" className="space-y-1.5">

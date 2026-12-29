@@ -105,6 +105,7 @@ export const IMAGE_ACCEPT =
   '.jpg,.jpeg,.jfif,.jfi,.jpe,.png,.webp,.gif,.bmp,.tiff,.tif,.avif,.heic,.heif,.hif,.jxl,.jp2,.j2k,.jxr,.wdp,.hdp,.svg,.tga,.psd';
 export const SERVICE_MEDIA_ACCEPT = `${IMAGE_ACCEPT},video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov`;
 export const PRODUCT_MEDIA_ACCEPT = SERVICE_MEDIA_ACCEPT;
+export const PRODUCT_ALBUM_ACCEPT = 'image/*,video/*';
 
 export const PHOTO_FORMATS_ERROR = 'Use a JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, or HEIC photo.';
 export const SERVICE_MEDIA_ERROR = 'Use a JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, or HEIC photo or MP4/WebM/MOV video.';
