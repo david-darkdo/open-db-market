@@ -312,8 +312,25 @@ export function ListingWizard({
   const attrs = useMemo(() => {
     const resolved = applicableAttributes(attributePool, category, sub, family);
     if (category !== '54b20531-ec59-4dfd-a329-d42e690ae717') return resolved;
-    const doorKeys = new Set(['core_material', 'width_cm', 'height_cm', 'locking_system', 'opening_direction', 'brand', 'color']);
-    return resolved.filter(attribute => doorKeys.has(attribute.key ?? ''));
+
+    // Door listings always use the same seven category-level specifications,
+    // regardless of the selected door subcategory or family.
+    const doorKeys = ['material', 'width_cm', 'height_cm', 'locking_system', 'opening_direction', 'brand', 'color'];
+    const categoryDoorAttrs = attributePool.filter(
+      attribute =>
+        attribute.category_id === category &&
+        attribute.is_active &&
+        !attribute.subcategory_id &&
+        !attribute.family_id &&
+        doorKeys.includes(attribute.key ?? ''),
+    );
+    const byKey = new Map(categoryDoorAttrs.map(attribute => [attribute.key, attribute]));
+    for (const attribute of resolved) {
+      if (doorKeys.includes(attribute.key ?? '') && !byKey.has(attribute.key)) {
+        byKey.set(attribute.key, attribute);
+      }
+    }
+    return doorKeys.map(key => byKey.get(key)).filter((attribute): attribute is AttributeRow => Boolean(attribute));
   }, [attributePool, category, sub, family]);
   const labels = Object.fromEntries(attrs.map(a => [a.key, a.label]));
 
@@ -1226,7 +1243,7 @@ export function ListingWizard({
   return (
     <div className="mx-auto max-w-2xl pb-[calc(9rem+env(safe-area-inset-bottom))] sm:pb-24">
       {/* Minimal focused header */}
-      <header className="sticky top-0 z-50 -mx-4 mb-5 flex items-center justify-between gap-3 border-b bg-background px-4 py-3 shadow-sm">
+      <header className="sticky top-14 z-30 -mx-4 mb-5 flex items-center justify-between gap-3 border-b bg-background px-4 py-3 shadow-sm">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -2088,7 +2105,7 @@ export function ListingWizard({
       )}
 
       {/* Single predictable primary action bar */}
-      <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 mx-auto grid w-full max-w-2xl grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)] items-center gap-2 border-t bg-background px-3 py-2 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] sm:bottom-4 sm:rounded-xl sm:border sm:px-4">
+      <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 mx-auto grid w-full max-w-2xl grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)] items-center gap-2 border-t bg-background px-3 py-2 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] sm:bottom-4 sm:rounded-xl sm:border sm:px-4">
         {step > 0 ? (
           <Button
             type="button"
