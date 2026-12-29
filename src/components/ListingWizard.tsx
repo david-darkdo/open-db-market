@@ -1219,9 +1219,9 @@ export function ListingWizard({
   })();
 
   return (
-    <div className="mx-auto max-w-2xl pb-[calc(11rem+env(safe-area-inset-bottom))] sm:pb-24">
+    <div className="mx-auto max-w-2xl pb-[calc(9rem+env(safe-area-inset-bottom))] sm:pb-24">
       {/* Minimal focused header */}
-      <header className="sticky top-0 z-30 -mx-1 mb-5 flex items-center justify-between gap-3 border-b bg-background/95 px-1 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/85">
+      <header className="sticky top-0 z-50 -mx-4 mb-5 flex items-center justify-between gap-3 border-b bg-background px-4 py-3 shadow-sm">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -1263,7 +1263,7 @@ export function ListingWizard({
         />
       )}
 
-      <div key={step} className="animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+      <div key={step}>
         {/* PAGE 1 — Media */}
         {step === 0 && (
           <section aria-label="Media" className="space-y-5">
@@ -2086,7 +2086,7 @@ export function ListingWizard({
       )}
 
       {/* Single predictable primary action bar */}
-      <div className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex w-full max-w-2xl items-center justify-between gap-3 border-t bg-background/95 px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur supports-[backdrop-filter]:bg-background/90 sm:bottom-4 sm:rounded-xl sm:border sm:px-5">
+      <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 mx-auto grid w-full max-w-2xl grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)] items-center gap-2 border-t bg-background px-3 py-2 shadow-[0_-8px_24px_rgba(0,0,0,0.12)] sm:bottom-4 sm:rounded-xl sm:border sm:px-4">
         {step > 0 ? (
           <Button
             type="button"
@@ -2094,25 +2094,25 @@ export function ListingWizard({
             size="lg"
             disabled={busy}
             onClick={() => goToStep(step - 1)}
-            className="w-full sm:w-auto"
+            className="h-9 w-full min-w-0 px-2 text-xs sm:w-auto sm:px-4 sm:text-sm"
           >
             <ArrowLeft className="size-4" />
             <span>Back</span>
           </Button>
         ) : (
-          <Button type="button" variant="outline" size="lg" disabled={busy} onClick={onBack} className="w-auto min-w-24">
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onBack} className="h-9 w-full min-w-0 px-2 text-xs sm:w-auto sm:px-4 sm:text-sm">
             <ArrowLeft className="size-4" /><span>Back</span>
           </Button>
         )}
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="col-start-3 row-start-1 flex min-w-0 justify-end">
           {step < PRODUCT_CREATION_STEPS.length - 1 ? (
             <Button
               type="button"
               size="lg"
               disabled={busy || isTaxonomyLoading}
               onClick={() => void handlePrimaryNext()}
-              className="w-full font-display font-bold tracking-wide sm:w-auto sm:min-w-44"
+              className="h-9 w-full min-w-0 px-2 text-xs font-display font-bold tracking-wide sm:w-auto sm:min-w-36 sm:px-4 sm:text-sm"
             >
               <span>{primaryActionLabel}</span>
               <ArrowRight className="size-4" />
@@ -2123,7 +2123,7 @@ export function ListingWizard({
               size="lg"
               disabled={busy || isTaxonomyLoading}
               onClick={() => void publish()}
-              className="w-full font-display font-extrabold tracking-wider sm:w-auto sm:min-w-52"
+              className="h-9 w-full min-w-0 px-2 text-xs font-display font-extrabold tracking-wider sm:w-auto sm:min-w-44 sm:px-4 sm:text-sm"
             >
               <Check className="size-4" />
               <span>{busy ? busyStage || 'PUBLISHING…' : 'PUBLISH PRODUCT'}</span>
