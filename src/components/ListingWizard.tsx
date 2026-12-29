@@ -769,9 +769,10 @@ export function ListingWizard({
       }
       for (const a of attrs) {
         const v = values[a.id] ?? '';
+        const optionalDoorBrand = category === '54b20531-ec59-4dfd-a329-d42e690ae717' && a.key === 'brand';
         const bad = attributeError(a, v);
         if (bad) e[`attr:${a.id}`] = bad;
-        else if (a.is_required && !v) e[`attr:${a.id}`] = `"${a.label}" is required.`;
+        else if (a.is_required && !optionalDoorBrand && !v) e[`attr:${a.id}`] = `"${a.label}" is required.`;
       }
     }
     if (s >= 4) {
@@ -1648,7 +1649,7 @@ export function ListingWizard({
                         <Label htmlFor={id} className="mb-1.5 block text-sm font-semibold">
                           {a.label}
                           {a.unit ? ` (${a.unit})` : ''}
-                          {a.is_required && <span className="text-primary"> *</span>}
+                          {a.is_required && !(category === '54b20531-ec59-4dfd-a329-d42e690ae717' && a.key === 'brand') && <span className="text-primary"> *</span>}
                         </Label>
                         {a.data_type === 'select' || a.data_type === 'boolean' ? (
                           <select
