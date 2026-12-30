@@ -181,4 +181,14 @@ describe('Customer Lifecycle & Support Service Layer', () => {
     expect(routeSrc).toContain('Settings & Guide');
     expect(routeSrc).not.toContain('SubscriptionEducationModal');
   });
+
+  it('provides all-accounts dropdown and search filter in Section 1 and restricted-only account list in Section 2 of Do Not Touch', () => {
+    const dntSrc = readFileSync('src/components/admin/AdminCsDoNotTouchPanel.tsx', 'utf8');
+    const libSrc = readFileSync('src/lib/customer-service.ts', 'utf8');
+    expect(libSrc).toContain('fetchAllAdminAccountsForCs');
+    expect(dntSrc).toContain('fetchAllAdminAccountsForCs');
+    expect(dntSrc).toContain('Select platform account to mark Do Not Touch');
+    expect(dntSrc).toContain('Select restricted account for contact authorisation');
+    expect(dntSrc).toContain('restrictedUserIds');
+  });
 });

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
   History,
@@ -17,12 +17,14 @@ import {
   INTERACTION_CHANNEL_OPTIONS,
   LIFECYCLE_STAGE_META,
   fetchAdminCsDoNotTouchLedger,
+  fetchAllAdminAccountsForCs,
   friendlyCsError,
   grantAdminCsContactAuthorisation,
   revokeAdminCsContactAuthorisation,
   searchAdminUsersForCs,
   setAdminCsProtection,
   type AdminCsAssignmentRow,
+  type AdminCsUserOption,
   type InteractionChannel,
 } from '@/lib/customer-service';
 
@@ -32,6 +34,7 @@ interface Props {
 }
 
 export function AdminCsDoNotTouchPanel({ activeReps, onMutated }: Props) {
+  const qc = useQueryClient();
   const [accountSearch, setAccountSearch] = useState('');
   const [selectedUserId, setSelectedUserId] = useState('');
   const [selectedLabel, setSelectedLabel] = useState('');
@@ -53,7 +56,13 @@ export function AdminCsDoNotTouchPanel({ activeReps, onMutated }: Props) {
     queryFn: fetchAdminCsDoNotTouchLedger,
   });
 
-  const { data: candidates = [] } = useQuery({
+  const { data: allAccounts = [], isLoading: accountsListLoading } = useQuery({
+    queryKey: ['admin-cs-all-accounts'],
+    queryFn: fetchAllAdminAccountsForCs,
+    staleTime: 60_000,
+  });
+
+  const { data: searchMatches = [] } = useQuery({
     queryKey: ['admin-cs-dnt-search', accountSearch],
     enabled: accountSearch.trim().length >= 2,
     queryFn: () => searchAdminUsersForCs(accountSearch),
@@ -69,7 +78,7 @@ export function AdminCsDoNotTouchPanel({ activeReps, onMutated }: Props) {
       isProtected: boolean;
       reason: string;
     }) => setAdminCsProtection(userId, isProtected, reason),
-    onSuccess: (_data, vars) => {
+    onSuccess: async (_data, vars) => {
       toast.success(
         vars.isProtected
           ? 'Account marked Do Not Touch. Outreach is now strictly restricted.'
@@ -80,8 +89,11 @@ export function AdminCsDoNotTouchPanel({ activeReps, onMutated }: Props) {
         setSelectedUserId('');
         setSelectedLabel('');
         setMarkReason('');
+      } else if (authTargetId === vars.userId) {
+        setAuthTargetId('');
       }
-      refetch();
+      await qc.invalidateQueries({ queryKey: ['admin-cs-do-not-touch-ledger'] });
+      await refetch();
       onMutated();
     },
     onError: (err) => toast.error(friendlyCsError(err)),
@@ -127,6 +139,39 @@ export function AdminCsDoNotTouchPanel({ activeReps, onMutated }: Props) {
   const authorisations = ledger?.authorisations ?? [];
   const auditLogs = ledger?.audit_logs ?? [];
 
+  const restrictedUserIds = useMemo(
+    () => new Set(accounts.map((acc) => acc.user_id)),
+    [accounts],
+  );
+
+  const dropdownAccounts = useMemo(() => {
+    const q = accountSearch.trim().toLowerCase();
+    const base = allAccounts.filter((acc) => !restrictedUserIds.has(acc.user_id));
+    if (!q) return base;
+    const localMatches = base.filter((acc) =>
+      [acc.store_name, acc.display_name, acc.email, acc.phone, acc.city_name, acc.country_code]
+        .filter(Boolean)
+        .some((val) => String(val).toLowerCase().includes(q)),
+    );
+    const merged = [...localMatches];
+    const seen = new Set(merged.map((m) => m.user_id));
+    for (const remote of searchMatches) {
+      if (!restrictedUserIds.has(remote.user_id) && !seen.has(remote.user_id)) {
+        seen.add(remote.user_id);
+        merged.push(remote);
+      }
+    }
+    return merged;
+  }, [allAccounts, searchMatches, accountSearch, restrictedUserIds]);
+
+  const formatAccountOptionLabel = (acc: AdminCsUserOption) => {
+    const primary = acc.store_name || acc.display_name || acc.email || acc.user_id;
+    const secondary = [acc.store_name && acc.display_name !== acc.store_name ? acc.display_name : null, acc.email || acc.phone, acc.city_name || acc.country_code]
+      .filter(Boolean)
+      .join(' • ');
+    return secondary ? `${primary} — ${secondary}` : primary;
+  };
+
   return (
     <div className="space-y-6 text-xs">
       {/* Header Explanation */}
@@ -153,22 +198,66 @@ export function AdminCsDoNotTouchPanel({ activeReps, onMutated }: Props) {
             1. Restrict Account (Mark Do Not Touch)
           </h3>
 
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Search business, owner name, phone or email…"
-              value={accountSearch}
-              onChange={(e) => {
-                setAccountSearch(e.target.value);
-                setSelectedUserId('');
-              }}
-              className="h-9 pl-8 text-xs"
-            />
+          <div className="space-y-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
+                Search Registered Account (by business, owner, phone or email)
+              </label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search business, owner name, phone or email…"
+                  value={accountSearch}
+                  onChange={(e) => {
+                    setAccountSearch(e.target.value);
+                    setSelectedUserId('');
+                    setSelectedLabel('');
+                  }}
+                  className="h-9 pl-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
+                Select Platform Account ({dropdownAccounts.length} available)
+              </label>
+              <select
+                aria-label="Select platform account to mark Do Not Touch"
+                value={selectedUserId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedUserId(id);
+                  const found =
+                    dropdownAccounts.find((a) => a.user_id === id) ??
+                    allAccounts.find((a) => a.user_id === id);
+                  setSelectedLabel(
+                    found
+                      ? found.store_name || found.display_name || found.email || found.user_id
+                      : '',
+                  );
+                }}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+              >
+                <option value="">
+                  {accountsListLoading
+                    ? 'Loading registered platform accounts…'
+                    : dropdownAccounts.length === 0
+                      ? 'No matching unrestricted accounts found'
+                      : 'Select any registered account…'}
+                </option>
+                {dropdownAccounts.map((acc) => (
+                  <option key={acc.user_id} value={acc.user_id}>
+                    {formatAccountOptionLabel(acc)}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          {candidates.length > 0 && !selectedUserId && (
-            <div className="max-h-44 space-y-1 overflow-y-auto rounded-xl border border-border bg-secondary/35 p-2">
-              {candidates.slice(0, 8).map((c) => (
+          {accountSearch.trim().length >= 2 && dropdownAccounts.length > 0 && !selectedUserId && (
+            <div className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-border bg-secondary/35 p-2">
+              {dropdownAccounts.slice(0, 8).map((c) => (
                 <button
                   key={c.user_id}
                   type="button"
@@ -251,11 +340,16 @@ export function AdminCsDoNotTouchPanel({ activeReps, onMutated }: Props) {
                 Do Not Touch Account
               </label>
               <select
+                aria-label="Select restricted account for contact authorisation"
                 value={authTargetId}
                 onChange={(e) => setAuthTargetId(e.target.value)}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
               >
-                <option value="">Select restricted account…</option>
+                <option value="">
+                  {accounts.length === 0
+                    ? 'Mark an account Do Not Touch first…'
+                    : 'Select restricted account…'}
+                </option>
                 {accounts.map((acc) => (
                   <option key={acc.user_id} value={acc.user_id}>
                     {acc.store_name || acc.display_name || acc.email} ({acc.lifecycle_stage_label})

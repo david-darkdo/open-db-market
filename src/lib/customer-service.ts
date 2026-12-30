@@ -1261,52 +1261,93 @@ export function fetchCsGeoOptions(
 
 // --- Admin Command Center RPCs ---
 
-export async function searchAdminUsersForCs(query: string): Promise<
-  Array<{
-    user_id: string;
-    display_name: string | null;
-    email: string | null;
-    phone: string | null;
-    store_name: string | null;
-    city_name: string | null;
-    country_code: string | null;
-  }>
-> {
+export interface AdminCsUserOption {
+  user_id: string;
+  display_name: string | null;
+  email: string | null;
+  phone: string | null;
+  store_name: string | null;
+  city_name: string | null;
+  country_code: string | null;
+}
+
+function mapAdminAccountRow(r: any): AdminCsUserOption {
+  return {
+    user_id: r.user_id,
+    display_name: r.display_name || r.full_name || null,
+    email: r.email || null,
+    phone: r.phone || null,
+    store_name: r.store_name || r.storefront_name || null,
+    city_name: r.city_name || null,
+    country_code: r.country_code || null,
+  };
+}
+
+export async function searchAdminUsersForCs(query: string): Promise<AdminCsUserOption[]> {
   const q = query.trim();
   if (!q) return [];
   try {
     const rows = await csRpc<any[]>('admin_list_accounts_v2', {
       p_role: 'all',
-      p_limit: 10,
+      p_limit: 25,
       p_offset: 0,
       p_q: q,
       p_search: q,
     });
-    return (rows ?? []).map((r) => ({
-      user_id: r.user_id,
-      display_name: r.display_name || r.full_name || null,
-      email: r.email || null,
-      phone: r.phone || null,
-      store_name: r.store_name || r.storefront_name || null,
-      city_name: r.city_name || null,
-      country_code: r.country_code || null,
-    }));
+    return (rows ?? []).map(mapAdminAccountRow);
   } catch {
     const rows = await csRpc<any[]>('admin_list_accounts', {
       p_q: q,
-      p_limit: 10,
+      p_limit: 25,
       p_offset: 0,
     });
-    return (rows ?? []).map((r) => ({
-      user_id: r.user_id,
-      display_name: r.display_name || null,
-      email: r.email || null,
-      phone: r.phone || null,
-      store_name: r.store_name || null,
-      city_name: r.city_name || null,
-      country_code: r.country_code || null,
-    }));
+    return (rows ?? []).map(mapAdminAccountRow);
   }
+}
+
+export async function fetchAllAdminAccountsForCs(): Promise<AdminCsUserOption[]> {
+  const pageSize = 100;
+  const maxPages = 20;
+  const collected: AdminCsUserOption[] = [];
+  const seen = new Set<string>();
+
+  for (let page = 0; page < maxPages; page++) {
+    const offset = page * pageSize;
+    let rows: any[] = [];
+    try {
+      rows = (await csRpc<any[]>('admin_list_accounts_v2', {
+        p_role: 'all',
+        p_limit: pageSize,
+        p_offset: offset,
+        p_q: '',
+        p_search: null,
+      })) ?? [];
+    } catch {
+      rows = (await csRpc<any[]>('admin_list_accounts', {
+        p_q: '',
+        p_limit: pageSize,
+        p_offset: offset,
+      })) ?? [];
+    }
+
+    for (const row of rows) {
+      if (row?.user_id && !seen.has(row.user_id)) {
+        seen.add(row.user_id);
+        collected.push(mapAdminAccountRow(row));
+      }
+    }
+
+    const totalCount = Number(rows[0]?.total_count ?? collected.length);
+    if (rows.length < pageSize || collected.length >= totalCount) {
+      break;
+    }
+  }
+
+  return collected.sort((a, b) => {
+    const la = (a.store_name || a.display_name || a.email || '').toLowerCase();
+    const lb = (b.store_name || b.display_name || b.email || '').toLowerCase();
+    return la.localeCompare(lb);
+  });
 }
 
 export function fetchAdminCsOverview(since?: string | null): Promise<AdminCsOverview> {
