@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, MessageSquare } from 'lucide-react';
+import { Gift, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useNavigate } from '@tanstack/react-router';
 import { useAuth } from '@/lib/auth';
 import { fetchListingComments, type SocialEntityType } from '@/lib/social';
 
@@ -24,6 +25,7 @@ export function ListingCommentsSection({
   redirectPath: string;
 }) {
   const { user } = useAuth();
+  const navigate = useNavigate();
 
   const resolvedSlug =
     listingSlug?.trim() || redirectPath.split('/').filter(Boolean).pop() || '';
@@ -43,45 +45,15 @@ export function ListingCommentsSection({
   const totalCount = data?.total_count ?? 0;
 
   return (
-    <section
-      id="listing-discussion"
-      aria-label={`Discussion for ${listingTitle}`}
-      className="mt-8 rounded-2xl border bg-card/85 p-4 sm:p-5 shadow-2xs"
-    >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3 min-w-0">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-            <MessageSquare className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="font-display text-base font-extrabold text-foreground">
-                Comments &amp; Questions
-              </h2>
-              <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-extrabold text-foreground">
-                {isLoading ? '…' : totalCount}
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {totalCount > 0
-                ? 'Join the discussion, ask the seller a question, or show appreciation with Zitro Coins.'
-                : 'Ask the seller a question, start a conversation, or send Zitro Coin appreciation.'}
-            </p>
-          </div>
-        </div>
-
-        <Button
-          asChild
-          size="sm"
-          className="h-9 shrink-0 rounded-xl px-4 text-xs font-extrabold shadow-xs"
-        >
-          <Link
-            to="/conversation/$entityType/$slug"
-            params={{ entityType, slug: resolvedSlug }}
-          >
-            <span>Open Conversation</span>
-            <ArrowRight className="size-3.5 ml-1.5" />
-          </Link>
+    <section id="listing-discussion" aria-label={`Discussion for ${listingTitle}`} className="mt-6">
+      <div className="flex items-center gap-2 rounded-full border bg-card px-3 py-2 shadow-xs">
+        <button type="button" aria-label={`Open ${totalCount} comments and questions`} onClick={()=>navigate({to:'/conversation/$entityType/$slug',params:{entityType,slug:resolvedSlug}})} className="inline-flex min-w-0 flex-1 items-center gap-2 text-left">
+          <MessageSquare className="size-4 shrink-0 text-muted-foreground"/>
+          <span className="truncate text-sm text-muted-foreground">Add comments or questions</span>
+          <span className="ml-auto rounded-full bg-secondary px-2 py-0.5 text-xs font-bold text-foreground">{isLoading?'…':totalCount}</span>
+        </button>
+        <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 rounded-full text-amber-600" aria-label="Open conversation and send a gift" onClick={()=>navigate({to:'/conversation/$entityType/$slug',params:{entityType,slug:resolvedSlug},search:{}})}>
+          <Gift className="size-5"/>
         </Button>
       </div>
     </section>
