@@ -26,16 +26,17 @@ import {
   friendlyCsError,
   reassignAdminCsCustomer,
   resolveAdminCsEscalation,
-  searchAdminUsersForCs,
-  setAdminCsProtection,
   updateCsSupportCase,
 } from '@/lib/customer-service';
+import { fetchCoinAdminAccess } from '@/lib/coins';
 import { AdminCsRepresentativesPanel } from './AdminCsRepresentativesPanel';
 import { AdminCsLifecycleConfigPanel } from './AdminCsLifecycleConfigPanel';
+import { AdminCsDoNotTouchPanel } from './AdminCsDoNotTouchPanel';
 
 type CommandCenterTab =
   | 'overview'
   | 'representatives'
+  | 'do_not_touch'
   | 'intelligence'
   | 'escalations'
   | 'configuration';
@@ -47,8 +48,12 @@ export function CustomerServiceAssignments() {
   const [escStatusFilter, setEscStatusFilter] = useState('');
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
   const [reassignTargetMap, setReassignTargetMap] = useState<Record<string, string>>({});
-  const [protectQuery, setProtectQuery] = useState('');
-  const [protectReason, setProtectReason] = useState('');
+
+  const { data: coinAccess } = useQuery({
+    queryKey: ['coin-admin-access'],
+    queryFn: fetchCoinAdminAccess,
+  });
+  const isOwner = Boolean(coinAccess?.is_owner);
 
   const { data: overview, refetch: refetchOverview } = useQuery({
     queryKey: ['admin-cs-overview'],
@@ -78,15 +83,10 @@ export function CustomerServiceAssignments() {
     queryFn: () => fetchCsSupportCases(null),
   });
 
-  const { data: protectCandidates = [] } = useQuery({
-    queryKey: ['admin-cs-protect-search', protectQuery],
-    enabled: tab === 'intelligence' && protectQuery.trim().length >= 2,
-    queryFn: () => searchAdminUsersForCs(protectQuery),
-  });
-
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ['admin-cs-overview'] });
     qc.invalidateQueries({ queryKey: ['admin-cs-assignments'] });
+    qc.invalidateQueries({ queryKey: ['admin-cs-do-not-touch-ledger'] });
     qc.invalidateQueries({ queryKey: ['admin-cs-intelligence'] });
     qc.invalidateQueries({ queryKey: ['admin-cs-escalations'] });
     refetchOverview();
@@ -110,18 +110,6 @@ export function CustomerServiceAssignments() {
       reassignAdminCsCustomer(targetId, agentId, 'Command Center assignment'),
     onSuccess: () => {
       toast.success('Customer reassigned.');
-      refreshAll();
-    },
-    onError: (err) => toast.error(friendlyCsError(err)),
-  });
-
-  const protectionMutation = useMutation({
-    mutationFn: ({ userId, isProtected }: { userId: string; isProtected: boolean }) =>
-      setAdminCsProtection(userId, isProtected, protectReason || 'Command Center protection toggle'),
-    onSuccess: () => {
-      toast.success('Customer protection status updated.');
-      setProtectQuery('');
-      setProtectReason('');
       refreshAll();
     },
     onError: (err) => toast.error(friendlyCsError(err)),
@@ -168,12 +156,14 @@ export function CustomerServiceAssignments() {
           [
             ['overview', 'Overview Funnel', BarChart3],
             ['representatives', 'Representatives & Territories', Users],
+            ...(isOwner ? ([['do_not_touch', 'Do Not Touch', Lock]] as const) : []),
             ['intelligence', 'Intelligence & Unassigned', UserCheck],
             ['escalations', 'Escalations & Support', ShieldAlert],
             ['configuration', 'Lifecycle Rules & Guide', Sliders],
           ] as const
         ).map(([key, label, Icon]) => {
           const active = tab === key;
+          const dntCount = att?.do_not_touch ?? att?.protected_accounts ?? 0;
           return (
             <button
               key={key}
@@ -187,6 +177,11 @@ export function CustomerServiceAssignments() {
             >
               <Icon className="size-3.5" />
               <span>{label}</span>
+              {key === 'do_not_touch' && dntCount > 0 && (
+                <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-300">
+                  {dntCount}
+                </span>
+              )}
               {key === 'escalations' && ((ops?.open_escalations ?? 0) + (ops?.open_support_cases ?? 0)) > 0 && (
                 <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-300">
                   {(ops?.open_escalations ?? 0) + (ops?.open_support_cases ?? 0)}
@@ -232,12 +227,13 @@ export function CustomerServiceAssignments() {
           </section>
 
           {/* Attention & Operations Metrics */}
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {[
               ['Overdue Attention', att?.overdue ?? 0, 'text-red-400'],
               ['Due Soon (Day 5)', att?.due_soon ?? 0, 'text-amber-300'],
               ['On Track', att?.on_track ?? 0, 'text-emerald-400'],
               ['Escalated / Support', att?.escalated ?? 0, 'text-rose-400'],
+              ['Do Not Touch', att?.do_not_touch ?? att?.protected_accounts ?? 0, 'text-rose-300'],
               ['Active Reps', ops?.active_representatives ?? 0, 'text-foreground'],
               ['Unassigned Sellers', ops?.unassigned_sellers ?? 0, 'text-amber-300'],
               ['Interactions (7d)', ops?.interactions_7d ?? 0, 'text-primary'],
@@ -254,6 +250,11 @@ export function CustomerServiceAssignments() {
 
       {/* TAB 2: REPRESENTATIVES & TERRITORIES */}
       {tab === 'representatives' && <AdminCsRepresentativesPanel onMutated={refreshAll} />}
+
+      {/* TAB 2B: FOUNDER-ONLY DO NOT TOUCH GOVERNANCE */}
+      {tab === 'do_not_touch' && isOwner && (
+        <AdminCsDoNotTouchPanel activeReps={activeReps} onMutated={refreshAll} />
+      )}
 
       {/* TAB 3: INTELLIGENCE, UNASSIGNED QUEUE & PROTECTION */}
       {tab === 'intelligence' && intel && (
@@ -410,65 +411,50 @@ export function CustomerServiceAssignments() {
               )}
             </section>
 
-            {/* Customer Protection & Opt-Out Control */}
+            {/* Customer Opt-Outs & Founder Restrictions Read-Only Summary (managed in Do Not Touch tab by Founder) */}
             <section className="rounded-2xl border border-border bg-card p-4 text-xs">
-              <h3 className="mb-2 flex items-center gap-1.5 font-extrabold text-foreground">
-                <Lock className="size-4 text-amber-400" />
-                Protected Accounts &amp; Opt-Outs ({intel.protected_and_opted_out.length})
-              </h3>
-              <div className="mb-3 space-y-2 rounded-xl bg-secondary/35 p-2.5">
-                <Input
-                  placeholder="Find seller/account to protect or unprotect…"
-                  value={protectQuery}
-                  onChange={(e) => setProtectQuery(e.target.value)}
-                  className="h-8 text-xs"
-                />
-                <Input
-                  placeholder="Protection reason (e.g. VIP founder-managed partner)"
-                  value={protectReason}
-                  onChange={(e) => setProtectReason(e.target.value)}
-                  className="h-8 text-xs"
-                />
-                {protectCandidates.length > 0 && (
-                  <div className="space-y-1">
-                    {protectCandidates.slice(0, 4).map((c) => (
-                      <div key={c.user_id} className="flex items-center justify-between rounded bg-card px-2 py-1.5">
-                        <span>{c.store_name || c.display_name || c.email}</span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => protectionMutation.mutate({ userId: c.user_id, isProtected: true })}
-                        >
-                          Mark Protected
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 font-extrabold text-foreground">
+                  <Lock className="size-4 text-rose-400" />
+                  Do Not Touch &amp; Customer Opt-Outs ({intel.protected_and_opted_out.length})
+                </h3>
+                {isOwner && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setTab('do_not_touch')}
+                  >
+                    Manage Do Not Touch
+                  </Button>
                 )}
               </div>
 
-              <div className="space-y-1.5">
-                {intel.protected_and_opted_out.map((p) => (
-                  <div key={p.user_id} className="flex items-center justify-between rounded-lg bg-secondary/40 px-2.5 py-1.5">
-                    <div>
-                      <span className="font-semibold text-foreground">{p.store_name || p.user_id}</span>
-                      <span className="ml-2 text-[10px] text-muted-foreground">
-                        {p.customer_opted_out ? 'Opted Out' : 'Protected'}
-                        {p.protected_reason ? ` • ${p.protected_reason}` : ''}
+              {intel.protected_and_opted_out.length === 0 ? (
+                <p className="text-muted-foreground">No accounts are restricted or opted out.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {intel.protected_and_opted_out.map((p) => (
+                    <div key={p.user_id} className="flex items-center justify-between rounded-lg bg-secondary/40 px-2.5 py-1.5">
+                      <div>
+                        <span className="font-semibold text-foreground">{p.store_name || p.user_id}</span>
+                        <span className="ml-2 text-[10px] text-muted-foreground">
+                          {p.customer_opted_out ? 'Customer Opted Out' : 'Founder Do Not Touch'}
+                          {p.protected_reason ? ` • ${p.protected_reason}` : ''}
+                        </span>
+                      </div>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          p.is_protected
+                            ? 'bg-rose-500/15 text-rose-300'
+                            : 'bg-zinc-500/20 text-zinc-300'
+                        }`}
+                      >
+                        {p.is_protected ? 'Do Not Touch' : 'Opted Out'}
                       </span>
                     </div>
-                    {p.is_protected && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => protectionMutation.mutate({ userId: p.user_id, isProtected: false })}
-                      >
-                        Unprotect
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </section>
           </div>
         </div>

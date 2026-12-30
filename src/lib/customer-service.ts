@@ -8,8 +8,8 @@ import { supabase } from '@/integrations/supabase/client';
 export type LifecycleStageKey =
   | 'business_setup'
   | 'product_activation'
-  | 'catalogue_growth'
   | 'wallet_promo'
+  | 'catalogue_growth'
   | 'visibility_promo'
   | 'growth_retention';
 
@@ -21,7 +21,8 @@ export type AttentionState =
   | 'overdue'
   | 'escalated'
   | 'opted_out'
-  | 'completed';
+  | 'completed'
+  | 'do_not_touch';
 
 export type AssignmentRole = 'operational' | 'national_oversight';
 
@@ -53,6 +54,7 @@ export interface CsIdentity {
   agent_user_id?: string | null;
   is_agent: boolean;
   is_admin?: boolean;
+  is_owner?: boolean;
   cs_display_name?: string | null;
   assignment_role?: AssignmentRole;
   country_codes: string[];
@@ -98,6 +100,7 @@ export interface CsWorkspaceSummary {
     unread_total: number;
     due_soon_total: number;
     overdue_total: number;
+    do_not_touch_total?: number;
     my_assigned_total: number;
   };
   overview: {
@@ -119,6 +122,83 @@ export interface CsWorkspaceSummary {
     stage_intervals?: Record<string, number>;
     include_non_sellers_in_stage_queues?: boolean;
   };
+}
+
+export interface CsActiveAuthorisation {
+  id: string;
+  allowed_channels: InteractionChannel[];
+  is_single_use: boolean;
+  status: 'active' | 'launched' | 'used' | 'revoked' | 'expired';
+  reason: string;
+  expires_at: string;
+  launched_at?: string | null;
+  launched_channel?: string | null;
+}
+
+export interface CsContactAuthorisationRow {
+  id: string;
+  target_user_id?: string;
+  target_label?: string;
+  agent_user_id: string;
+  agent_name: string | null;
+  granted_by_name: string | null;
+  reason: string;
+  allowed_channels: InteractionChannel[];
+  is_single_use: boolean;
+  status: 'active' | 'launched' | 'used' | 'revoked' | 'expired';
+  expires_at: string;
+  launched_at: string | null;
+  used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface CsProtectionAuditLogRow {
+  id: string;
+  target_user_id?: string;
+  target_label?: string;
+  action_type:
+    | 'marked_do_not_touch'
+    | 'unmarked_do_not_touch'
+    | 'authorisation_granted'
+    | 'authorisation_revoked'
+    | 'authorised_contact_launched'
+    | 'authorised_interaction_recorded';
+  actor_name: string;
+  agent_user_id?: string | null;
+  agent_name?: string | null;
+  reason: string | null;
+  details: Record<string, any>;
+  created_at: string;
+}
+
+export interface AdminCsDoNotTouchLedger {
+  accounts: Array<{
+    user_id: string;
+    subject_kind: SubjectKind;
+    display_name: string | null;
+    store_name: string | null;
+    email: string | null;
+    phone: string | null;
+    lifecycle_stage: LifecycleStageKey;
+    lifecycle_stage_label: string;
+    stage_group: string;
+    stage_group_label: string;
+    attention_state: AttentionState;
+    protected_reason: string | null;
+    protected_by: string | null;
+    protected_by_name: string | null;
+    protected_at: string | null;
+    active_authorisations_count: number;
+  }>;
+  opted_out_accounts: Array<{
+    user_id: string;
+    store_name: string | null;
+    lifecycle_stage: LifecycleStageKey;
+    updated_at: string;
+  }>;
+  authorisations: CsContactAuthorisationRow[];
+  audit_logs: CsProtectionAuditLogRow[];
 }
 
 export interface CsStageDirectoryItem {
@@ -161,6 +241,11 @@ export interface CsStageDirectoryItem {
   customer_opted_out: boolean;
   do_not_contact: boolean;
   is_protected: boolean;
+  protected_reason?: string | null;
+  protected_by?: string | null;
+  protected_by_name?: string | null;
+  protected_at?: string | null;
+  my_active_authorisation?: CsActiveAuthorisation | null;
   has_open_escalation: boolean;
   has_open_support_case: boolean;
   assigned_agent_id: string | null;
@@ -232,6 +317,11 @@ export interface CsCustomerDossier {
     customer_opted_out: boolean;
     is_protected: boolean;
     protected_reason: string | null;
+    protected_by?: string | null;
+    protected_by_name?: string | null;
+    protected_at?: string | null;
+    can_manage_do_not_touch?: boolean;
+    my_active_authorisation?: CsActiveAuthorisation | null;
     joined_at: string;
   };
   progress: {
@@ -313,6 +403,8 @@ export interface CsCustomerDossier {
     trigger_source: string;
     created_at: string;
   }>;
+  authorisations?: CsContactAuthorisationRow[];
+  protection_audit_logs?: CsProtectionAuditLogRow[];
 }
 
 export interface CsInternalGuide {
@@ -439,6 +531,7 @@ export interface AdminCsOverview {
     overdue: number;
     escalated: number;
     opted_out: number;
+    do_not_touch?: number;
     protected_accounts: number;
     unread_alerts: number;
   };
@@ -578,6 +671,7 @@ export interface AdminCsIntelligenceReport {
     is_protected: boolean;
     customer_opted_out: boolean;
     protected_reason: string | null;
+    protected_at?: string | null;
   }>;
 }
 
@@ -609,19 +703,19 @@ export const LIFECYCLE_STAGE_META: Record<
     goal: 'Publish minimum qualifying listings with real photos.',
     badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
   },
-  catalogue_growth: {
-    key: 'catalogue_growth',
-    shortLabel: 'Catalogue Growth',
-    fullLabel: 'Catalogue Depth & Readiness',
-    goal: 'Grow full product depth across categories (sleeping stock counts toward effort).',
-    badgeClass: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30',
-  },
   wallet_promo: {
     key: 'wallet_promo',
     shortLabel: 'Wallet & Promo',
     fullLabel: 'Zitro Coin Funding & Promotion Setup',
     goal: 'Fund Zitro Coin Wallet and activate Promote Listing tuner.',
     badgeClass: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+  },
+  catalogue_growth: {
+    key: 'catalogue_growth',
+    shortLabel: 'Catalogue Growth',
+    fullLabel: 'Catalogue Depth & Readiness',
+    goal: 'Grow full product depth across categories (sleeping stock counts toward effort).',
+    badgeClass: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30',
   },
   visibility_promo: {
     key: 'visibility_promo',
@@ -668,10 +762,15 @@ export const ATTENTION_META: Record<
     badgeClass: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
     priority: 5,
   },
+  do_not_touch: {
+    label: 'Do Not Touch',
+    badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+    priority: 6,
+  },
   opted_out: {
     label: 'Opted Out',
     badgeClass: 'bg-zinc-500/15 text-zinc-400 border-zinc-500/30',
-    priority: 6,
+    priority: 7,
   },
 };
 
@@ -869,7 +968,8 @@ export function formatAttentionTiming(
   dueAt: string | null | undefined,
   nowMs = Date.now(),
 ): string {
-  if (attentionState === 'opted_out') return 'Do Not Contact';
+  if (attentionState === 'opted_out') return 'Opted Out';
+  if (attentionState === 'do_not_touch') return 'Do Not Touch';
   if (attentionState === 'completed') return 'Protected Account';
   if (attentionState === 'escalated') return 'Escalation / Ticket Open';
   if (!dueAt) return 'Active';
@@ -896,6 +996,21 @@ export function friendlyCsError(err: unknown): string {
   }
   if (raw.includes('CS_TERRITORY_OVERLAP')) {
     return 'This territory overlaps another active operational representative. Select an unassigned state, city, or locality, or use National Oversight.';
+  }
+  if (raw.includes('DO_NOT_TOUCH_RESTRICTED')) {
+    return 'This account is marked Do Not Touch by the Founder. Outreach is disabled unless the Founder grants explicit Contact Authorisation.';
+  }
+  if (raw.includes('FOUNDER_OR_OWNER_REQUIRED')) {
+    return 'Only the Founder / Owner can manage Do Not Touch restrictions and Contact Authorisations.';
+  }
+  if (raw.includes('DO_NOT_TOUCH_REASON_REQUIRED')) {
+    return 'Enter a clear reason before marking an account Do Not Touch.';
+  }
+  if (raw.includes('AUTHORISATION_REASON_REQUIRED')) {
+    return 'Enter a clear authorisation reason (minimum 3 characters).';
+  }
+  if (raw.includes('TARGET_NOT_DO_NOT_TOUCH')) {
+    return 'Contact Authorisation applies only to accounts currently marked Do Not Touch.';
   }
   if (raw.includes('CUSTOMER_MARKED_DO_NOT_CONTACT')) {
     return 'Outreach is disabled because this customer opted out (Do Not Contact). You can still log an Internal Observation.';
@@ -985,6 +1100,7 @@ export function fetchCsStageDirectory(params: {
   subject_kind?: SubjectKind | null;
   attention?: AttentionState | null;
   unread_only?: boolean;
+  protected_only?: boolean;
   q?: string | null;
   limit?: number;
   offset?: number;
@@ -1000,6 +1116,7 @@ export function fetchCsStageDirectory(params: {
     p_limit: params.limit ?? 30,
     p_offset: params.offset ?? 0,
     p_support_view: params.support_view ?? false,
+    p_protected_only: params.protected_only ?? false,
   });
 }
 
@@ -1328,6 +1445,38 @@ export function setAdminCsProtection(
   return csRpc<void>('admin_cs_set_protection', {
     p_target_user_id: targetUserId,
     p_is_protected: isProtected,
+    p_reason: reason ?? null,
+  });
+}
+
+export function fetchAdminCsDoNotTouchLedger(): Promise<AdminCsDoNotTouchLedger> {
+  return csRpc<AdminCsDoNotTouchLedger>('admin_cs_do_not_touch_ledger');
+}
+
+export function grantAdminCsContactAuthorisation(input: {
+  targetUserId: string;
+  agentUserId: string;
+  reason: string;
+  channels: InteractionChannel[];
+  isSingleUse: boolean;
+  expiresInHours: number;
+}): Promise<string> {
+  return csRpc<string>('admin_cs_grant_contact_authorisation', {
+    p_target_user_id: input.targetUserId,
+    p_agent_user_id: input.agentUserId,
+    p_reason: input.reason,
+    p_channels: input.channels,
+    p_is_single_use: input.isSingleUse,
+    p_expires_in_hours: input.expiresInHours,
+  });
+}
+
+export function revokeAdminCsContactAuthorisation(
+  authorisationId: string,
+  reason?: string | null,
+): Promise<void> {
+  return csRpc<void>('admin_cs_revoke_contact_authorisation', {
+    p_authorisation_id: authorisationId,
     p_reason: reason ?? null,
   });
 }

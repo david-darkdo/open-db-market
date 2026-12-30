@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Headset,
   LayoutDashboard,
+  Lock,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -74,6 +75,7 @@ function CustomerServiceWorkspacePage() {
   const [stageGroup, setStageGroup] = useState<string>('');
   const [attentionFilter, setAttentionFilter] = useState<AttentionState | ''>('');
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [protectedOnly, setProtectedOnly] = useState(false);
   const [subjectKind, setSubjectKind] = useState<SubjectKind | ''>('');
   const [queryText, setQueryText] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -145,6 +147,7 @@ function CustomerServiceWorkspacePage() {
       stageGroup,
       attentionFilter,
       unreadOnly,
+      protectedOnly,
       subjectKind,
       debouncedQuery,
       pageOffset,
@@ -152,11 +155,12 @@ function CustomerServiceWorkspacePage() {
     enabled: Boolean(summary?.identity.is_agent) && activeMore === null,
     queryFn: () =>
       fetchCsStageDirectory({
-        stage: activeStage,
-        group: stageGroup || null,
+        stage: protectedOnly ? null : activeStage,
+        group: protectedOnly ? null : stageGroup || null,
         subject_kind: subjectKind || null,
         attention: attentionFilter || null,
         unread_only: unreadOnly,
+        protected_only: protectedOnly,
         q: debouncedQuery || null,
         limit: PAGE_SIZE,
         offset: pageOffset,
@@ -226,12 +230,13 @@ function CustomerServiceWorkspacePage() {
                 type="button"
                 onClick={() => {
                   setActiveMore(null);
+                  setProtectedOnly(false);
                   setActiveStage(st.key);
                   setStageGroup('');
                   setPageOffset(0);
                 }}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition ${
-                  selected
+                  selected && !protectedOnly
                     ? 'border-primary bg-primary text-primary-foreground shadow-xs'
                     : 'border-border/80 bg-card text-foreground/85 hover:border-primary/40 hover:bg-secondary'
                 }`}
@@ -354,8 +359,8 @@ function CustomerServiceWorkspacePage() {
           <SettingsAndGuideMoreView summary={summary} />
         ) : (
           <div className="space-y-3.5">
-            {/* Dynamic Backend Stage Groups */}
-            {currentStageMeta && (
+            {/* Dynamic Backend Stage Groups (hidden only when viewing global Do Not Touch cross-stage filter) */}
+            {currentStageMeta && !protectedOnly && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -392,6 +397,30 @@ function CustomerServiceWorkspacePage() {
               </div>
             )}
 
+            {protectedOnly && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <Lock className="size-3.5 shrink-0 text-rose-400" />
+                  <span className="font-bold text-rose-300">
+                    Global Do Not Touch Filter (All Stages)
+                  </span>
+                  <span className="text-muted-foreground">
+                    — Accounts retain their real lifecycle stage; outreach is locked unless Founder grants Contact Authorisation.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProtectedOnly(false);
+                    setPageOffset(0);
+                  }}
+                  className="font-bold text-foreground underline"
+                >
+                  Back to Stage Queue
+                </button>
+              </div>
+            )}
+
             {/* Search, Type & Attention Filters */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[200px] flex-1">
@@ -417,6 +446,7 @@ function CustomerServiceWorkspacePage() {
                 <option value="overdue">Overdue Only</option>
                 <option value="due_soon">Due Soon (Warning)</option>
                 <option value="on_track">On Track</option>
+                <option value="do_not_touch">Do Not Touch (Founder)</option>
                 <option value="completed">Protected</option>
                 <option value="opted_out">Opted Out</option>
               </select>
@@ -433,6 +463,24 @@ function CustomerServiceWorkspacePage() {
                 <option value="product_merchant">Product Merchants</option>
                 <option value="service_provider">Service Providers</option>
               </select>
+
+              {((summary.counters.do_not_touch_total ?? 0) > 0 || protectedOnly) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProtectedOnly((v) => !v);
+                    setPageOffset(0);
+                  }}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${
+                    protectedOnly
+                      ? 'border-rose-500 bg-rose-500/20 text-rose-200'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Lock className="size-3" />
+                  <span>Do Not Touch ({summary.counters.do_not_touch_total ?? 0})</span>
+                </button>
+              )}
 
               <button
                 type="button"
