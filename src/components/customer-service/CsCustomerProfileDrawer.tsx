@@ -219,6 +219,32 @@ export function CsCustomerProfileDrawer({
       )
     : '';
 
+  const activeAuth = id?.my_active_authorisation ?? null;
+  const isDoNotTouch = Boolean(id?.is_protected);
+  const canRecordAuthorisedOutreach = Boolean(
+    !id?.customer_opted_out &&
+      (!isDoNotTouch || (activeAuth && (activeAuth.status === 'active' || activeAuth.status === 'launched'))),
+  );
+  const canLaunchChannel = (ch: 'whatsapp_chat' | 'phone_call') => {
+    if (id?.customer_opted_out) return false;
+    if (!isDoNotTouch) return true;
+    return Boolean(activeAuth && activeAuth.status === 'active' && activeAuth.allowed_channels.includes(ch));
+  };
+
+  useEffect(() => {
+    if (!id) return;
+    if (!canRecordAuthorisedOutreach) {
+      setEntryType('internal_observation');
+    } else if (
+      isDoNotTouch &&
+      activeAuth &&
+      activeAuth.allowed_channels.length > 0 &&
+      !activeAuth.allowed_channels.includes(channel)
+    ) {
+      setChannel(activeAuth.allowed_channels[0]);
+    }
+  }, [id?.user_id, id?.is_protected, id?.customer_opted_out, activeAuth?.id, activeAuth?.status]);
+
   const phone = id?.phone || id?.whatsapp_e164 || id?.call_phone_e164;
   const waUrl = whatsappChatUrl(phone, suggestedScript);
   const dialUrl = telUrl(phone);
@@ -233,6 +259,10 @@ export function CsCustomerProfileDrawer({
     }
     if (id?.customer_opted_out) {
       toast.error('Outreach blocked: Customer opted out (Do Not Contact).');
+      return;
+    }
+    if (isDoNotTouch && (!activeAuth || activeAuth.status !== 'active' || !activeAuth.allowed_channels.includes(ch))) {
+      toast.error('Outreach blocked: Do Not Touch requires active Founder Contact Authorisation for this channel.');
       return;
     }
     try {
@@ -279,7 +309,12 @@ export function CsCustomerProfileDrawer({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {waUrl && !id?.customer_opted_out && (
+            {isDoNotTouch && !canLaunchChannel('whatsapp_chat') && !canLaunchChannel('phone_call') && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-300">
+                <Lock className="size-3" /> {activeAuth?.status === 'launched' ? 'Log Call / Chat' : 'Do Not Touch'}
+              </span>
+            )}
+            {waUrl && canLaunchChannel('whatsapp_chat') && (
               <Button
                 size="sm"
                 className="rounded-full bg-emerald-600 text-xs text-white hover:bg-emerald-700"
@@ -288,7 +323,7 @@ export function CsCustomerProfileDrawer({
                 <MessageCircle className="size-3.5" /> WhatsApp
               </Button>
             )}
-            {dialUrl && !id?.customer_opted_out && (
+            {dialUrl && canLaunchChannel('phone_call') && (
               <Button
                 size="sm"
                 variant="outline"
@@ -317,21 +352,59 @@ export function CsCustomerProfileDrawer({
 
           {dossier && id && sit && (
             <>
-              {/* Opt-Out or Protected Banner */}
-              {(id.customer_opted_out || id.is_protected) && (
-                <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-                  <Lock className="mt-0.5 size-4 shrink-0 text-amber-400" />
+              {/* Customer Opt-Out Banner (strictly distinct from Founder Do Not Touch) */}
+              {id.customer_opted_out && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-zinc-500/40 bg-zinc-500/10 p-3 text-xs">
+                  <Lock className="mt-0.5 size-4 shrink-0 text-zinc-300" />
                   <div>
-                    <p className="font-bold text-amber-300">
-                      {id.customer_opted_out
-                        ? 'Customer Opted Out — Do Not Contact Enforced'
-                        : 'Protected Account — Admin Exception Enabled'}
+                    <p className="font-bold text-zinc-200">
+                      Customer Opted Out — Do Not Contact Enforced
                     </p>
                     <p className="mt-0.5 text-muted-foreground">
-                      {id.protected_reason ||
-                        'Outreach launches are blocked. Internal observations remain available.'}
+                      This customer declined outreach. Direct contact is disabled; Internal Notes and Support Tickets remain available.
                     </p>
                   </div>
+                </div>
+              )}
+
+              {/* Founder Do Not Touch Banner & Contact Authorisation State */}
+              {id.is_protected && (
+                <div className="space-y-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <Lock className="mt-0.5 size-4 shrink-0 text-rose-400" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-extrabold text-rose-300">
+                        Founder Restriction: Do Not Touch
+                      </p>
+                      <p className="mt-0.5 font-medium text-foreground">
+                        {id.protected_reason || 'Founder restricted outreach for this account.'}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Marked by {id.protected_by_name || 'Founder'}
+                        {id.protected_at ? ` on ${new Date(id.protected_at).toLocaleString()}` : ''} •
+                        Internal Notes, History &amp; Support/Escalations remain open.
+                      </p>
+                    </div>
+                  </div>
+
+                  {activeAuth && (
+                    <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-2.5 text-xs">
+                      <p className="font-bold text-emerald-300">
+                        Founder Contact Authorisation {activeAuth.status === 'launched' ? '— Launch Logged (Record Outcome Below)' : 'Active'}
+                      </p>
+                      <p className="mt-0.5 text-foreground">
+                        {activeAuth.reason}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Mode: {activeAuth.is_single_use ? 'Single-use outreach' : 'Time-window access'} •
+                        Channels: {activeAuth.allowed_channels.map((c) => c.replace('_', ' ')).join(', ')} •
+                        Expires {new Date(activeAuth.expires_at).toLocaleString()}
+                      </p>
+                      <p className="mt-0.5 text-[10px] font-semibold text-emerald-300/90">
+                        Do Not Touch protection stays enabled after this authorised outreach completes.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -670,21 +743,34 @@ export function CsCustomerProfileDrawer({
                       ['customer_feedback', 'Log Feedback Only'],
                       ['internal_observation', 'Internal Note'],
                     ] as const
-                  ).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setEntryType(val)}
-                      className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                        entryType === val
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border bg-secondary/60 text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
+                  ).map(([val, lbl]) => {
+                    const outreachBlockedForVal =
+                      val !== 'internal_observation' && !canRecordAuthorisedOutreach && !correctsEntryId;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        disabled={outreachBlockedForVal}
+                        onClick={() => setEntryType(val)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                          outreachBlockedForVal
+                            ? 'cursor-not-allowed border-border/50 bg-secondary/30 text-muted-foreground/50'
+                            : entryType === val
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border bg-secondary/60 text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {outreachBlockedForVal && <Lock className="size-3" />}
+                        <span>{lbl}</span>
+                      </button>
+                    );
+                  })}
                 </div>
+                {!canRecordAuthorisedOutreach && !correctsEntryId && (
+                  <p className="mb-2.5 rounded-lg border border-rose-500/30 bg-rose-500/5 px-2.5 py-1.5 text-[11px] text-rose-300">
+                    Outreach logging is locked ({id.customer_opted_out ? 'Customer Opted Out' : 'Do Not Touch by Founder'}). Internal Notes remain active.
+                  </p>
+                )}
 
                 {correctsEntryId && (
                   <div className="mb-2 flex items-center justify-between rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs text-sky-300">
@@ -707,7 +793,13 @@ export function CsCustomerProfileDrawer({
                         onChange={(e) => setChannel(e.target.value as InteractionChannel)}
                         className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
                       >
-                        {INTERACTION_CHANNEL_OPTIONS.map((c) => (
+                        {INTERACTION_CHANNEL_OPTIONS.filter(
+                          (c) =>
+                            !isDoNotTouch ||
+                            !activeAuth ||
+                            activeAuth.status === 'launched' ||
+                            activeAuth.allowed_channels.includes(c.value),
+                        ).map((c) => (
                           <option key={c.value} value={c.value}>
                             {c.label}
                           </option>

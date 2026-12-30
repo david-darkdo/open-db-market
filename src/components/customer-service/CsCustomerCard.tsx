@@ -3,9 +3,10 @@ import {
   CheckCircle2,
   Coins,
   ExternalLink,
+  Lock,
   MessageCircle,
   Phone,
-  ShieldCheck,
+  ShieldAlert,
   Sparkles,
   Store,
   User,
@@ -14,6 +15,7 @@ import {
   ATTENTION_META,
   CS_TEMPLATES,
   formatAttentionTiming,
+  friendlyCsError,
   logCsContactLaunch,
   telUrl,
   whatsappChatUrl,
@@ -43,6 +45,15 @@ export function CsCustomerCard({
   );
   const callHref = telUrl(item.phone);
 
+  const optOutBlocked = Boolean(item.customer_opted_out || item.do_not_contact);
+  const auth = item.my_active_authorisation ?? null;
+  const doNotTouchLocked = Boolean(item.is_protected);
+  const canLaunchChannel = (ch: 'whatsapp_chat' | 'phone_call') => {
+    if (optOutBlocked) return false;
+    if (!doNotTouchLocked) return true;
+    return Boolean(auth && auth.status === 'active' && auth.allowed_channels.includes(ch));
+  };
+
   const handleQuickLaunch = async (
     e: React.MouseEvent,
     channel: 'whatsapp_chat' | 'phone_call',
@@ -53,15 +64,20 @@ export function CsCustomerCard({
       toast.error('No valid phone number on file for this customer.');
       return;
     }
-    if (item.customer_opted_out || item.do_not_contact) {
+    if (optOutBlocked) {
       toast.error('Outreach disabled: customer opted out (Do Not Contact).');
+      return;
+    }
+    if (!canLaunchChannel(channel)) {
+      toast.error('Account marked Do Not Touch by Founder. Outreach requires explicit Contact Authorisation.');
       return;
     }
     try {
       await logCsContactLaunch(item.user_id, channel);
       onLaunchLogged?.();
-    } catch {
-      // Do not block opening dialer/WhatsApp if telemetry fails transiently
+    } catch (err) {
+      toast.error(friendlyCsError(err));
+      return;
     }
     window.open(href, '_blank', 'noopener,noreferrer');
   };
@@ -100,8 +116,13 @@ export function CsCustomerCard({
               </span>
             </span>
             {item.is_protected && (
-              <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                <ShieldCheck className="size-2.5" /> Protected
+              <span className="inline-flex items-center gap-0.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                <Lock className="size-2.5" /> Do Not Touch
+              </span>
+            )}
+            {item.is_protected && auth && (
+              <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                <ShieldAlert className="size-2.5" /> {auth.status === 'launched' ? 'Log Outcome' : 'Authorised'}
               </span>
             )}
           </div>
@@ -189,7 +210,12 @@ export function CsCustomerCard({
               <ExternalLink className="size-3" /> Showroom
             </a>
           )}
-          {callHref && !item.customer_opted_out && !item.do_not_contact && (
+          {doNotTouchLocked && !canLaunchChannel('phone_call') && !canLaunchChannel('whatsapp_chat') && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[10px] font-bold text-rose-300">
+              <Lock className="size-2.5" /> {auth?.status === 'launched' ? 'Open Profile to Log' : 'Outreach Locked'}
+            </span>
+          )}
+          {callHref && canLaunchChannel('phone_call') && (
             <button
               type="button"
               onClick={(e) => handleQuickLaunch(e, 'phone_call', callHref)}
@@ -198,7 +224,7 @@ export function CsCustomerCard({
               <Phone className="size-3" /> Call
             </button>
           )}
-          {waHref && !item.customer_opted_out && !item.do_not_contact && (
+          {waHref && canLaunchChannel('whatsapp_chat') && (
             <button
               type="button"
               onClick={(e) => handleQuickLaunch(e, 'whatsapp_chat', waHref)}

@@ -62,13 +62,13 @@ describe('Customer Lifecycle & Support Service Layer', () => {
     expect(telUrl('+2348031234567')).toBe('tel:+2348031234567');
   });
 
-  it('provides all 6 Zitro Coin aligned stage templates without legacy subscription pricing', () => {
+  it('provides all 6 Zitro Coin aligned stage templates in the corrected lifecycle progression order', () => {
     const stages = Object.keys(LIFECYCLE_STAGE_META) as LifecycleStageKey[];
     expect(stages).toEqual([
       'business_setup',
       'product_activation',
-      'catalogue_growth',
       'wallet_promo',
+      'catalogue_growth',
       'visibility_promo',
       'growth_retention',
     ]);
@@ -105,9 +105,10 @@ describe('Customer Lifecycle & Support Service Layer', () => {
     expect(sleepingMsg).toContain('safely preserved');
   });
 
-  it('formats 7-day attention deadline timing accurately', () => {
+  it('formats 7-day attention deadline timing and Do Not Touch accurately', () => {
     const now = Date.parse('2026-12-29T12:00:00Z');
-    expect(formatAttentionTiming('opted_out', null, now)).toBe('Do Not Contact');
+    expect(formatAttentionTiming('opted_out', null, now)).toBe('Opted Out');
+    expect(formatAttentionTiming('do_not_touch', null, now)).toBe('Do Not Touch');
     expect(formatAttentionTiming('completed', null, now)).toBe('Protected Account');
     expect(formatAttentionTiming('escalated', null, now)).toBe('Escalation / Ticket Open');
     expect(formatAttentionTiming('overdue', '2026-12-27T12:00:00Z', now)).toBe('2d overdue');
@@ -121,6 +122,9 @@ describe('Customer Lifecycle & Support Service Layer', () => {
     expect(friendlyCsError(new Error('CS_DISPLAY_NAME_REQUIRED'))).toContain('CS Display Name');
     expect(friendlyCsError(new Error('CS_TERRITORY_OVERLAP: conflict'))).toContain('National Oversight');
     expect(friendlyCsError(new Error('CUSTOMER_MARKED_DO_NOT_CONTACT'))).toContain('Internal Observation');
+    expect(friendlyCsError(new Error('DO_NOT_TOUCH_RESTRICTED'))).toContain('Founder');
+    expect(friendlyCsError(new Error('FOUNDER_OR_OWNER_REQUIRED'))).toContain('Founder / Owner');
+    expect(friendlyCsError(new Error('DO_NOT_TOUCH_REASON_REQUIRED'))).toContain('reason');
     expect(friendlyCsError(new Error('IMMUTABLE_CS_RECORD'))).toContain('Add Correction');
   });
 
@@ -154,6 +158,21 @@ describe('Customer Lifecycle & Support Service Layer', () => {
     expect(supaSql).toContain('public.admin_save_customer_service_representative_v2');
     expect(supaSql).toContain('IMMUTABLE_CS_RECORD');
     expect(supaSql).toContain('zitro-cs-attention-worker');
+
+    const supaCorrSql = readFileSync(
+      'supabase/migrations/20261230070000_cs_lifecycle_progression_and_do_not_touch.sql',
+      'utf8',
+    );
+    const drizzleCorrSql = readFileSync(
+      'drizzle/migrations/0137_cs_lifecycle_progression_and_do_not_touch.sql',
+      'utf8',
+    );
+    expect(drizzleCorrSql).toBe(supaCorrSql);
+    expect(supaCorrSql).toContain('cs_contact_authorisations');
+    expect(supaCorrSql).toContain('cs_protection_audit_logs');
+    expect(supaCorrSql).toContain('_cs_consume_outreach_permission');
+    expect(supaCorrSql).toContain('FOUNDER_OR_OWNER_REQUIRED');
+    expect(supaCorrSql).toContain('DO_NOT_TOUCH_RESTRICTED');
   });
 
   it('renders clean stage pills directly without clutter banner above stages on /customer-service', () => {
