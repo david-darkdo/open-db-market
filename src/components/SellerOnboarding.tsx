@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BriefcaseBusiness, Camera, Gift, ImagePlus, Package, UserRound, Wrench } from 'lucide-react';
+import { BriefcaseBusiness, Camera, ImagePlus, Package, UserRound, Wrench } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -96,7 +96,6 @@ function clearOnboardingDraft(userId?: string) {
 export function SellerOnboarding({ onDone }: { onDone: () => void }) {
   const { user } = useAuth();
   const qc = useQueryClient();
-  const [createdSeller, setCreatedSeller] = useState<{ id: string; slug: string } | null>(null);
   const initialDraft = readOnboardingDraft(user?.id);
   const [step, setStep] = useState(initialDraft?.step ?? 0);
   const [identity, setIdentity] = useState<'personal' | 'business' | ''>(initialDraft?.identity ?? '');
@@ -117,7 +116,6 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
   const [socialUrl,setSocialUrl]=useState('');
   const [photoFiles,setPhotoFiles]=useState<{avatar?:File;cover?:File}>({});
   const [editingPhoto,setEditingPhoto]=useState<{role:'avatar'|'cover';file:File}|null>(null);
-  const [photoInputs] = useState({avatar:{current:null as HTMLInputElement|null},cover:{current:null as HTMLInputElement|null}});
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -219,8 +217,6 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
       setBusy(false);
     }
   };
-
-  if (createdSeller) return null;
 
   const canContinue = step === 0 ? !!identity : step === 1 ? !!mode : step === 2 ? !!niche : !busy;
   const nextStep = () => setStep((s) => Math.min(3, s + 1));
