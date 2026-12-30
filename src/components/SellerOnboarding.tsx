@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { normalizeInternationalPhone } from '@/lib/format';
 import { InternationalPhoneInput } from '@/components/InternationalPhoneInput';
 import { parseDbError } from '@/lib/db-errors';
-import { ShowroomProfileEditor } from '@/components/ShowroomProfileEditor';
+import { OnboardingShowroomProfileSetup } from '@/components/OnboardingShowroomProfileSetup';
 import { slugify } from '@/lib/seller';
 import {
   LocationSelector,
@@ -201,17 +201,17 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
     }
   };
 
-  if (createdSeller) return <ShowroomProfileEditor sellerId={createdSeller.id} slug={createdSeller.slug} onDone={() => { void qc.invalidateQueries({ queryKey: ['my-seller'] }); onDone(); }} />;
+  if (createdSeller) return <OnboardingShowroomProfileSetup sellerId={createdSeller.id} slug={createdSeller.slug} onDone={() => { void qc.invalidateQueries({ queryKey: ['my-seller'] }); onDone(); }} />;
 
   const canContinue = step === 0 ? !!identity : step === 1 ? !!mode : step === 2 ? !!niche : !busy;
   const nextStep = () => setStep((s) => Math.min(3, s + 1));
 
   return (
-    <div className="relative -mx-4 flex min-h-[calc(100dvh-8rem)] flex-col bg-background sm:mx-0 sm:min-h-[620px] sm:rounded-2xl sm:border sm:bg-card">
-      <header className="sticky top-0 z-20 border-b bg-background/95 px-4 py-4 backdrop-blur sm:rounded-t-2xl">
+    <div className="relative -mx-0 flex h-full min-h-0 flex-col overflow-hidden bg-background sm:rounded-2xl sm:border sm:bg-card">
+      <header className="shrink-0 border-b bg-background px-4 py-3 sm:rounded-t-2xl">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3"><div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">SELLER SETUP</p><h2 className="mt-1 text-sm font-semibold">Step {step + 1} of 4</h2></div><div className="flex gap-1.5" aria-label={`Step ${step + 1} of 4`}>{[0,1,2,3].map((n)=><span key={n} className={`h-1.5 w-8 rounded-full ${n <= step ? 'bg-primary' : 'bg-muted'}`} />)}</div></div>
       </header>
-      <div className="mx-auto w-full max-w-2xl flex-1 space-y-5 overflow-y-auto px-4 py-6 pb-28">
+      <div className="mx-auto w-full min-h-0 max-w-2xl flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4">
       {step === 0 && (
         <section className="space-y-3">
           <h2 className="text-2xl font-semibold tracking-tight">Choose your seller identity</h2>
@@ -359,7 +359,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
         </section>
       )}
       </div>
-      <footer className="sticky bottom-0 z-20 border-t bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:rounded-b-2xl"><div className="mx-auto flex max-w-2xl items-center justify-between gap-3"><Button type="button" variant="outline" disabled={step===0 || busy} onClick={() => setStep((s)=>Math.max(0,s-1))}>Back</Button>{step < 3 ? <Button type="button" disabled={!canContinue} onClick={nextStep}>Continue</Button> : <Button type="button" disabled={busy} onClick={() => void submit()}>{busy ? 'Creating showroom…' : 'Create showroom'}</Button>}</div>{error && <p role="alert" className="mx-auto mt-2 max-w-2xl text-sm text-destructive">{error}</p>}</footer>
+      <footer className="z-20 shrink-0 border-t bg-background px-4 py-3 sm:rounded-b-2xl"><div className="mx-auto flex max-w-2xl items-center justify-between gap-3"><Button type="button" variant="outline" disabled={step===0 || busy} onClick={() => setStep((s)=>Math.max(0,s-1))}>Back</Button>{step < 3 ? <Button type="button" disabled={!canContinue} onClick={nextStep}>Continue</Button> : <Button type="button" disabled={busy} onClick={() => void submit()}>{busy ? 'Creating showroom…' : 'Create showroom'}</Button>}</div>{error && <p role="alert" className="mx-auto mt-2 max-w-2xl text-sm text-destructive">{error}</p>}</footer>
     </div>
   );
 }
