@@ -10,9 +10,8 @@ import { InternationalPhoneInput } from '@/components/InternationalPhoneInput';
 import { ImageEditor } from '@/components/ImageEditor';
 import { supabase } from '@/integrations/supabase/client';
 import { normalizeInternationalPhone, publicMediaUrl } from '@/lib/format';
-import { uploadMedia, validateImage, IMAGE_ACCEPT, MAX_IMAGE_BYTES } from '@/lib/seller';
+import { uploadMedia, validateImage, IMAGE_ACCEPT } from '@/lib/seller';
 import { parseDbError } from '@/lib/db-errors';
-import { FileDropzone } from '@/components/FileDropzone';
 import { SellerLocationPinPicker } from '@/components/map/SellerLocationPinPicker';
 
 type SocialPlatform = 'facebook' | 'instagram' | 'tiktok' | 'youtube';
