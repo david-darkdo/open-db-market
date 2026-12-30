@@ -419,7 +419,7 @@ export function ListingConversationRoom({
   return (
     <div className="mx-auto flex h-[calc(100dvh-3.5rem)] w-full max-w-4xl flex-col bg-background md:border-x md:border-border/60">
       {/* ================================================================ */}
-      {/* AREA A: Sticky Conversation Header + Seller Info + Gift Seller   */}
+      {/* AREA A: Sticky Conversation Header + Seller Info */}
       {/* ================================================================ */}
       <header className="shrink-0 border-b bg-card/95 backdrop-blur px-3 py-2.5 sm:px-5 sm:py-3">
         <div className="flex items-center justify-between gap-2">
@@ -505,25 +505,7 @@ export function ListingConversationRoom({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            {ctx.is_viewer_seller ? (
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary">
-                <Store className="size-3" />
-                <span>Your Listing</span>
-              </span>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                onClick={openSellerGiftModal}
-                className="h-8 sm:h-9 rounded-xl bg-amber-500 px-2.5 sm:px-3.5 text-xs font-extrabold text-amber-950 hover:bg-amber-400 shadow-xs"
-              >
-                <Gift className="size-3.5 sm:mr-1.5" />
-                <span className="hidden sm:inline">Gift Seller</span>
-                <span className="sm:hidden ml-1">Gift</span>
-              </Button>
-            )}
-          </div>
+          {ctx.is_viewer_seller && <span className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary"><Store className="size-3"/><span>Your Listing</span></span>}
         </div>
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-1.5 text-[11px] text-muted-foreground">
@@ -792,6 +774,7 @@ export function ListingConversationRoom({
                 </span>
               </div>
 
+              {!ctx.is_viewer_seller && <Button type="button" variant="outline" size="icon" aria-label="Gift seller Zitro Coins" onClick={openSellerGiftModal} className="h-11 w-11 shrink-0 rounded-xl border-amber-500/40 text-amber-600 hover:bg-amber-500/10"><Gift className="size-5"/></Button>}
               <Button
                 type="submit"
                 disabled={posting || !composerBody.trim()}
