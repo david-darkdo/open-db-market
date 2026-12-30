@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BriefcaseBusiness, Package, UserRound, Wrench } from 'lucide-react';
+import { BriefcaseBusiness, Camera, Gift, ImagePlus, Package, UserRound, Wrench } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,7 +9,8 @@ import { useAuth } from '@/lib/auth';
 import { normalizeInternationalPhone } from '@/lib/format';
 import { InternationalPhoneInput } from '@/components/InternationalPhoneInput';
 import { parseDbError } from '@/lib/db-errors';
-import { OnboardingShowroomProfileSetup } from '@/components/OnboardingShowroomProfileSetup';
+import { ImageEditor } from '@/components/ImageEditor';
+import { uploadMedia, validateImage, IMAGE_ACCEPT } from '@/lib/seller';
 import { slugify } from '@/lib/seller';
 import {
   LocationSelector,
@@ -21,6 +22,10 @@ import {
 } from '@/components/LocationSelector';
 
 type Mode = 'product' | 'service';
+type SocialPlatform = 'facebook' | 'instagram' | 'tiktok' | 'youtube';
+const normalizeProfileUrl = (raw: string): string | null => { const value=raw.trim(); if(!value)return null; if(value.length>300)throw new Error('URL must be 300 characters or fewer.'); const candidate=/^https?:\\/\\//i.test(value)?value:'https://'+value; let url:URL; try{url=new URL(candidate);}catch{throw new Error('Enter a valid URL.');} if(!['http:','https:'].includes(url.protocol)||!url.hostname||url.username||url.password)throw new Error('Enter a valid website URL.'); return url.toString(); };
+const normalizeProfileSocial = (platform:SocialPlatform,raw:string):string => { const url=normalizeProfileUrl(raw); if(!url)throw new Error('Enter a social profile URL.'); const host=new URL(url).hostname.toLowerCase(); const domains:Record<SocialPlatform,string[]>={facebook:['facebook.com','fb.com'],instagram:['instagram.com'],tiktok:['tiktok.com'],youtube:['youtube.com','youtu.be']}; if(!domains[platform].some(d=>host===d||host.endsWith('.'+d)))throw new Error('The URL domain does not match the selected platform.'); return url; };
+const PHOTO_SPECS={avatar:{label:'Profile picture',aspect:1,round:true,out:800},cover:{label:'Cover picture',aspect:3,round:false,out:1800}} as const;
 const choice = (on: boolean) =>
   `flex w-full items-start gap-3 rounded-xl border p-4 text-left transition ${
     on ? 'border-primary bg-primary/10' : 'bg-card hover:border-primary/50'
@@ -107,6 +112,12 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
   );
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
+  const [websiteUrl,setWebsiteUrl]=useState('');
+  const [socialPlatform,setSocialPlatform]=useState<SocialPlatform|''>('');
+  const [socialUrl,setSocialUrl]=useState('');
+  const [photoFiles,setPhotoFiles]=useState<{avatar?:File;cover?:File}>({});
+  const [editingPhoto,setEditingPhoto]=useState<{role:'avatar'|'cover';file:File}|null>(null);
+  const [photoInputs] = useState({avatar:{current:null as HTMLInputElement|null},cover:{current:null as HTMLInputElement|null}});
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -154,6 +165,9 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
     if (slugify(link || name).length < 3) e['link'] = 'Use at least 3 letters or numbers.';
     if (!wa) e['phone'] = 'Enter a valid WhatsApp number with its country calling code.';
     if (rawCallPhone && !normalizedCallPhone) e['callPhone'] = 'Enter a valid phone number with its country calling code, or leave it empty.';
+    let normalizedWebsite:string|null=null; let normalizedSocial:string|null=null;
+    try { normalizedWebsite=normalizeProfileUrl(websiteUrl); } catch(x) { e['websiteUrl']=x instanceof Error?x.message:'Invalid website URL.'; }
+    try { if(socialUrl.trim()){ if(!socialPlatform)throw new Error('Choose a social platform.'); normalizedSocial=normalizeProfileSocial(socialPlatform,socialUrl); } } catch(x) { e['socialUrl']=x instanceof Error?x.message:'Invalid social profile URL.'; }
     const locErr = validateLocationSelection(loc, ref.data, regionCities, true);
     if (locErr) e['location'] = locErr;
     setErrs(e);
@@ -187,9 +201,14 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
           .eq('seller_id', r.data);
         if (u.error) throw u.error;
       }
+      if (normalizedWebsite !== null || normalizedSocial !== null || socialPlatform) {
+        const profile = await (supabase as any).rpc('update_showroom_profile', { p_seller:r.data, p_name:name.trim(), p_bio:bio.trim(), p_whatsapp:wa!, p_country:loc.country, p_call_phone:normalizedCallPhone, p_city:loc.city || null, p_region:loc.region || null, p_adapt_slug:false, p_website_url:normalizedWebsite, p_social_platform:socialUrl.trim()?socialPlatform:null, p_social_url:normalizedSocial });
+        if(profile.error) throw profile.error;
+      }
+      for (const role of ['avatar','cover'] as const) { const file=photoFiles[role]; if(file) await uploadMedia({target:{kind:'showroom',id:r.data},file,role}); }
       clearOnboardingDraft(user?.id);
-      setCreatedSeller({ id: r.data, slug: slugify(link || name) });
       await qc.invalidateQueries({ queryKey: ['my-seller'] });
+      onDone();
     } catch (x) {
       const parsed = parseDbError(x);
       setError(parsed.message);
@@ -201,7 +220,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
     }
   };
 
-  if (createdSeller) return <OnboardingShowroomProfileSetup sellerId={createdSeller.id} slug={createdSeller.slug} onDone={() => { void qc.invalidateQueries({ queryKey: ['my-seller'] }); onDone(); }} />;
+  if (createdSeller) return null;
 
   const canContinue = step === 0 ? !!identity : step === 1 ? !!mode : step === 2 ? !!niche : !busy;
   const nextStep = () => setStep((s) => Math.min(3, s + 1));
@@ -299,7 +318,7 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
       {step === 3 && (
         <section className="space-y-4">
           <h2 className="text-2xl font-semibold tracking-tight">Set up your showroom</h2>
-          <p className="text-sm text-muted-foreground">Add the details customers need to recognise you and get in touch. You can complete your photos, website and social links in the next profile setup screen.</p>
+          <p className="text-sm text-muted-foreground">Add your showroom details, photos and online presence before creating your showroom.</p>
           <div>
             <Label htmlFor="ob-name">{identity === 'business' ? 'Business name' : 'Your name'}</Label>
             <Input
@@ -341,6 +360,25 @@ export function SellerOnboarding({ onDone }: { onDone: () => void }) {
             }}
             {...(errs['location'] ? { error: errs['location'] } : {})}
           />
+          <section className="space-y-3 rounded-xl border p-3">
+            <div><h3 className="font-semibold">Business photos</h3><p className="text-xs text-muted-foreground">Upload a profile picture and a cover picture for your showroom.</p></div>
+            {(['avatar','cover'] as const).map(role => <div key={role} className="flex items-center gap-3 rounded-lg bg-card p-2">
+              <div className={role==='avatar'?'grid size-16 shrink-0 place-items-center overflow-hidden rounded-full border bg-secondary':'grid h-16 w-24 shrink-0 place-items-center overflow-hidden rounded-md border bg-secondary'}>
+                {photoFiles[role] ? <span className="text-xs font-semibold text-primary">Selected</span> : <ImagePlus className="size-6 text-muted-foreground"/>}
+              </div>
+              <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{PHOTO_SPECS[role].label}</p><p className="text-xs text-muted-foreground">{photoFiles[role]?'Ready to upload':'No image selected'}</p>
+                <input type="file" accept={IMAGE_ACCEPT} className="sr-only" id={`ob-photo-${role}`} disabled={busy||!!editingPhoto} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(!file)return;const invalid=validateImage(file);if(invalid){setError(invalid);return;}setEditingPhoto({role,file});}}/>
+                <Button type="button" size="sm" variant="outline" className="mt-1 h-8" disabled={busy||!!editingPhoto} onClick={()=>document.getElementById(`ob-photo-${role}`)?.click()}><Camera className="mr-1.5 size-3.5"/>Upload / Replace</Button>
+              </div>
+            </div>)}
+            {editingPhoto && <ImageEditor file={editingPhoto.file} aspect={PHOTO_SPECS[editingPhoto.role].aspect} round={PHOTO_SPECS[editingPhoto.role].round} outWidth={PHOTO_SPECS[editingPhoto.role].out} busy={busy} onCancel={()=>setEditingPhoto(null)} onConfirm={file=>{setPhotoFiles(prev=>({...prev,[editingPhoto.role]:file}));setEditingPhoto(null);}}/>}
+          </section>
+          <section className="space-y-3 rounded-xl border p-3">
+            <div><h3 className="font-semibold">Online presence</h3><p className="text-xs text-muted-foreground">Add your website and one social media profile.</p></div>
+            <div><Label htmlFor="ob-website">Website URL</Label><Input id="ob-website" value={websiteUrl} onChange={e=>setWebsiteUrl(e.target.value)} inputMode="url" maxLength={300} placeholder="https://example.com" aria-invalid={!!errs.websiteUrl}/>{errs.websiteUrl&&<p className="text-xs text-destructive">{errs.websiteUrl}</p>}</div>
+            <div><Label htmlFor="ob-social-platform">Social media platform</Label><select id="ob-social-platform" value={socialPlatform} onChange={e=>{setSocialPlatform(e.target.value as SocialPlatform|'');setSocialUrl('');}} className="h-10 w-full rounded-md border bg-card px-3 text-sm"><option value="">Choose a platform</option><option value="facebook">Facebook</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option></select></div>
+            <div><Label htmlFor="ob-social-url">Social profile URL</Label><Input id="ob-social-url" value={socialUrl} onChange={e=>setSocialUrl(e.target.value)} inputMode="url" maxLength={300} placeholder="Paste your profile or channel URL" aria-invalid={!!errs.socialUrl}/>{errs.socialUrl&&<p className="text-xs text-destructive">{errs.socialUrl}</p>}</div>
+          </section>
           <div>
             <Label htmlFor="ob-bio">Description (optional)</Label>
             <textarea
