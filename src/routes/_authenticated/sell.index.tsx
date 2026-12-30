@@ -69,8 +69,6 @@ function SellerCentre() {
   if (!seller) {
     return (
       <main className="mx-auto min-h-[65vh] max-w-5xl px-5 py-12">
-        <Store className="mb-4 size-10 text-primary" />
-        <h1 className="text-3xl font-bold">Seller centre</h1>
         <SellerOnboarding onDone={() => { qc.invalidateQueries({ queryKey: ['my-seller'] }); }} />
       </main>
     );
