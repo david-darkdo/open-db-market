@@ -5,6 +5,7 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   Headset,
   MapPin,
   Search,
@@ -523,7 +524,7 @@ export function MyOverviewMoreView({ summary }: { summary: CsWorkspaceSummary })
 
 function renderGuideContent(content: string) {
   const renderInline = (text: string) =>
-    text.split(/(\\*\\*.*?\\*\\*)/g).map((part, index) =>
+    text.split(/(\*\*.*?\*\*)/g).map((part, index) =>
       part.startsWith('**') && part.endsWith('**') ? (
         <strong key={index} className="font-bold text-foreground">{part.slice(2, -2)}</strong>
       ) : (
@@ -531,16 +532,16 @@ function renderGuideContent(content: string) {
       ),
     );
 
-  return content.split(/\\n{2,}/).map((block, index) => {
-    const lines = block.split('\\n').filter(Boolean);
-    const isBulleted = lines.every((line) => /^-\\s/.test(line));
-    const isNumbered = lines.every((line) => /^\\d+\\.\\s/.test(line));
+  return content.split(/\n{2,}/).map((block, index) => {
+    const lines = block.split('\n').filter(Boolean);
+    const isBulleted = lines.every((line) => /^-\s/.test(line));
+    const isNumbered = lines.every((line) => /^\d+\.\s/.test(line));
 
     if (isBulleted) {
       return (
         <ul key={index} className="ml-4 list-disc space-y-1.5 marker:text-primary">
           {lines.map((line, lineIndex) => (
-            <li key={lineIndex} className="pl-1">{renderInline(line.replace(/^-\\s/, ''))}</li>
+            <li key={lineIndex} className="pl-1">{renderInline(line.replace(/^-\s/, ''))}</li>
           ))}
         </ul>
       );
@@ -550,7 +551,7 @@ function renderGuideContent(content: string) {
       return (
         <ol key={index} className="ml-4 list-decimal space-y-1.5 marker:font-bold marker:text-primary">
           {lines.map((line, lineIndex) => (
-            <li key={lineIndex} className="pl-1">{renderInline(line.replace(/^\\d+\\.\\s/, ''))}</li>
+            <li key={lineIndex} className="pl-1">{renderInline(line.replace(/^\d+\.\s/, ''))}</li>
           ))}
         </ol>
       );
