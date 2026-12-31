@@ -521,11 +521,54 @@ export function MyOverviewMoreView({ summary }: { summary: CsWorkspaceSummary })
   );
 }
 
+function renderGuideContent(content: string) {
+  const renderInline = (text: string) =>
+    text.split(/(\\*\\*.*?\\*\\*)/g).map((part, index) =>
+      part.startsWith('**') && part.endsWith('**') ? (
+        <strong key={index} className="font-bold text-foreground">{part.slice(2, -2)}</strong>
+      ) : (
+        part
+      ),
+    );
+
+  return content.split(/\\n{2,}/).map((block, index) => {
+    const lines = block.split('\\n').filter(Boolean);
+    const isBulleted = lines.every((line) => /^-\\s/.test(line));
+    const isNumbered = lines.every((line) => /^\\d+\\.\\s/.test(line));
+
+    if (isBulleted) {
+      return (
+        <ul key={index} className="ml-4 list-disc space-y-1.5 marker:text-primary">
+          {lines.map((line, lineIndex) => (
+            <li key={lineIndex} className="pl-1">{renderInline(line.replace(/^-\\s/, ''))}</li>
+          ))}
+        </ul>
+      );
+    }
+
+    if (isNumbered) {
+      return (
+        <ol key={index} className="ml-4 list-decimal space-y-1.5 marker:font-bold marker:text-primary">
+          {lines.map((line, lineIndex) => (
+            <li key={lineIndex} className="pl-1">{renderInline(line.replace(/^\\d+\\.\\s/, ''))}</li>
+          ))}
+        </ol>
+      );
+    }
+
+    return (
+      <p key={index} className="leading-6">
+        {renderInline(lines.join(' '))}
+      </p>
+    );
+  });
+}
+
 export function SettingsAndGuideMoreView({ summary }: { summary: CsWorkspaceSummary }) {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
 
-  const { data: guides = [], isLoading } = useQuery({
+  const { data: guides = [], isLoading, error } = useQuery({
     queryKey: ['cs-internal-guides'],
     queryFn: fetchCsGuides,
   });
@@ -543,79 +586,111 @@ export function SettingsAndGuideMoreView({ summary }: { summary: CsWorkspaceSumm
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-base font-extrabold text-foreground">Settings &amp; Operational Guide</h2>
-        <p className="text-xs text-muted-foreground">
-          Complete reference explaining the 6-stage lifecycle, status rules, Zitro Coin model, and attention clock.
-        </p>
-      </div>
+      <header className="rounded-2xl border border-border bg-gradient-to-br from-primary/10 via-card to-card p-4 sm:p-5">
+        <div className="flex items-start gap-3">
+          <div className="rounded-xl border border-primary/20 bg-primary/10 p-2.5 text-primary">
+            <BookOpen className="size-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-extrabold text-foreground">Customer Service Guide</h2>
+              <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">
+                Representative handbook
+              </span>
+            </div>
+            <p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">
+              A practical guide to your customer queues, lifecycle stages, daily tasks and operating rules. Start with the lifecycle, then use the topic filters whenever you need help.
+            </p>
+          </div>
+        </div>
+      </header>
 
-      {/* Live Configured Attention Timing Summary */}
-      <div className="rounded-2xl border border-border bg-card p-3.5 text-xs">
-        <p className="font-bold text-foreground">Current Active Workspace Rules</p>
+      <section className="rounded-2xl border border-border bg-card p-3.5 text-xs">
+        <div className="flex items-center gap-2 font-bold text-foreground">
+          <CheckCircle2 className="size-4 text-primary" />
+          Current workspace timing
+        </div>
         <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
           <span className="rounded-full bg-secondary px-2.5 py-1">
-            Attention Interval: <strong>{summary.settings_attention.default_interval_days} days</strong>
+            Attention interval: <strong>{summary.settings_attention.default_interval_days} days</strong>
           </span>
           <span className="rounded-full bg-amber-500/15 px-2.5 py-1 text-amber-300">
-            Due Soon Warning: <strong>Day {summary.settings_attention.due_soon_day}</strong>
+            Due-soon warning: <strong>Day {summary.settings_attention.due_soon_day}</strong>
           </span>
           <span className="rounded-full bg-red-500/15 px-2.5 py-1 text-red-400">
-            Overdue SLA: <strong>Day {summary.settings_attention.overdue_day}</strong>
+            Overdue: <strong>Day {summary.settings_attention.overdue_day}</strong>
           </span>
           <span className="rounded-full bg-secondary px-2.5 py-1">
-            Stage Progression: <strong>100% Automated by Marketplace Data</strong>
+            Stage movement: <strong>Automatic</strong>
           </span>
         </div>
-      </div>
+      </section>
 
-      {/* Guide Filter Bar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
+        <div className="relative min-w-[200px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search internal CS handbook…"
+            placeholder="Search the guide…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-9 rounded-full pl-8 text-xs"
+            className="h-10 rounded-full pl-8 text-xs"
           />
         </div>
         <select
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="h-9 rounded-full border border-input bg-card px-3 text-xs"
+          className="h-10 rounded-full border border-input bg-card px-3 text-xs"
+          aria-label="Filter guide topics"
         >
           <option value="">All Topics</option>
           <option value="lifecycle">6-Stage Lifecycle</option>
-          <option value="statuses">Statuses &amp; Attention Clock</option>
-          <option value="coin_economy">Free Plan &amp; Zitro Coin Economy</option>
-          <option value="communication">Interaction Timeline &amp; Corrections</option>
+          <option value="statuses">Statuses &amp; Contact Restrictions</option>
+          <option value="coin_economy">Listings, Wallet &amp; Zitro Coins</option>
+          <option value="communication">Profiles, Interactions &amp; Daily Workflow</option>
           <option value="territory">Territory &amp; Oversight</option>
           <option value="escalation">Support &amp; Escalations</option>
         </select>
       </div>
 
       {isLoading ? (
-        <div className="rounded-2xl border bg-card p-6 text-xs text-muted-foreground">Loading guide…</div>
+        <div className="rounded-2xl border bg-card p-6 text-xs text-muted-foreground">Loading the representative guide…</div>
+      ) : error ? (
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-300">
+          The guide could not be loaded. Refresh the workspace and try again.
+        </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border bg-card p-6 text-xs text-muted-foreground">
-          No operational articles match your search.
+        <div className="rounded-2xl border bg-card p-6 text-center text-xs text-muted-foreground">
+          No guide articles match your search. Try another keyword or choose All Topics.
         </div>
       ) : (
-        <article className="space-y-4">
-          {filtered.map((g) => (
-            <section key={g.id} className="rounded-2xl border border-border bg-card p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold text-foreground">{g.title}</h3>
-                <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
-                  {g.category.replace('_', ' ')}
+        <article className="space-y-3">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Guide articles</p>
+            <span className="text-[11px] text-muted-foreground">{filtered.length} {filtered.length === 1 ? 'article' : 'articles'}</span>
+          </div>
+          {filtered.map((g, index) => (
+            <details
+              key={g.id}
+              open={index === 0 && !search && !categoryFilter}
+              className="group overflow-hidden rounded-2xl border border-border bg-card"
+            >
+              <summary className="flex cursor-pointer list-none items-start gap-3 p-3.5 transition hover:bg-secondary/35 [&::-webkit-details-marker]:hidden sm:p-4">
+                <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-extrabold text-primary">
+                  {index + 1}
                 </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-bold text-foreground">{g.title}</span>
+                  {g.summary && <span className="mt-1 block text-xs leading-5 text-muted-foreground">{g.summary}</span>}
+                  <span className="mt-2 inline-flex rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                    {g.category.replace('_', ' ')}
+                  </span>
+                </span>
+                <ChevronDown className="mt-1 size-4 shrink-0 text-muted-foreground transition group-open:rotate-180" />
+              </summary>
+              <div className="space-y-3 border-t border-border bg-background/40 px-4 py-4 text-xs text-muted-foreground sm:px-5 sm:py-5">
+                {renderGuideContent(g.content_md)}
               </div>
-              {g.summary && <p className="mt-1 text-xs font-medium text-primary">{g.summary}</p>}
-              <div className="mt-2.5 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
-                {g.content_md}
-              </div>
-            </section>
+            </details>
           ))}
         </article>
       )}
