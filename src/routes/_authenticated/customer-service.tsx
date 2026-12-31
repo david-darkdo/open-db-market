@@ -70,7 +70,6 @@ function CustomerServiceWorkspacePage() {
 
   const [activeStage, setActiveStage] = useState<LifecycleStageKey>('business_setup');
   const [activeMore, setActiveMore] = useState<MoreViewKey | null>(null);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
   const [stageGroup, setStageGroup] = useState<string>('');
   const [attentionFilter, setAttentionFilter] = useState<AttentionState | ''>('');
@@ -82,7 +81,7 @@ function CustomerServiceWorkspacePage() {
   const [pageOffset, setPageOffset] = useState(0);
 
   const [focusedUserId, setFocusedUserId] = useState<string | null>(search.focus ?? null);
-  const moreRef = useRef<HTMLDivElement | null>(null);
+  const moreRef = useRef<HTMLDetailsElement | null>(null);
 
   useEffect(() => {
     if (search.focus) setFocusedUserId(search.focus);
@@ -105,16 +104,17 @@ function CustomerServiceWorkspacePage() {
     return () => clearTimeout(t);
   }, [queryText]);
 
+  // Native disclosure state keeps the More control responsive without a React
+  // state race. Close it when the user clicks anywhere outside the disclosure.
   useEffect(() => {
-    if (!moreMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
       if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
-        setMoreMenuOpen(false);
+        moreRef.current.open = false;
       }
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
-  }, [moreMenuOpen]);
+  }, []);
 
   const {
     data: summary,
@@ -266,13 +266,14 @@ function CustomerServiceWorkspacePage() {
 
           </div>
 
-          {/* More menu is outside the horizontally scrolling stage strip so its dropdown is never clipped. */}
-          <div className="relative shrink-0" ref={moreRef}>
-            <button
-              type="button"
-              onClick={() => setMoreMenuOpen((v) => !v)}
-              aria-expanded={moreMenuOpen}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition ${
+          {/* Native disclosure keeps More operable on touch and desktop; kept outside the stage scroller. */}
+          <details
+            ref={moreRef}
+            className="group relative z-50 shrink-0"
+          >
+            <summary
+              aria-label="More customer service sections"
+              className={`inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition [&::-webkit-details-marker]:hidden ${
                 activeMore !== null
                   ? 'border-primary bg-primary text-primary-foreground shadow-xs'
                   : 'border-border/80 bg-card text-foreground/85 hover:border-primary/40 hover:bg-secondary'
@@ -294,50 +295,48 @@ function CustomerServiceWorkspacePage() {
                   {moreAlertCount}
                 </span>
               )}
-              <ChevronDown className="size-3.5" />
-            </button>
+              <ChevronDown className="size-3.5 transition group-open:rotate-180" />
+            </summary>
 
-            {moreMenuOpen && (
-              <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-2xl border border-border bg-card p-1.5 shadow-xl">
-                {MORE_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const countBadge =
-                    item.key === 'support'
-                      ? summary.counters.open_support_cases
-                      : item.key === 'follow_ups'
-                        ? summary.counters.follow_ups_overdue + summary.counters.follow_ups_due_today
-                        : item.key === 'escalations'
-                          ? summary.counters.open_escalations
-                          : 0;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => {
-                        setActiveMore(item.key);
-                        setMoreMenuOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition ${
-                        activeMore === item.key
-                          ? 'bg-primary text-primary-foreground'
-                          : 'text-foreground hover:bg-secondary'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <Icon className="size-4 shrink-0" />
-                        <span>{item.label}</span>
+            <div className="absolute right-0 top-full z-[60] mt-2 w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl border border-border bg-card p-1.5 shadow-xl">
+              {MORE_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const countBadge =
+                  item.key === 'support'
+                    ? summary.counters.open_support_cases
+                    : item.key === 'follow_ups'
+                      ? summary.counters.follow_ups_overdue + summary.counters.follow_ups_due_today
+                      : item.key === 'escalations'
+                        ? summary.counters.open_escalations
+                        : 0;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveMore(item.key);
+                      if (moreRef.current) moreRef.current.open = false;
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition ${
+                      activeMore === item.key
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-foreground hover:bg-secondary'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Icon className="size-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </span>
+                    {countBadge > 0 && (
+                      <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-300">
+                        {countBadge}
                       </span>
-                      {countBadge > 0 && (
-                        <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-300">
-                          {countBadge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </details>
         </div>
       </nav>
 
