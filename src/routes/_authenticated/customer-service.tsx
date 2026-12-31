@@ -221,7 +221,8 @@ function CustomerServiceWorkspacePage() {
         aria-label="Customer Lifecycle Stages"
         className="sticky top-[56px] z-30 -mx-3 border-b border-border/80 bg-background/95 px-3 py-2.5 backdrop-blur-sm sm:mx-0 sm:rounded-2xl sm:border sm:px-3"
       >
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar">
           {summary.stages.map((st) => {
             const selected = activeMore === null && activeStage === st.key;
             return (
@@ -263,7 +264,9 @@ function CustomerServiceWorkspacePage() {
             );
           })}
 
-          {/* 7TH SIDEWAYS-EGG PILL: MORE ▾ */}
+          </div>
+
+          {/* More menu is outside the horizontally scrolling stage strip so its dropdown is never clipped. */}
           <div className="relative shrink-0" ref={moreRef}>
             <button
               type="button"
