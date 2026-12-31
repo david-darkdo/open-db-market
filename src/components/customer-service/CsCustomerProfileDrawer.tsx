@@ -190,8 +190,6 @@ export function CsCustomerProfileDrawer({
     onError: (err) => toast.error(friendlyCsError(err)),
   });
 
-  if (!targetUserId) return null;
-
   const id = dossier?.identity;
   const sit = dossier?.situation;
   const metrics = dossier?.progress?.metrics ?? {};
@@ -244,6 +242,11 @@ export function CsCustomerProfileDrawer({
       setChannel(activeAuth.allowed_channels[0]);
     }
   }, [id?.user_id, id?.is_protected, id?.customer_opted_out, activeAuth?.id, activeAuth?.status]);
+
+  // Keep every hook above this guard. Returning before the protection effect
+  // runs on the initial null target caused a hook-order exception when a card
+  // was selected, which bubbled to the root "This page didn't load" boundary.
+  if (!targetUserId) return null;
 
   const phone = id?.phone || id?.whatsapp_e164 || id?.call_phone_e164;
   const waUrl = whatsappChatUrl(phone, suggestedScript);
