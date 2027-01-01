@@ -91,10 +91,12 @@ async function handlePushDispatch(request: Request): Promise<Response> {
   if(campaignClaimError) throw campaignClaimError;
   for(const recipient of recipients||[]){
    try{
-    const since=new Date(Date.now()-24*60*60*1000).toISOString();
-    const {count:recentPromo}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('user_id',recipient.user_id).eq('status','sent').gte('sent_at',since).neq('campaign_id',campaign.id);
-    if((recentPromo||0)>0){
-     await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Another promotional push was accepted within the previous 24 hours'});skipped++;continue;
+    if(campaign.campaign_kind==='promotional'){
+     const since=new Date(Date.now()-24*60*60*1000).toISOString();
+     const {count:recentPromo}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('user_id',recipient.user_id).eq('status','sent').gte('sent_at',since).neq('campaign_id',campaign.id);
+     if((recentPromo||0)>0){
+      await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Another promotional push was accepted within the previous 24 hours'});skipped++;continue;
+     }
     }
     const {data:pref}=campaign.campaign_kind==='promotional' ? await sb.from('notification_preferences').select('marketing_enabled').eq('user_id',recipient.user_id).maybeSingle() : {data:{marketing_enabled:true}};
     if(campaign.campaign_kind==='promotional' && !pref?.marketing_enabled){
