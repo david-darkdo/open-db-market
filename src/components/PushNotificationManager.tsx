@@ -263,6 +263,7 @@ export function PushNotificationOnboarding() {
  const [state, setState] = useState<'unsupported'|'permission_required'|'permission_denied'|'service_worker_pending'|'subscription_pending'|'synchronization_pending'|'active'|'expired'|'error'>('unsupported');
  useEffect(() => {
   if (loading || !user?.id) { setOpen(false); return; }
+  if (localStorage.getItem('zitro-push-device-optout:' + user.id) === '1') { setOpen(false); return; }
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   if (!supported) { setState('unsupported'); return; }
   let cancelled = false;
