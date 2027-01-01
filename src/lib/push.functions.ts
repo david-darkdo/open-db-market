@@ -61,7 +61,7 @@ export const listPushDevicesFn = createServerFn({ method: 'GET' })
  .handler(async ({ context }) => {
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const { data, error } = await (supabaseAdmin as any).from('push_subscriptions')
-   .select('id,device_label,platform,browser,is_active,last_seen_at,created_at,last_success_at')
+   .select('id,endpoint,device_label,platform,browser,is_active,last_seen_at,created_at,last_success_at')
    .eq('user_id', context.userId).order('last_seen_at', { ascending: false });
   if (error) throw new Error(error.message);
   return data || [];
