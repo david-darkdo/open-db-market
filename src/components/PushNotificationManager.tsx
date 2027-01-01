@@ -54,6 +54,7 @@ export function PushNotificationManager() {
  const [busy, setBusy] = useState(false);
  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
  const [deviceOptedOut, setDeviceOptedOut] = useState(false);
+ const [currentEndpoint, setCurrentEndpoint] = useState<string | null>(null);
  const [preferredLocation, setPreferredLocation] = useState<LocationValue>({ country: '', region: '', city: '' });
  const [categoryInterests, setCategoryInterests] = useState<string[]>([]);
  const [nicheInterests, setNicheInterests] = useState<string[]>([]);
@@ -64,7 +65,13 @@ export function PushNotificationManager() {
   queryKey: ['push-devices', user?.id], enabled: !!user?.id && supported, queryFn: () => listPushDevicesFn(),
  });
  useEffect(() => {
-  if (user?.id) setDeviceOptedOut(localStorage.getItem('zitro-push-device-optout:' + user.id) === '1');
+  if (!user?.id) { setDeviceOptedOut(false); setCurrentEndpoint(null); return; }
+  setDeviceOptedOut(localStorage.getItem('zitro-push-device-optout:' + user.id) === '1');
+  let cancelled = false;
+  void navigator.serviceWorker?.getRegistration('/').then(registration => registration?.pushManager.getSubscription()).then(subscription => {
+   if (!cancelled) setCurrentEndpoint(subscription?.endpoint ?? null);
+  }).catch(() => { if (!cancelled) setCurrentEndpoint(null); });
+  return () => { cancelled = true; };
  }, [user?.id]);
  useEffect(() => {
   if (typeof window !== 'undefined') setPermission(supported ? Notification.permission : 'unsupported');
@@ -115,6 +122,7 @@ export function PushNotificationManager() {
     deviceLabel: /iPhone|iPad/.test(navigator.userAgent) ? 'Apple device' : /Android/.test(navigator.userAgent) ? 'Android device' : 'Desktop browser',
     platform: platformName(), browser: browserName(),
    } });
+   setCurrentEndpoint(json.endpoint);
    await refetch();
    if (allowPermissionPrompt) toast.success('This device is registered for Zitro Market notifications.');
   } catch (error) {
@@ -169,7 +177,7 @@ export function PushNotificationManager() {
  };
 
  if (!user) return null;
- const isEnabled = !deviceOptedOut && permission === 'granted' && devices.some((device: any) => device.is_active);
+ const isEnabled = !deviceOptedOut && permission === 'granted' && Boolean(currentEndpoint) && devices.some((device: any) => device.endpoint === currentEndpoint && device.is_active);
  const toggle = async (next: boolean) => {
   if (next) {
    localStorage.removeItem('zitro-push-device-optout:' + user.id);
@@ -180,10 +188,10 @@ export function PushNotificationManager() {
   try {
    const registration = await navigator.serviceWorker.getRegistration('/');
    const subscription = await registration?.pushManager.getSubscription();
-   if (subscription) {
-    await deactivatePushSubscriptionFn({ data: { endpoint: subscription.endpoint } });
-    await subscription.unsubscribe();
-   }
+   const endpoint = subscription?.endpoint ?? currentEndpoint;
+   if (endpoint) await deactivatePushSubscriptionFn({ data: { endpoint } });
+   if (subscription) await subscription.unsubscribe();
+   setCurrentEndpoint(null);
    localStorage.setItem('zitro-push-device-optout:' + user.id, '1');
    setDeviceOptedOut(true);
    await refetch();
