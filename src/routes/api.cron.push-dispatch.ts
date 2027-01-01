@@ -83,7 +83,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
  }
 
  // Process a bounded number of manually confirmed promotional campaign recipients.
- const {data:campaigns}=await sb.from('push_campaigns').select('id,title,body,destination_url,image_url').in('status',['queued','sending']).order('created_at',{ascending:true}).limit(1);
+ const {data:campaigns}=await sb.from('push_campaigns').select('id,title,body,destination_url,image_url,campaign_kind').in('status',['queued','sending']).order('created_at',{ascending:true}).limit(1);
  let campaignsProcessed=0;
  for(const campaign of campaigns||[]){
   await sb.from('push_campaigns').update({status:'sending'}).eq('id',campaign.id);
@@ -96,9 +96,9 @@ async function handlePushDispatch(request: Request): Promise<Response> {
     if((recentPromo||0)>0){
      await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Another promotional push was accepted within the previous 24 hours'});skipped++;continue;
     }
-    const {data:pref}=await sb.from('notification_preferences').select('marketing_enabled,push_enabled').eq('user_id',recipient.user_id).maybeSingle();
-    if(!pref?.marketing_enabled||pref.push_enabled===false){
-     await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Marketing or push preference disabled'});skipped++;continue;
+    const {data:pref}=campaign.campaign_kind==='promotional' ? await sb.from('notification_preferences').select('marketing_enabled').eq('user_id',recipient.user_id).maybeSingle() : {data:{marketing_enabled:true}};
+    if(campaign.campaign_kind==='promotional' && !pref?.marketing_enabled){
+     await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Promotional marketing consent is not enabled'});skipped++;continue;
     }
     const {data:devices}=await sb.from('push_subscriptions').select('id,endpoint,p256dh,auth,failure_count').eq('user_id',recipient.user_id).eq('is_active',true);
     if(!devices?.length){
