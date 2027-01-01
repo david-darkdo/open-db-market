@@ -24,6 +24,7 @@ function PushCampaignPage(){
  const [body,setBody]=useState('');
  const [destinationUrl,setDestinationUrl]=useState('/search');
  const [imageUrl,setImageUrl]=useState('');
+ const [campaignKind,setCampaignKind]=useState<'announcement'|'promotional'>('promotional');
  const [categoryId,setCategoryId]=useState('');
  const [nicheId,setNicheId]=useState('');
  const [geoTarget,setGeoTarget]=useState<GeoCampaignTarget>({countryCode:'',regionId:'',regionName:'',cityId:'',cityName:'',localityId:'',localityName:'',latitude:null,longitude:null,radiusKm:null});
@@ -31,7 +32,7 @@ function PushCampaignPage(){
  const [estimate,setEstimate]=useState<number|null>(null);
  const [previewFor,setPreviewFor]=useState<string|null>(null);
  const [busy,setBusy]=useState(false);
- const target={categoryId:categoryId||null,nicheId:nicheId||null,city:geoTarget.cityName||null,region:geoTarget.regionName||null,countryCode:geoTarget.countryCode||null,accountType:accountType||null,regionId:geoTarget.regionId||null,cityId:geoTarget.cityId||null,localityId:geoTarget.localityId||null,latitude:geoTarget.latitude,longitude:geoTarget.longitude,radiusKm:geoTarget.radiusKm};
+ const target={campaignKind,categoryId:categoryId||null,nicheId:nicheId||null,city:geoTarget.cityName||null,region:geoTarget.regionName||null,countryCode:geoTarget.countryCode||null,accountType:accountType||null,regionId:geoTarget.regionId||null,cityId:geoTarget.cityId||null,localityId:geoTarget.localityId||null,latitude:geoTarget.latitude,longitude:geoTarget.longitude,radiusKm:geoTarget.radiusKm};
  const targetKey=JSON.stringify(target);
  const preview=async()=>{
   setBusy(true);setEstimate(null);setPreviewFor(null);
@@ -44,7 +45,7 @@ function PushCampaignPage(){
   setBusy(true);try{const result=await createPushCampaignFn({data:{title,body,destinationUrl,imageUrl:imageUrl||null,...target,confirm:true}});toast.success('Campaign queued for controlled dispatch. ID: '+result.id);setTitle('');setBody('');setEstimate(null);setGeoTarget({countryCode:'',regionId:'',regionName:'',cityId:'',cityName:'',localityId:'',localityName:'',latitude:null,longitude:null,radiusKm:null});}catch(e){toast.error(e instanceof Error?e.message:'Could not create campaign.')}finally{setBusy(false);}
  };
  return <main className="space-y-6">
-  <header><h1 className="font-display text-2xl font-extrabold">Push Campaigns</h1><p className="mt-1 text-sm text-muted-foreground">Manually target opted-in marketplace audiences. No promotional messages are sent without explicit confirmation.</p></header>
+  <header><h1 className="font-display text-2xl font-extrabold">Push Campaigns</h1><p className="mt-1 text-sm text-muted-foreground">Create platform announcements or promotional campaigns. Promotional campaigns require explicit marketing consent and confirmation.</p></header>
   {systemOverview && <section className="rounded-2xl border bg-card p-5 space-y-4">
    <div className="flex items-center justify-between gap-2"><h2 className="font-bold">Live notification system health</h2><span className="text-[10px] text-muted-foreground">Refreshes every 30 seconds · database-backed</span></div>
    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -91,6 +92,7 @@ function PushCampaignPage(){
   </section>}
   <section className="rounded-2xl border bg-card p-5 space-y-4">
    <div className="flex items-center gap-2"><BellRing className="size-4 text-primary"/><h2 className="font-bold">Campaign content</h2></div>
+   <div className="space-y-1"><Label>Message purpose</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={campaignKind} onChange={e=>setCampaignKind(e.target.value as 'announcement'|'promotional')}><option value="announcement">Platform announcement</option><option value="promotional">Promotional marketing</option></select><p className="text-xs text-muted-foreground">Platform announcements reach active registered devices. Promotional marketing requires the recipient’s separate marketing consent.</p></div>
    <div className="space-y-1"><Label>Campaign title (80 characters)</Label><Input maxLength={80} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Affordable Security Doors Near You"/></div>
    <div className="space-y-1"><Label>Message (180 characters)</Label><Textarea maxLength={180} value={body} onChange={e=>setBody(e.target.value)} placeholder="Discover relevant offers from businesses closer to you."/></div>
    <div className="space-y-1"><Label>Destination URL</Label><Input value={destinationUrl} onChange={e=>setDestinationUrl(e.target.value)} placeholder="/search"/></div>
@@ -98,7 +100,7 @@ function PushCampaignPage(){
   </section>
   <section className="rounded-2xl border bg-card p-5 space-y-4">
    <div className="flex items-center gap-2"><MapPin className="size-4 text-primary"/><h2 className="font-bold">Audience targeting</h2></div>
-   <p className="text-xs text-muted-foreground">There are {Number(systemOverview?.accounts||0).toLocaleString()} registered accounts in Zitro Market. “All” means no account/category/location targeting filter; campaigns still go only to people who explicitly enabled marketing, enabled push, have an active device, and are outside the 24-hour campaign limit. Location uses canonical country, administrative division, city and locality IDs. Radius matching uses opted-in precise user coordinates or seller operating-location coordinates; it never bypasses marketing consent or push eligibility.</p>
+   <p className="text-xs text-muted-foreground">There are {Number(systemOverview?.accounts||0).toLocaleString()} registered accounts in Zitro Market. “All” means no account/category/location targeting filter; announcements target active registered devices; promotional campaigns additionally require explicit marketing consent. Both respect the 24-hour promotional frequency limit. Location uses canonical country, administrative division, city and locality IDs. Radius matching uses opted-in precise user coordinates or seller operating-location coordinates; it never bypasses marketing consent or push eligibility.</p>
    <div className="grid gap-3 sm:grid-cols-2">
     <div className="space-y-1"><Label>Account audience</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={accountType} onChange={e=>setAccountType(e.target.value)}><option value="">All account types</option><option value="buyer">Buyers</option><option value="product_seller">Product sellers</option><option value="service_provider">Service providers</option></select></div>
     <div className="space-y-1"><Label>Product category</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={categoryId} onChange={e=>setCategoryId(e.target.value)}><option value="">All categories</option>{taxonomy?.categories.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
@@ -107,7 +109,7 @@ function PushCampaignPage(){
    </div>
    <div className="flex flex-wrap items-center gap-3">
     <Button type="button" variant="outline" disabled={busy} onClick={()=>void preview()}><Users className="mr-2 size-4"/>Preview audience</Button>
-    {estimate!==null&&previewFor===targetKey&&<div className="space-y-1"><span className="text-sm font-semibold text-primary">{estimate.toLocaleString()} eligible recipients</span>{estimate===0&&<p role="status" className="max-w-xl text-xs text-amber-700 dark:text-amber-400">There are {Number(systemOverview?.accounts||0).toLocaleString()} registered accounts, but none currently meet campaign eligibility. Users need explicit Marketing consent, Push enabled, an active registered device, and no promotional send in the previous 24 hours. “All” removes targeting filters; it does not override these requirements. Users can opt in under Settings → Phone &amp; Device Notifications.</p>}</div>}
+    {estimate!==null&&previewFor===targetKey&&<div className="space-y-1"><span className="text-sm font-semibold text-primary">{estimate.toLocaleString()} eligible recipients</span>{estimate===0&&<p role="status" className="max-w-xl text-xs text-amber-700 dark:text-amber-400">There are {Number(systemOverview?.accounts||0).toLocaleString()} registered accounts, but none currently meet campaign eligibility. Platform announcements need an active registered device. Promotional campaigns additionally require explicit Marketing consent and the 24-hour frequency limit. “All” removes targeting filters; it does not override these requirements. Users can opt in under Settings → Phone &amp; Device Notifications.</p>}</div>}
     {estimate!==null&&previewFor!==targetKey&&<p role="status" className="text-xs text-amber-700 dark:text-amber-400">Audience filters changed. Preview again before publishing.</p>}
    </div>
    <Button type="button" disabled={busy||estimate===null||estimate===0||previewFor!==targetKey} onClick={()=>void dispatch()}><Send className="mr-2 size-4"/>Confirm &amp; queue campaign</Button>

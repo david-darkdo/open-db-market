@@ -38,28 +38,15 @@ async function handlePushDispatch(request: Request): Promise<Response> {
  if(claimError) return json({success:false,error:claimError.message},500);
  for(const item of batch||[]){
   try{
-   const [{data:n},{data:prefs},{data:devices}] = await Promise.all([
+   const [{data:n},{data:devices}] = await Promise.all([
     sb.from('notifications').select('id,user_id,type,category,title,body,action_url,is_mandatory,metadata,created_at').eq('id',item.notification_id).maybeSingle(),
-    sb.from('notification_preferences').select('*').eq('user_id',item.user_id).maybeSingle(),
     sb.from('push_subscriptions').select('id,endpoint,p256dh,auth,failure_count').eq('user_id',item.user_id).eq('is_active',true),
    ]);
    if(!n){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Notification no longer exists'});skipped++;continue;}
-   const pref=prefs||{};
-   const categoryAllowed = n.type==='push_test' ||
-    ((n.type?.includes('subscription') || n.category==='subscription') ? pref.subscription_updates_enabled!==false :
-     (n.type?.includes('service_request') || n.type?.includes('enquiry') || n.category==='business') ? pref.business_enquiries_enabled!==false :
-     (n.type?.includes('order') || n.category==='orders') ? pref.orders_enabled!==false :
-     n.type==='comment_reply' ? pref.replies_enabled!==false :
-     n.type==='listing_comment' ? pref.comments_enabled!==false :
-     n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
-     n.category==='gifts' ? pref.gifts_enabled!==false :
-     (n.type?.startsWith('referral') || n.type?.includes('marketer')) ? pref.referral_updates_enabled!==false :
-     n.category==='marketing' ? pref.marketing_enabled===true :
-     pref.system_alerts_enabled!==false);
-   const allowed = n.is_mandatory===true || (pref.push_enabled!==false && categoryAllowed);
-   if(!allowed){
-    await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'skipped_by_preference',reason:'Push disabled by user preference',notification_id:n.id,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
-    await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Disabled by notification preference'});skipped++;continue;
+   // Device/browser permission and an active subscription are the delivery consent boundary.
+   // Ordinary activity is not suppressed by legacy per-category preference switches.
+   if(n.category==='marketing' && n.is_mandatory!==true){
+    await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Marketing messages use the separately consent-checked campaign dispatcher'});skipped++;continue;
    }
    if(!devices?.length){
     await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'skipped',reason:'No active push subscriptions',notification_id:n.id,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
@@ -96,7 +83,7 @@ async function handlePushDispatch(request: Request): Promise<Response> {
  }
 
  // Process a bounded number of manually confirmed promotional campaign recipients.
- const {data:campaigns}=await sb.from('push_campaigns').select('id,title,body,destination_url,image_url').in('status',['queued','sending']).order('created_at',{ascending:true}).limit(1);
+ const {data:campaigns}=await sb.from('push_campaigns').select('id,title,body,destination_url,image_url,campaign_kind').in('status',['queued','sending']).order('created_at',{ascending:true}).limit(1);
  let campaignsProcessed=0;
  for(const campaign of campaigns||[]){
   await sb.from('push_campaigns').update({status:'sending'}).eq('id',campaign.id);
@@ -104,14 +91,16 @@ async function handlePushDispatch(request: Request): Promise<Response> {
   if(campaignClaimError) throw campaignClaimError;
   for(const recipient of recipients||[]){
    try{
-    const since=new Date(Date.now()-24*60*60*1000).toISOString();
-    const {count:recentPromo}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('user_id',recipient.user_id).eq('status','sent').gte('sent_at',since).neq('campaign_id',campaign.id);
-    if((recentPromo||0)>0){
-     await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Another promotional push was accepted within the previous 24 hours'});skipped++;continue;
+    if(campaign.campaign_kind==='promotional'){
+     const since=new Date(Date.now()-24*60*60*1000).toISOString();
+     const {count:recentPromo}=await sb.from('push_campaign_recipients').select('id',{count:'exact',head:true}).eq('user_id',recipient.user_id).eq('status','sent').gte('sent_at',since).neq('campaign_id',campaign.id);
+     if((recentPromo||0)>0){
+      await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Another promotional push was accepted within the previous 24 hours'});skipped++;continue;
+     }
     }
-    const {data:pref}=await sb.from('notification_preferences').select('marketing_enabled,push_enabled').eq('user_id',recipient.user_id).maybeSingle();
-    if(!pref?.marketing_enabled||pref.push_enabled===false){
-     await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Marketing or push preference disabled'});skipped++;continue;
+    const {data:pref}=campaign.campaign_kind==='promotional' ? await sb.from('notification_preferences').select('marketing_enabled').eq('user_id',recipient.user_id).maybeSingle() : {data:{marketing_enabled:true}};
+    if(campaign.campaign_kind==='promotional' && !pref?.marketing_enabled){
+     await sb.rpc('complete_push_campaign_recipient',{p_recipient_id:recipient.recipient_id,p_status:'skipped',p_error:'Promotional marketing consent is not enabled'});skipped++;continue;
     }
     const {data:devices}=await sb.from('push_subscriptions').select('id,endpoint,p256dh,auth,failure_count').eq('user_id',recipient.user_id).eq('is_active',true);
     if(!devices?.length){

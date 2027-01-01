@@ -67,6 +67,21 @@ export const listPushDevicesFn = createServerFn({ method: 'GET' })
   return data || [];
  });
 
+
+export const deactivatePushSubscriptionFn = createServerFn({ method: 'POST' })
+ .middleware([requireSupabaseAuth])
+ .inputValidator((input: { endpoint: string }) => input)
+ .handler(async ({ context, data }) => {
+  const endpoint = String(data.endpoint || '');
+  if (!endpoint || endpoint.length > 2048) throw new Error('Invalid device endpoint');
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const { error } = await (supabaseAdmin as any).from('push_subscriptions')
+   .update({ is_active: false, updated_at: new Date().toISOString() })
+   .eq('user_id', context.userId).eq('endpoint', endpoint);
+  if (error) throw new Error(error.message);
+  return { ok: true };
+ });
+
 export const revokePushDeviceFn = createServerFn({ method: 'POST' })
  .middleware([requireSupabaseAuth])
  .inputValidator((input: { id: string }) => input)
@@ -138,12 +153,12 @@ export const previewPushCampaignFn = createServerFn({ method: 'POST' })
  .middleware([requireSupabaseAuth])
  .inputValidator((input: {
   categoryId?: string | null; nicheId?: string | null; city?: string | null; region?: string | null;
-  countryCode?: string | null; accountType?: string | null; regionId?: string | null; cityId?: string | null;
+  countryCode?: string | null; accountType?: string | null; campaignKind?: 'announcement' | 'promotional'; regionId?: string | null; cityId?: string | null;
   localityId?: string | null; latitude?: number | null; longitude?: number | null; radiusKm?: number | null;
  }) => input)
  .handler(async ({ context, data }) => {
   const { data: count, error } = await (context.supabase as any).rpc('admin_push_campaign_preview_geo', {
-   p_category_id: data.categoryId || null, p_niche_id: data.nicheId || null,
+   p_category_id: data.categoryId || null, p_niche_id: data.nicheId || null, p_campaign_kind: data.campaignKind || 'promotional',
    p_city: data.city || null, p_region: data.region || null, p_country_code: data.countryCode || null,
    p_account_type: data.accountType || null, p_region_id: data.regionId || null, p_city_id: data.cityId || null,
    p_locality_id: data.localityId || null, p_target_latitude: data.latitude ?? null,
@@ -158,12 +173,12 @@ export const createPushCampaignFn = createServerFn({ method: 'POST' })
  .inputValidator((input: {
   title: string; body: string; destinationUrl: string; imageUrl?: string | null;
   categoryId?: string | null; nicheId?: string | null; city?: string | null; region?: string | null;
-  countryCode?: string | null; confirm: boolean; accountType?: string | null; regionId?: string | null;
+  countryCode?: string | null; confirm: boolean; accountType?: string | null; campaignKind?: 'announcement' | 'promotional'; regionId?: string | null;
   cityId?: string | null; localityId?: string | null; latitude?: number | null; longitude?: number | null; radiusKm?: number | null;
  }) => input)
  .handler(async ({ context, data }) => {
   const { data: id, error } = await (context.supabase as any).rpc('admin_create_push_campaign_geo', {
-   p_title: data.title, p_body: data.body, p_destination_url: data.destinationUrl,
+   p_title: data.title, p_body: data.body, p_destination_url: data.destinationUrl, p_campaign_kind: data.campaignKind || 'promotional',
    p_image_url: data.imageUrl || null, p_category_id: data.categoryId || null,
    p_niche_id: data.nicheId || null, p_city: data.city || null, p_region: data.region || null,
    p_country_code: data.countryCode || null, p_confirm: data.confirm, p_account_type: data.accountType || null,
