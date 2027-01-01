@@ -140,15 +140,17 @@ describe('Phase 5 — Dedicated Listing Conversations & Direct Seller Coin Gifti
   });
 
   describe('3. Dedicated Conversation UI, Compact Entry Card & Mobile Navigation Contracts', () => {
-    it('replaces inline product/service comment streams with a compact Open Conversation entry card', () => {
-      expect(entryCardSrc).toContain('Open Conversation');
+    it('replaces inline product/service comment streams with the compact conversation entry bar', () => {
+      expect(entryCardSrc).toContain('Add comments or questions');
+      expect(entryCardSrc).toContain('Open conversation and send a gift');
       expect(entryCardSrc).toContain('/conversation/$entityType/$slug');
       expect(entryCardSrc).not.toContain('handlePostComment');
       expect(entryCardSrc).not.toContain('<Textarea');
     });
 
-    it('implements dedicated conversation room with header Gift Seller CTA, scrollable thread, and sticky bottom composer', () => {
-      expect(roomSrc).toContain('Gift Seller');
+    it('implements dedicated conversation room with seller gifting in the sticky bottom composer', () => {
+      expect(roomSrc).toContain('aria-label="Gift seller Zitro Coins"');
+      expect(roomSrc).toContain('onClick={openSellerGiftModal}');
       expect(roomSrc).toContain("mode: 'seller'");
       expect(roomSrc).toContain("mode: 'comment'");
       expect(roomSrc).toContain('100dvh');
