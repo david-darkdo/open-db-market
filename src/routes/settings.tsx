@@ -3,7 +3,6 @@ import { Moon, Sun } from 'lucide-react';
 import { pageHead } from '@/lib/seo';
 import { setTheme, useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
-import { NotificationPreferencesCard } from '@/components/NotificationPreferencesCard';
 import { PushNotificationManager } from '@/components/PushNotificationManager';
 
 export const Route = createFileRoute('/settings')({
@@ -82,7 +81,6 @@ function SettingsPage() {
 
       <div className="mt-8 space-y-4">
         <PushNotificationManager />
-        <NotificationPreferencesCard />
       </div>
     </main>
   );
