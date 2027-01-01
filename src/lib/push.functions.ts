@@ -67,6 +67,21 @@ export const listPushDevicesFn = createServerFn({ method: 'GET' })
   return data || [];
  });
 
+
+export const deactivatePushSubscriptionFn = createServerFn({ method: 'POST' })
+ .middleware([requireSupabaseAuth])
+ .inputValidator((input: { endpoint: string }) => input)
+ .handler(async ({ context, data }) => {
+  const endpoint = String(data.endpoint || '');
+  if (!endpoint || endpoint.length > 2048) throw new Error('Invalid device endpoint');
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const { error } = await (supabaseAdmin as any).from('push_subscriptions')
+   .update({ is_active: false, updated_at: new Date().toISOString() })
+   .eq('user_id', context.userId).eq('endpoint', endpoint);
+  if (error) throw new Error(error.message);
+  return { ok: true };
+ });
+
 export const revokePushDeviceFn = createServerFn({ method: 'POST' })
  .middleware([requireSupabaseAuth])
  .inputValidator((input: { id: string }) => input)
