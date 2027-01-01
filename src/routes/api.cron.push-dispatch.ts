@@ -38,28 +38,15 @@ async function handlePushDispatch(request: Request): Promise<Response> {
  if(claimError) return json({success:false,error:claimError.message},500);
  for(const item of batch||[]){
   try{
-   const [{data:n},{data:prefs},{data:devices}] = await Promise.all([
+   const [{data:n},{data:devices}] = await Promise.all([
     sb.from('notifications').select('id,user_id,type,category,title,body,action_url,is_mandatory,metadata,created_at').eq('id',item.notification_id).maybeSingle(),
-    sb.from('notification_preferences').select('*').eq('user_id',item.user_id).maybeSingle(),
     sb.from('push_subscriptions').select('id,endpoint,p256dh,auth,failure_count').eq('user_id',item.user_id).eq('is_active',true),
    ]);
    if(!n){await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Notification no longer exists'});skipped++;continue;}
-   const pref=prefs||{};
-   const categoryAllowed = n.type==='push_test' ||
-    ((n.type?.includes('subscription') || n.category==='subscription') ? pref.subscription_updates_enabled!==false :
-     (n.type?.includes('service_request') || n.type?.includes('enquiry') || n.category==='business') ? pref.business_enquiries_enabled!==false :
-     (n.type?.includes('order') || n.category==='orders') ? pref.orders_enabled!==false :
-     n.type==='comment_reply' ? pref.replies_enabled!==false :
-     n.type==='listing_comment' ? pref.comments_enabled!==false :
-     n.category==='comments' ? (n.type==='comment_reply'?pref.replies_enabled!==false:pref.comments_enabled!==false) :
-     n.category==='gifts' ? pref.gifts_enabled!==false :
-     (n.type?.startsWith('referral') || n.type?.includes('marketer')) ? pref.referral_updates_enabled!==false :
-     n.category==='marketing' ? pref.marketing_enabled===true :
-     pref.system_alerts_enabled!==false);
-   const allowed = n.is_mandatory===true || (pref.push_enabled!==false && categoryAllowed);
-   if(!allowed){
-    await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'skipped_by_preference',reason:'Push disabled by user preference',notification_id:n.id,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
-    await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Disabled by notification preference'});skipped++;continue;
+   // Device/browser permission and an active subscription are the delivery consent boundary.
+   // Ordinary activity is not suppressed by legacy per-category preference switches.
+   if(n.category==='marketing' && n.is_mandatory!==true){
+    await sb.rpc('complete_push_dispatch',{p_outbox_id:item.outbox_id,p_status:'skipped',p_error:'Marketing messages use the separately consent-checked campaign dispatcher'});skipped++;continue;
    }
    if(!devices?.length){
     await sb.from('notification_delivery_logs').insert({user_id:item.user_id,notification_type:n.type,category:n.category,status:'skipped',reason:'No active push subscriptions',notification_id:n.id,attempt_count:item.attempts,metadata:{outbox_id:item.outbox_id}});
