@@ -53,6 +53,7 @@ export function PushNotificationManager() {
  const qc = useQueryClient();
  const [busy, setBusy] = useState(false);
  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
+ const [deviceOptedOut, setDeviceOptedOut] = useState(false);
  const [preferredLocation, setPreferredLocation] = useState<LocationValue>({ country: '', region: '', city: '' });
  const [categoryInterests, setCategoryInterests] = useState<string[]>([]);
  const [nicheInterests, setNicheInterests] = useState<string[]>([]);
@@ -62,6 +63,9 @@ export function PushNotificationManager() {
  const { data: devices = [], refetch } = useQuery({
   queryKey: ['push-devices', user?.id], enabled: !!user?.id && supported, queryFn: () => listPushDevicesFn(),
  });
+ useEffect(() => {
+  if (user?.id) setDeviceOptedOut(localStorage.getItem('zitro-push-device-optout:' + user.id) === '1');
+ }, [user?.id]);
  useEffect(() => {
   if (typeof window !== 'undefined') setPermission(supported ? Notification.permission : 'unsupported');
  }, [supported]);
@@ -143,6 +147,7 @@ export function PushNotificationManager() {
  const enable = async () => {
   if (busy) return;
   localStorage.removeItem('zitro-push-device-optout:' + user?.id);
+  setDeviceOptedOut(false);
   setBusy(true);
   try { await syncDevice(true); }
   finally { setBusy(false); }
@@ -164,7 +169,7 @@ export function PushNotificationManager() {
  };
 
  if (!user) return null;
- const isEnabled = permission === 'granted' && devices.some((device: any) => device.is_active);
+ const isEnabled = !deviceOptedOut && permission === 'granted' && devices.some((device: any) => device.is_active);
  const toggle = async (next: boolean) => {
   if (next) {
    localStorage.removeItem('zitro-push-device-optout:' + user.id);
@@ -180,6 +185,7 @@ export function PushNotificationManager() {
     await subscription.unsubscribe();
    }
    localStorage.setItem('zitro-push-device-optout:' + user.id, '1');
+   setDeviceOptedOut(true);
    await refetch();
    toast.success('Notifications are off on this device. Other registered devices are unchanged.');
   } catch (error) {
