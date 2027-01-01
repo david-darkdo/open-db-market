@@ -399,7 +399,7 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
     expect(screen.getByRole('button', { name: 'Continue to Checkout' })).toBeInTheDocument();
   });
 
-  it('transitions Buy Coins checkout across two separate steps: Bank Settlement Details -> I have made the payment -> Upload Receipt (Done)', async () => {
+  it('transitions Buy Coins checkout from bank settlement details to receipt upload', async () => {
     mockRpc.mockImplementation(async (fn: string) => {
       if (fn === 'get_my_coin_eligibility') {
         return {
@@ -477,11 +477,11 @@ describe('Complete Promote Listing Tuner & Buy Coins Refinement', () => {
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
 
     // Advance to Step 2
-    fireEvent.click(screen.getByRole('button', { name: 'I have made the payment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Payment Receipt' }));
 
-    await waitFor(() => expect(screen.getByText('Upload Payment Receipt')).toBeInTheDocument());
-    expect(screen.getByText('Screenshot your payment receipt and upload it here.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Review Payment Receipt')).toBeInTheDocument());
+    expect(screen.getByText('Choose receipt image')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Submit Receipt' })).toBeDisabled();
     expect(screen.queryByText('Bank Settlement Details')).toBeNull();
   });
 
