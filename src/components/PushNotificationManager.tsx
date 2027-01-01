@@ -7,7 +7,7 @@ import { LocationSelector, type LocationValue } from '@/components/LocationSelec
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/lib/auth';
 import { fetchMyNotificationPreferences } from '@/lib/notifications';
-import { getPushPublicKeyFn, listPushDevicesFn, listPushCampaignTaxonomyFn, registerPushSubscriptionFn, revokePushDeviceFn, sendPushTestNotificationFn, updatePushMarketingPreferencesFn } from '@/lib/push.functions';
+import { getPushPublicKeyFn, listPushDevicesFn, listPushCampaignTaxonomyFn, registerPushSubscriptionFn, revokePushDeviceFn, deactivatePushSubscriptionFn, sendPushTestNotificationFn, updatePushMarketingPreferencesFn } from '@/lib/push.functions';
 
 function decodeKey(value: string) {
  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
@@ -79,7 +79,7 @@ export function PushNotificationManager() {
  };
 
  const syncDevice = useCallback(async (allowPermissionPrompt: boolean) => {
-  if (!user?.id || !supported || syncInFlight.current) return;
+  if (!user?.id || !supported || syncInFlight.current || localStorage.getItem('zitro-push-device-optout:' + user.id) === '1') return;
   syncInFlight.current = true;
   try {
    const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent);
@@ -142,6 +142,7 @@ export function PushNotificationManager() {
 
  const enable = async () => {
   if (busy) return;
+  localStorage.removeItem('zitro-push-device-optout:' + user?.id);
   setBusy(true);
   try { await syncDevice(true); }
   finally { setBusy(false); }
@@ -165,9 +166,25 @@ export function PushNotificationManager() {
  if (!user) return null;
  const isEnabled = permission === 'granted' && devices.some((device: any) => device.is_active);
  const toggle = async (next: boolean) => {
-  if (next) { await enable(); return; }
-  toast.info('To turn notifications off, change the notification permission for zitromarket.com in your browser or device settings.');
-  setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
+  if (next) {
+   localStorage.removeItem('zitro-push-device-optout:' + user.id);
+   await enable();
+   return;
+  }
+  setBusy(true);
+  try {
+   const registration = await navigator.serviceWorker.getRegistration('/');
+   const subscription = await registration?.pushManager.getSubscription();
+   if (subscription) {
+    await deactivatePushSubscriptionFn({ data: { endpoint: subscription.endpoint } });
+    await subscription.unsubscribe();
+   }
+   localStorage.setItem('zitro-push-device-optout:' + user.id, '1');
+   await refetch();
+   toast.success('Notifications are off on this device. Other registered devices are unchanged.');
+  } catch (error) {
+   toast.error(error instanceof Error ? error.message : 'Could not turn off notifications on this device.');
+  } finally { setBusy(false); }
  };
  return <section className="rounded-2xl border bg-card p-5">
   <div className="flex items-center justify-between gap-4">
@@ -191,7 +208,7 @@ export function PushNotificationAutoSync() {
  const activeUser = useRef('');
  useEffect(() => {
   if (loading || !user?.id || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
-  if (Notification.permission !== 'granted') return;
+  if (Notification.permission !== 'granted' || localStorage.getItem('zitro-push-device-optout:' + user.id) === '1') return;
   if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
    const installed = window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
    if (!installed) return;
