@@ -163,34 +163,21 @@ export function PushNotificationManager() {
  };
 
  if (!user) return null;
- return <section className="rounded-2xl border bg-card p-5 space-y-4">
-  <div className="flex items-center gap-2"><BellRing className="size-4 text-primary"/><div>
-   <h2 className="font-display text-base font-extrabold">Phone &amp; Device Notifications</h2>
-   <p className="text-xs text-muted-foreground">Receive important Zitro Market updates even when the app is closed.</p>
-  </div></div>
-  {!supported ? <p className="text-sm text-muted-foreground">This browser does not support Web Push. Try a supported browser. On iPhone/iPad, add Zitro Market to your Home Screen and open it there.</p> :
-   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/60 p-3">
-    <div className="flex items-center gap-2 text-sm"><ShieldCheck className="size-4 text-primary"/><span>{permission === 'granted' ? 'Browser permission granted' : permission === 'denied' ? 'Permission blocked in browser settings' : 'Permission has not been requested'}</span></div>
-    <Button size="sm" onClick={() => void enable()} disabled={busy || permission === 'denied'}>{busy ? 'Enabling…' : <><BellRing className="mr-2 size-4"/>Enable on this device</>}</Button>
-   </div>}
-  <div className="space-y-3 rounded-xl border bg-background/60 p-3">
-   <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">Push notifications</p><p className="text-xs text-muted-foreground">Allow marketplace activity and account updates on this device.</p></div><Switch checked={prefs?.push_enabled !== false} onCheckedChange={value=>void savePreference({pushEnabled:value})}/></div>
-   <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">Subscription updates</p><p className="text-xs text-muted-foreground">Renewals, expirations and important plan changes.</p></div><Switch checked={prefs?.subscription_updates_enabled !== false} onCheckedChange={value=>void savePreference({subscriptionUpdatesEnabled:value})}/></div>
-   <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">Business enquiries &amp; service requests</p><p className="text-xs text-muted-foreground">Customer enquiries and new service requests.</p></div><Switch checked={prefs?.business_enquiries_enabled !== false} onCheckedChange={value=>void savePreference({businessEnquiriesEnabled:value})}/></div>
-   <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">Orders</p><p className="text-xs text-muted-foreground">New orders and important order status changes.</p></div><Switch checked={prefs?.orders_enabled !== false} onCheckedChange={value=>void savePreference({ordersEnabled:value})}/></div>
-   <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold">Product recommendations &amp; offers</p><p className="text-xs text-muted-foreground">Optional product updates, marketplace announcements and special offers. This is a separate, explicit marketing choice; enabling it does not grant browser permission or register a device. Critical account and security alerts remain separate.</p></div><Switch checked={prefs?.marketing_enabled === true} onCheckedChange={value=>void savePreference({marketingEnabled:value})}/></div>
+ const isEnabled = permission === 'granted' && devices.some((device: any) => device.is_active);
+ const toggle = async (next: boolean) => {
+  if (next) { await enable(); return; }
+  toast.info('To turn notifications off, change the notification permission for zitromarket.com in your browser or device settings.');
+  setPermission(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
+ };
+ return <section className="rounded-2xl border bg-card p-5">
+  <div className="flex items-center justify-between gap-4">
+   <div className="min-w-0">
+    <h2 className="font-display text-base font-extrabold text-foreground">Device Notifications</h2>
+    <p className="mt-1 text-xs text-muted-foreground">{!supported ? 'Notifications are not supported by this browser.' : permission === 'denied' ? 'Notifications are blocked in browser or device settings.' : isEnabled ? 'This device is registered to receive Zitro Market notifications.' : 'Allow this device to receive Zitro Market notifications.'}</p>
+   </div>
+   <Switch checked={isEnabled} disabled={busy || !supported || permission === 'denied'} aria-label="Device Notifications" onCheckedChange={(value) => void toggle(value)} />
   </div>
-  {prefs?.marketing_enabled===true && !devices.some((device:any)=>device.is_active) && <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-400">Marketing consent is saved, but this account is not campaign-ready yet. Enable notifications on this device and confirm that it appears under Registered devices.</p>}
-  {prefs?.marketing_enabled!==true && <p className="text-xs text-muted-foreground">To receive promotional campaigns, turn on Product recommendations &amp; offers, enable Push notifications, and register at least one active device. Existing choices are never changed automatically.</p>}
-  <div className="rounded-xl border bg-background/60 p-3 space-y-3"><div><p className="text-sm font-semibold">Relevant location</p><p className="text-xs text-muted-foreground">Choose a country, region and city to personalize nearby discovery and location-relevant offers. This saves canonical location IDs; precise GPS is not requested.</p></div><LocationSelector allowPartial value={preferredLocation} onChange={setPreferredLocation}/><div className="grid gap-2 sm:grid-cols-2"><div><label className="mb-1 block text-xs font-semibold">Product interests</label><select multiple size={4} className="w-full rounded-md border bg-background p-2 text-xs" value={categoryInterests} onChange={e=>setCategoryInterests(Array.from(e.target.selectedOptions).map(o=>o.value))}>{taxonomy?.categories.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div><div><label className="mb-1 block text-xs font-semibold">Business interests</label><select multiple size={4} className="w-full rounded-md border bg-background p-2 text-xs" value={nicheInterests} onChange={e=>setNicheInterests(Array.from(e.target.selectedOptions).map(o=>o.value))}>{taxonomy?.niches.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></div></div><Button size="sm" variant="outline" onClick={()=>void updatePushMarketingPreferencesFn({data:{preferredCountry:preferredLocation.country || null,preferredRegionId:preferredLocation.region || null,preferredCityId:preferredLocation.city || null,interestedCategoryIds:categoryInterests,interestedNicheIds:nicheInterests}}).then(()=>{void refetchPrefs();toast.success('Location and interest preferences saved.');}).catch((error)=>toast.error(error instanceof Error?error.message:'Could not save preferences.'))}>Save targeting preferences</Button></div>
-  {devices.length > 0 && <div className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Registered devices</p><Button size="sm" variant="outline" disabled={busy} onClick={()=>void sendTest()}><RefreshCw className="mr-2 size-3.5"/>Send test notification</Button></div>
-   {devices.map((device: any) => <div key={device.id} className="flex items-center justify-between gap-3 rounded-xl border p-3">
-    <div className="flex min-w-0 items-center gap-2"><MonitorSmartphone className="size-4 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="truncate text-sm font-semibold">{device.device_label || device.browser || 'Browser device'}</p><p className="text-[11px] text-muted-foreground">{device.platform || 'Device'} · Last active {new Date(device.last_seen_at).toLocaleDateString()}</p></div></div>
-    <Button size="icon" variant="ghost" aria-label="Remove device" onClick={() => void revoke(device.id)}><Trash2 className="size-4"/></Button>
-   </div>)}
-  </div>}
-  {permission === 'denied' && <p className="text-xs text-muted-foreground">To enable later, open your browser's site settings for zitromarket.com and allow notifications.</p>}
-  {typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent) && <p className="text-xs text-muted-foreground">iPhone/iPad: first use Share → Add to Home Screen, then launch Zitro Market from its Home Screen icon and enable notifications here.</p>}
+  {permission === 'denied' && <p className="mt-3 text-xs text-muted-foreground">To enable notifications, open your browser or device settings for zitromarket.com and allow notifications.</p>}
  </section>;
 }
 
